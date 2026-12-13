@@ -13,8 +13,9 @@ from melorin.core.errors import AppError
 from melorin.domain.timeutil import aware
 from melorin.core.security import new_opaque_token, token_hash
 from melorin.domain import account_linking as rules
-from melorin.kernel.models.identity import Identity, IdentityLinkReview, RefreshToken, User
+from melorin.kernel.models.identity import Identity, IdentityLinkReview, User
 from melorin.kernel.models.person import AccountLinkEvidence, AccountLinkOperation, Person
+from melorin.modules.identity import logins
 from melorin.modules.identity.account_linking import audit, persons
 from melorin.modules.identity.lookup import find_identity_any
 
@@ -357,8 +358,10 @@ async def _settle_reviews(session: AsyncSession, moved: list[str], target_accoun
 
 
 # --------------------------------------------------------------------------------------------------- unlink
-async def unlink_identity(session: AsyncSession, user: User, identity_id: uuid.UUID) -> dict:
-    """Revoke one login method of the caller's person. Never deletes the person, the accounts, orders or wallets."""
+async def unlink_identity(session: AsyncSession, user: User, identity_id: uuid.UUID, *, keep_family: uuid.UUID | None = None) -> dict:
+    """Revoke one login method of the caller's person. Never deletes the person, the accounts, orders or wallets.
+
+    ``keep_family``: the login that is doing this (it just proved who it is); every other login of the account ends."""
     person = await persons.ensure_person(session, user)
     persons.ensure_usable(person)
     target = await session.get(Identity, identity_id, with_for_update=True)
@@ -392,9 +395,7 @@ async def unlink_identity(session: AsyncSession, user: User, identity_id: uuid.U
     op.completed_at = utcnow()
     add_evidence(session, op, rules.Evidence.SESSION, subject=f"user:{user.id}")
     # sessions of the account the identity belonged to end: a revoked method must not keep a door open
-    await session.execute(
-        update(RefreshToken).where(RefreshToken.user_id == target.user_id, RefreshToken.revoked_at.is_(None)).values(revoked_at=utcnow())
-    )
+    await logins.revoke_all(session, target.user_id, keep_family=keep_family if target.user_id == user.id else None)
     audit.log(
         session, "identity_unlinked", person_id=person.id, actor_id=user.id, operation_id=op.id, before=before, after=_snapshot(target)
     )

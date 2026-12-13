@@ -5,13 +5,17 @@ Both are OFF by default so a fresh install needs neither. Secrets are stored Fer
 generic ``/admin/settings`` endpoints and secrets are never written to the audit log.
 """
 
+import asyncio
 import re
+import socket
+from urllib.parse import urlsplit
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from melorin.core import settings_store
 from melorin.core.config import get_settings
 from melorin.core.crypto import decrypt, encrypt
+from melorin.domain import backup_endpoint
 
 PREFIX = "integration."
 EMAIL_KEY = PREFIX + "email"
@@ -266,6 +270,38 @@ def public_backup_s3(cfg: dict) -> dict:
         "access_key": cfg["access_key"],
         "secret_key_set": bool(cfg.get("secret_key_enc")),
     }
+
+
+async def _resolve_host(host: str) -> list[str]:
+    """Every address the host resolves to (without blocking the loop). Empty when it does not resolve."""
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except socket.gaierror:
+        return []
+    return sorted({str(info[4][0]) for info in infos})
+
+
+async def s3_endpoint_problem(endpoint: str, *, resolve: bool = True) -> str | None:
+    """Why the server must not contact this S3 endpoint, or None when it may (audit R-10: ``domain.backup_endpoint``).
+
+    Checked when the admin saves it, before the connection test and before every backup, so a name that is re-pointed at an internal
+    address later is caught at the next use. ``resolve=False`` is the static check only (a disabled config with a name that does not
+    resolve yet may still be saved)."""
+    allow_private = get_settings().backup_s3_allow_private_endpoint
+    endpoint = (endpoint or "").strip()
+    try:
+        backup_endpoint.check(endpoint, allow_private=allow_private)
+        if endpoint and resolve and not allow_private:
+            addresses = await _resolve_host(urlsplit(endpoint).hostname or "")
+            if not addresses:
+                return "نام میزبان Endpoint پیدا نشد."
+            backup_endpoint.check(endpoint, allow_private=False, resolved_ips=addresses)
+    except backup_endpoint.BackupEndpointError as exc:
+        return (
+            f"Endpoint مجاز نیست ({exc}). فقط https روی یک آدرس عمومی پذیرفته می‌شود؛ برای MinIO داخلی مدیر سرور باید "
+            "MELORIN_BACKUP_S3_ALLOW_PRIVATE_ENDPOINT=true را در تنظیمات سرور بگذارد."
+        )
+    return None
 
 
 def rclone_env(cfg: dict) -> dict[str, str]:

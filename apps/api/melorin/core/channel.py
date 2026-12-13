@@ -100,6 +100,7 @@ class SessionClaims:
     user_id: uuid.UUID
     channel: str
     store_id: uuid.UUID | None
+    family_id: uuid.UUID | None = None  # the refresh-token family (login) this token belongs to; see ``create_access_token``
 
     @property
     def is_admin(self) -> bool:
@@ -113,11 +114,13 @@ class SessionClaims:
             channel = payload["chn"]
             sid = payload.get("sid")
             store_id = uuid.UUID(str(sid)) if sid else None
+            fam = payload.get("fam")
+            family_id = uuid.UUID(str(fam)) if fam else None
         except (KeyError, ValueError, TypeError, AttributeError):
             raise unbound() from None
         if channel not in CHANNELS or (channel == ADMIN) != (store_id is None):
             raise unbound()
-        return cls(user_id=user_id, channel=channel, store_id=store_id)
+        return cls(user_id=user_id, channel=channel, store_id=store_id, family_id=family_id)
 
 
 @dataclasses.dataclass(frozen=True)

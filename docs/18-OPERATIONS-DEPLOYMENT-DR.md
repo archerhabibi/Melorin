@@ -283,7 +283,7 @@ If the backup is stale or not configured, the admin tab says so and alert `Melor
 
 #### Install audit / گزارش ممیزی نصب (2026-11-11)
 
-Server: Ubuntu 22.04, 2 vCPU, 4 GB RAM, Hetzner. Domains: shop.88promax.ir, admin.88promax.ir. One-liner from the README, followed by the menu's unattended install path.
+Server: Ubuntu 22.04, 2 vCPU, 4 GB RAM, Hetzner. Domains: shop.example.com, admin.example.com. One-liner from the README, followed by the menu's unattended install path.
 
 ##### English
 
@@ -309,7 +309,7 @@ Suggested improvements, implemented in `scripts/post_install.sh` (runs at the en
 Suggested next, not done automatically (needs your decision): SSH key-only login and `PermitRootLogin prohibit-password`; off-site backup target (S3/rclone) in Admin; SMTP for e-mail login codes; first payment method, VPN panel (Sanaei/PasarGuard) and Zarinpal in Admin after install; Google/OIDC login if wanted; a release tag `v0.1.0` so installs stop tracking moving `main` (get.sh already warns about it); unattended-upgrades is already active on this host.
 
 ###### 3. After install (today's server)
-Open https://admin.88promax.ir, log in with archerhabibi@gmail.com and the one-time password from `/root/melorin-credentials.txt`, add the TOTP seed to an authenticator, change the password, delete the file. Open the bot once and press Start so admin alerts reach Telegram ID 1992426945. Copy `/opt/melorin/secrets/backup/age-identity.txt` off the server.
+Open https://admin.example.com, log in with owner@example.com and the one-time password from `/root/melorin-credentials.txt`, add the TOTP seed to an authenticator, change the password, delete the file. Open the bot once and press Start so admin alerts reach Telegram ID <ADMIN_TELEGRAM_ID>. Copy `/opt/melorin/secrets/backup/age-identity.txt` off the server.
 
 ##### فارسی
 
@@ -335,7 +335,7 @@ Open https://admin.88promax.ir, log in with archerhabibi@gmail.com and the one-t
 پیشنهادهای بعدی که تصمیمش با شماست: ورود SSH فقط با کلید و `PermitRootLogin prohibit-password`؛ مقصد بکاپ بیرونی (S3/rclone)؛ SMTP برای کد ایمیلی ورود؛ افزودن پنل VPN (سنایی/پاسارگارد)، روش پرداخت و زرین‌پال در پنل ادمین؛ ورود گوگل/OIDC در صورت نیاز؛ ساخت تگ `v0.1.0` تا نصب‌ها از `main` متحرک استفاده نکنند.
 
 ###### ۳. بعد از نصب (همین سرور)
-وارد https://admin.88promax.ir شوید، با archerhabibi@gmail.com و رمز موجود در `/root/melorin-credentials.txt` لاگین کنید، seed کد TOTP را در برنامه احراز هویت اضافه کنید، رمز را عوض و فایل را حذف کنید. یک بار ربات را باز و Start بزنید تا هشدارها به آیدی 1992426945 برسد. فایل `/opt/melorin/secrets/backup/age-identity.txt` را حتماً بیرون از سرور نگه دارید.
+وارد https://admin.example.com شوید، با owner@example.com و رمز موجود در `/root/melorin-credentials.txt` لاگین کنید، seed کد TOTP را در برنامه احراز هویت اضافه کنید، رمز را عوض و فایل را حذف کنید. یک بار ربات را باز و Start بزنید تا هشدارها به آیدی <ADMIN_TELEGRAM_ID> برسد. فایل `/opt/melorin/secrets/backup/age-identity.txt` را حتماً بیرون از سرور نگه دارید.
 
 ### منبع / Source: `18-OPERATIONS-DEPLOYMENT-DR.md`
 
@@ -343,7 +343,7 @@ Open https://admin.88promax.ir, log in with archerhabibi@gmail.com and the one-t
 
 #### T05 — گزارش نصب ملورین روی سرور تمیز (فارسی)
 
-تاریخ: ۱۱ نوامبر ۲۰۲۶ · سرور: Ubuntu 22.04، ۲ vCPU، ۴ گیگ RAM، ۴۰ گیگ دیسک (Hetzner) · دامنه‌ها: `shop.88promax.ir` (فروشگاه) و `admin.88promax.ir` (ادمین)
+تاریخ: ۱۱ نوامبر ۲۰۲۶ · سرور: Ubuntu 22.04، ۲ vCPU، ۴ گیگ RAM، ۴۰ گیگ دیسک (Hetzner) · دامنه‌ها: `shop.example.com` (فروشگاه) و `admin.example.com` (ادمین)
 نسخهٔ نصب‌شده: شاخهٔ `main` (commit `d7be664`؛ هنوز هیچ تگ release وجود ندارد).
 
 ##### ۱. خلاصه
@@ -394,7 +394,7 @@ Open https://admin.88promax.ir, log in with archerhabibi@gmail.com and the one-t
 
 #### T06 — Melorin install report on a clean server (English)
 
-Date: 2026-11-11 · Server: Ubuntu 22.04, 2 vCPU, 4 GB RAM, 40 GB disk (Hetzner) · Domains: `shop.88promax.ir` (store), `admin.88promax.ir` (admin)
+Date: 2026-11-11 · Server: Ubuntu 22.04, 2 vCPU, 4 GB RAM, 40 GB disk (Hetzner) · Domains: `shop.example.com` (store), `admin.example.com` (admin)
 Installed ref: `main` (commit `d7be664`; no release tag exists yet).
 
 ##### 1. Summary

@@ -552,3 +552,32 @@ async def test_admin_coupon_scope_rules_duplicates_and_patching():
         ).status_code == 404
         assert (await c.patch(f"{ADMIN}/coupons/{coupon_id}", headers=h, json={"status": "deleted"})).status_code == 422
         assert len(await _audit_actions(maker, "admin.coupon.created")) == 2 and await _audit_actions(maker, "admin.coupon.updated")
+
+
+async def test_a_lost_race_on_the_same_coupon_code_is_a_409_not_a_500(monkeypatch):
+    """Two parallel creates both pass the duplicate check; the database unique key then refuses the second commit.
+
+    The check is blinded here to play the loser of that race. The answer must be the same 409 the check gives, and the first
+    coupon must stay untouched (R-14)."""
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    async with api_client() as (c, maker, main):
+        h = await _admin(c, maker)
+        body = {"code": "RACE10", "percent_bp": 1000, "scope": "store", "store_id": str(main.id)}
+        first = await c.post(f"{ADMIN}/coupons", headers=h, json=body)
+        assert first.status_code == 201, first.text
+
+        real_scalar = AsyncSession.scalar
+
+        async def blind_duplicate_check(self, statement, *args, **kwargs):
+            sql = str(statement)
+            if sql.startswith("SELECT coupons.id") and "coupons.owner_key" in sql and "coupons.code" in sql:
+                return None  # "no such code yet": what the losing request saw
+            return await real_scalar(self, statement, *args, **kwargs)
+
+        monkeypatch.setattr(AsyncSession, "scalar", blind_duplicate_check)
+        second = await c.post(f"{ADMIN}/coupons", headers=h, json=body)
+        monkeypatch.setattr(AsyncSession, "scalar", real_scalar)
+        assert second.status_code == 409 and _err(second) == "COUPON_EXISTS", second.text
+        listed = (await c.get(f"{ADMIN}/coupons", headers=h)).json()
+        assert [x["id"] for x in listed] == [first.json()["id"]]

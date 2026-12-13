@@ -59,10 +59,10 @@ async def test_unlink_holds_verified_password_lock_until_commit(monkeypatch):
         locked, release = asyncio.Event(), asyncio.Event()
         unlink = linking.unlink_identity
 
-        async def pause_before_unlink(session, current, identity_id):
+        async def pause_before_unlink(session, current, identity_id, **kwargs):  # kwargs: keep_family (R-03), passed through
             locked.set()
             await asyncio.wait_for(release.wait(), timeout=30)
-            return await unlink(session, current, identity_id)
+            return await unlink(session, current, identity_id, **kwargs)
 
         monkeypatch.setattr(linking, "unlink_identity", pause_before_unlink)
         request = asyncio.create_task(

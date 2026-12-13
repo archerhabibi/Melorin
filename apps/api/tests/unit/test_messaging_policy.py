@@ -38,6 +38,7 @@ DM_KINDS = {
     "payment_receipt_review",
     "payment_grace_credited",
     "payment_sms_ambiguous",
+    "payment_paid_not_credited",  # R-01: settled at the gateway but closed here: "a customer who paid and got nothing"
 }
 GROUP_ONLY_KINDS = [
     "panel_recovered",

@@ -215,6 +215,9 @@ class Settings(BaseSettings):
 
     worker_poll_interval: float = 2.0
     allow_mock_providers: bool = False
+    # Off-site backup to a self-hosted S3 (MinIO) on a private network / plain http. Operator-only on purpose: the admin form cannot
+    # switch it on, so a panel account cannot aim the server at the internal network through the S3 endpoint (audit R-10).
+    backup_s3_allow_private_endpoint: bool = False
     require_redis_rate_limit: bool = True
     # T54 / SEC-001: enforce each reseller API key's own ``rate_limit_per_minute`` (docs/16 §8). On by default: a limit that is stored and
     # shown to the reseller but not applied is a false promise. The Redis outage policy is the one of ``core.ratelimit.hit`` (fail

@@ -11,8 +11,9 @@ from melorin.core.config import get_settings
 from melorin.core.deps import AdminUser, CredentialUser, CurrentAuth, Session, main_store, require_admin
 from melorin.core.errors import AppError
 from melorin.core.ratelimit import hit
-from melorin.core.security import totp_counter, totp_new_secret, verify_password, hash_password
-from melorin.modules.identity import google as google_signin, service
+from melorin.core.security import hash_password, normalize_digits, totp_counter, totp_new_secret, verify_password
+from melorin.modules.identity import google as google_signin, logins, service
+from melorin.modules.identity.account_linking import reauth
 from melorin.kernel.models.identity import User
 from melorin.modules.identity.schemas import (
     AdminPasswordChange,
@@ -24,6 +25,7 @@ from melorin.modules.identity.schemas import (
     MeUpdate,
     SetPassword,
     TotpEnable,
+    TotpSetupIn,
     TotpSetupOut,
     WebHandoffIn,
     WebHandoffOut,
@@ -156,7 +158,7 @@ async def attach_email(body: EmailCodeVerify, user: CredentialUser, session: Ses
 
 
 @auth.post("/admin/password")
-async def change_admin_password(body: AdminPasswordChange, admin: AdminUser, session: Session):
+async def change_admin_password(body: AdminPasswordChange, admin: AdminUser, auth: CurrentAuth, session: Session):
     verified_hash = admin.password_hash
     if not await verify_password(body.current_password, verified_hash):
         audit.security_event(session, "admin.password_change_failed", admin.id)
@@ -180,24 +182,52 @@ async def change_admin_password(body: AdminPasswordChange, admin: AdminUser, ses
     if broken:
         raise AppError(broken, password_policy.MESSAGES_FA[broken], 422)
     current.password_hash = new_hash
+    # R-03: a new password signs every OTHER login out (a stolen session must not survive the very change meant to cut it off);
+    # the login that is changing it carries on.
+    await logins.revoke_all(session, current.id, keep_family=auth.claims.family_id)
     audit.record(session, "admin.password_changed", actor_id=current.id, actor_type="admin", entity_type="user", entity_id=current.id)
     await session.commit()
     return {"ok": True}
 
 
 @me.post("/password")
-async def set_password(body: SetPassword, user: CredentialUser, session: Session):
+async def set_password(body: SetPassword, user: CredentialUser, auth: CurrentAuth, session: Session):
+    if user.is_super_admin:
+        # An admin's password has one door: it needs the current password, rechecks the IP allowlist and locks the row.
+        raise AppError("ADMIN_PASSWORD_ELSEWHERE", "رمز مدیر فقط از بخش تنظیمات پنل ادمین (تغییر رمز) عوض می‌شود.", 403)
     if not user.email:
         raise AppError("EMAIL_REQUIRED", "ابتدا یک ایمیل تأییدشده اضافه کنید.", 400)
+    if not await hit(f"set-password:{user.id}", 5, 900):  # a stolen token must not be able to guess the current password / code
+        raise AppError("RATE_LIMITED", "تلاش‌های ناموفق زیاد بود؛ کمی بعد دوباره امتحان کنید.", 429)
+    # R-13: a bearer token alone never re-keys the account. Proof that fits the account: its current password, or (for an
+    # account that has none yet, e.g. Google / Telegram sign-up) the code mailed to its verified e-mail.
+    await reauth.require(session, user, password=body.current_password, code=body.reauth_code)
+    if body.current_password and body.current_password == body.password:
+        raise AppError("PASSWORD_UNCHANGED", "رمز جدید باید با رمز فعلی متفاوت باشد.", 400)
     user.password_hash = await hash_password(body.password)
+    await logins.revoke_all(session, user.id, keep_family=auth.claims.family_id)  # R-03: every other login ends
     audit.record(session, "user.password_set", actor_id=user.id, entity_type="user", entity_id=user.id)
     await session.commit()
     return {"ok": True}
 
 
 @me.post("/2fa/setup", response_model=TotpSetupOut)
-async def totp_setup(user: CredentialUser, auth: CurrentAuth, session: Session):
+async def totp_setup(user: CredentialUser, auth: CurrentAuth, session: Session, body: TotpSetupIn | None = None):
     claims = auth.claims
+    if user.totp_enabled:
+        # R-13: a token alone must not swap an armed second factor (that would turn a stolen 15-minute token into a lasting
+        # takeover). The current code proves the holder has the authenticator; a code already used for a sign-in does not count.
+        if not await hit(f"2fa-setup:{user.id}", 5, 900):  # a stolen token must not be able to guess the code
+            raise AppError("RATE_LIMITED", "تلاش‌های ناموفق زیاد بود؛ کمی بعد دوباره امتحان کنید.", 429)
+        code = normalize_digits(body.code if body else None)
+        counter = totp_counter(decrypt(user.totp_secret_enc) or "", code) if code and user.totp_secret_enc else None
+        if counter is None or (user.totp_last_counter is not None and counter <= user.totp_last_counter):
+            audit.security_event(session, "totp_failed", user.id, {"via": "2fa_setup"})
+            await session.commit()
+            raise AppError(
+                "REAUTH_REQUIRED", "برای تعویض ورود دومرحله‌ای، کد فعلی برنامه‌ی احراز هویت را وارد کنید.", 401, {"method": "totp"}
+            )
+        user.totp_last_counter = counter
     secret = totp_new_secret()
     user.totp_secret_enc = encrypt(secret)
     user.totp_enabled = False

@@ -10333,8 +10333,12 @@ export interface components {
         };
         /** SetPassword */
         SetPassword: {
+            /** Current Password */
+            current_password?: string | null;
             /** Password */
             password: string;
+            /** Reauth Code */
+            reauth_code?: string | null;
         };
         /** SettingUpdate */
         SettingUpdate: {
@@ -10938,6 +10942,11 @@ export interface components {
         TotpEnable: {
             /** Code */
             code: string;
+        };
+        /** TotpSetupIn */
+        TotpSetupIn: {
+            /** Code */
+            code?: string | null;
         };
         /** TotpSetupOut */
         TotpSetupOut: {
@@ -20136,7 +20145,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TotpSetupIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -20145,6 +20158,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TotpSetupOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

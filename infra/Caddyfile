@@ -14,8 +14,18 @@
 
 {$MELORIN_DOMAIN:localhost} {
   encode gzip
-  @blocked_ops path /metrics /docs /redoc /openapi.json /api/v1/internal/*
-  respond @blocked_ops 404
+  # Caddy runs ``handle`` BEFORE ``respond`` and the catch-all ``handle`` below always matches, so a bare
+  # ``respond @blocked_ops 404`` never executed (verified against the pinned caddy image: these paths reached the upstream).
+  # The block must therefore be the first ``handle`` itself. ``/api/v1/tls/ask`` is only for Caddy's own internal calls.
+  @blocked_ops path /metrics /docs /redoc /openapi.json /api/v1/internal/* /api/v1/tls/ask
+  handle @blocked_ops {
+    respond 404
+  }
+  # The admin API is served on the admin domain only: password + 2FA must not be attackable from the storefront hostname.
+  @admin_api path /api/v1/admin /api/v1/admin/*
+  handle @admin_api {
+    respond 404
+  }
   @api path /api/* /health/* /health /healthz
   handle @api {
     reverse_proxy api:8000
@@ -37,8 +47,10 @@
 
 {$MELORIN_ADMIN_DOMAIN:admin.localhost} {
   encode gzip
-  @blocked_ops path /metrics /docs /redoc /openapi.json /api/v1/internal/*
-  respond @blocked_ops 404
+  @blocked_ops path /metrics /docs /redoc /openapi.json /api/v1/internal/* /api/v1/tls/ask
+  handle @blocked_ops {
+    respond 404
+  }
   @api path /api/* /health/* /health /healthz
   handle @api {
     reverse_proxy api:8000
@@ -65,8 +77,8 @@ https:// {
     on_demand
   }
   encode gzip
-  @blocked_ops path /metrics /docs /redoc /openapi.json /api/v1/internal/*
-  respond @blocked_ops 404
+  @blocked_ops path /metrics /docs /redoc /openapi.json /api/v1/internal/* /api/v1/tls/ask
+  @admin_api path /api/v1/admin /api/v1/admin/*
   # The reseller's website switch must mean "no page at all" (its bot keeps running; bots never come through here). The
   # on-demand ``ask`` only stops *issuing* certificates, so a certificate issued earlier would keep serving the site: ask Core
   # on every request and answer 404 unless the host is an active reseller store with the website switch on. Fail-closed:
@@ -74,6 +86,13 @@ https:// {
   route {
     forward_auth api:8000 {
       uri /api/v1/tls/ask?domain={host}
+    }
+    # (the gate above calls Core directly, so blocking ``/api/v1/tls/ask`` for visitors does not affect it)
+    handle @blocked_ops {
+      respond 404
+    }
+    handle @admin_api {
+      respond 404
     }
     @api path /api/* /health/* /health /healthz
     handle @api {

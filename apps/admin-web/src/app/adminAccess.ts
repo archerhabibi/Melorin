@@ -15,7 +15,7 @@ export const SECTION_AREA: Record<string, string> = {
   نمایندگان: 'resellers',
   'درخواست‌های نمایندگی': 'resellers',
   'پیام همگانی': 'customers',
-  'مرکز رویداد': 'customers',
+  'مرکز رویداد': 'infrastructure', // the sink of every admin alert: operator screen, not customer care (audit R-12)
   کوپن‌ها: 'catalog',
   'برنامه‌های معرفی': 'catalog',
   'باشگاه مشتریان': 'catalog',

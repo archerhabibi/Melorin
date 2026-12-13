@@ -17,9 +17,10 @@ router = APIRouter(prefix="/integrations", tags=["admin-integrations"])
 @router.put("/backup-s3")
 async def update_backup_s3(body: BackupS3In, admin: AdminUser, session: Session):
     cur = await integrations.get_backup_s3(session)
+    endpoint = body.endpoint.strip()
     new = {
         "enabled": body.enabled,
-        "endpoint": body.endpoint.strip(),
+        "endpoint": endpoint,
         "region": body.region.strip(),
         "bucket": body.bucket.strip(),
         "prefix": body.prefix.strip().strip("/"),
@@ -28,6 +29,10 @@ async def update_backup_s3(body: BackupS3In, admin: AdminUser, session: Session)
     }
     if body.enabled and not (new["bucket"] and new["access_key"] and new["secret_key_enc"]):
         raise AppError("S3_CONFIG_INCOMPLETE", "برای فعال‌سازی، Bucket و کلیدهای دسترسی الزامی است.", 400)
+    # R-10: the server itself contacts this address, so it passes the outbound policy before it is stored.
+    problem = await integrations.s3_endpoint_problem(endpoint, resolve=body.enabled)
+    if problem:
+        raise AppError("S3_ENDPOINT_FORBIDDEN", problem, 400)
     await integrations.save(session, integrations.BACKUP_S3_KEY, new)
     record_integration(
         session,
@@ -45,8 +50,12 @@ async def test_backup_s3(admin: AdminUser, session: Session):
     cfg = await integrations.get_backup_s3(session)
     if not (cfg["bucket"] and cfg["access_key"] and cfg["secret_key_enc"]):
         raise AppError("S3_CONFIG_INCOMPLETE", "ابتدا Bucket و کلیدهای دسترسی را ذخیره کنید.", 400)
+    ok, error = False, await integrations.s3_endpoint_problem(cfg["endpoint"])  # R-10: also when a stored name was re-pointed since
+    if error:
+        record_integration(session, admin, "backup_s3.tested", "backup_s3", {"ok": False, "refused": True})
+        await session.commit()
+        return {"ok": False, "error": error}
     env = {**os.environ, **integrations.rclone_env(cfg)}
-    ok, error = False, None
     try:
         proc = await asyncio.create_subprocess_exec(
             "rclone",

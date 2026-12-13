@@ -379,3 +379,30 @@ async def test_backup_job_passes_offsite_settings_to_the_script_when_s3_is_ready
     assert (backup_env / "uri").read_text().strip() == "s3:bucket/path"
     (run,) = await _runs(maker)
     assert "copied to S3" in run.details
+
+
+async def test_backup_job_does_not_send_the_backup_to_an_s3_endpoint_the_outbound_policy_refuses(maker, backup_env, monkeypatch):
+    """R-10: the endpoint is checked again at every use; the local backup stays, the run is recorded as partial and says why."""
+    artifact = backup_env / "dump.enc"
+    artifact.write_bytes(b"1")
+    _script(
+        backup_env,
+        f'echo "uri=[$MELORIN_BACKUP_OFFSITE_URI] key=[$RCLONE_CONFIG_MELORINS3_ACCESS_KEY_ID]" > {backup_env}/seen\necho {artifact}\n',
+    )
+
+    async def s3(session):
+        return {
+            **integrations.BACKUP_S3_DEFAULT,
+            "enabled": True,
+            "bucket": "b",
+            "access_key": "AK",
+            "secret_key_enc": "x",
+            "endpoint": "https://169.254.169.254",
+        }
+
+    monkeypatch.setattr(integrations, "get_backup_s3", s3)
+    monkeypatch.setattr(integrations, "backup_s3_ready", lambda cfg: True)  # the fixture says "not ready"; here it is ready
+    assert await jobs.backup_job() == "partial"
+    assert (backup_env / "seen").read_text().strip() == "uri=[] key=[]"  # no remote, no key reached the script
+    (run,) = await _runs(maker)
+    assert run.status == "partial" and "S3 copy skipped" in run.details and run.location == str(artifact)

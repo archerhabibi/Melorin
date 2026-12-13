@@ -6,7 +6,7 @@ import { Empty, Loading, PageTitle, PasswordInput, fa, fd } from './ui.tsx';
 import { J, tabs, card, btn, inp, Orders, Vpn } from './dashboard/DashboardAccounts.tsx';
 import { Wallet } from './dashboard/DashboardWallet.tsx';
 import { PendingPurchases } from './dashboard/PendingPurchases.tsx';
-import { Tickets } from './dashboard/DashboardTickets.tsx';
+import { Tickets, msgOf } from './dashboard/DashboardTickets.tsx';
 import { LINKING_TAB_KEY } from './linkingTab.ts';
 import type { Json } from './types';
 
@@ -90,7 +90,7 @@ function Notifications({
   );
 }
 
-function Profile({
+export function Profile({
   coreFetch,
   storeId,
   account,
@@ -108,6 +108,9 @@ function Profile({
   const [name, setName] = useState(account?.display_name || '');
   const [link, setLink] = useState<Json>(null);
   const [pw, setPw] = useState('');
+  // The proof a password change needs (R-13): the current password, or a code e-mailed to an account that has none yet.
+  const [pwMethod, setPwMethod] = useState<string | null>(null);
+  const [pwProof, setPwProof] = useState('');
   const [totp, setTotp] = useState<Json>(null);
   const [code, setCode] = useState('');
   const post = (p: Json, body?: Json) =>
@@ -126,10 +129,32 @@ function Profile({
     r.ok ? setLink(await r.json()) : notify('ساخت کد ناموفق بود');
   }
   const googleLinked = (account?.identities || []).some((i: Json) => i.provider === 'google');
+  useEffect(() => {
+    let alive = true;
+    Promise.resolve(coreFetch('/api/v1/identity/reauth'))
+      .then((r: Json) => (r?.ok ? r.json() : null))
+      .then((j: Json) => alive && j?.method && setPwMethod(j.method))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [coreFetch, account?.id]);
+  const needsProof = pwMethod === 'password' || pwMethod === 'email_code';
+  async function sendPwCode() {
+    const r = await post('/api/v1/identity/reauth/email/start');
+    notify(r.ok ? 'کد به ایمیل شما ارسال شد' : await msgOf(r, 'ارسال کد ناموفق بود'));
+  }
   async function setPass() {
-    const r = await post('/api/v1/me/password', { password: pw });
-    notify(r.ok ? 'رمز عبور تنظیم شد' : 'رمز نامعتبر است (حداقل ۸ کاراکتر)');
-    r.ok && setPw('');
+    const body: Json = { password: pw };
+    if (pwMethod === 'password') body.current_password = pwProof;
+    if (pwMethod === 'email_code') body.reauth_code = pwProof;
+    const r = await post('/api/v1/me/password', body);
+    notify(r.ok ? 'رمز عبور تنظیم شد' : await msgOf(r, 'رمز یا کد نامعتبر است (رمز حداقل ۸ کاراکتر)'));
+    if (r.ok) {
+      setPw('');
+      setPwProof('');
+      setPwMethod('password'); // from now on the current password is the proof
+    }
   }
   async function setup2fa() {
     const r = await post('/api/v1/me/2fa/setup');
@@ -213,6 +238,32 @@ function Profile({
       </div>
       <div className={card}>
         <h4 className="font-extrabold">امنیت</h4>
+        {pwMethod === 'password' && (
+          <PasswordInput
+            aria-label="رمز فعلی"
+            autoComplete="current-password"
+            wrapClassName="mt-3"
+            className={inp}
+            value={pwProof}
+            onChange={(e: Json) => setPwProof(e.target.value)}
+            placeholder="رمز فعلی"
+          />
+        )}
+        {pwMethod === 'email_code' && (
+          <div className="mt-3 flex gap-2">
+            <input
+              aria-label="کد ایمیل"
+              dir="ltr"
+              className={inp}
+              value={pwProof}
+              onChange={(e) => setPwProof(e.target.value)}
+              placeholder="کد ایمیل"
+            />
+            <button className="rounded-xl border border-line px-3" onClick={sendPwCode}>
+              ارسال کد
+            </button>
+          </div>
+        )}
         <PasswordInput
           autoComplete="new-password"
           wrapClassName="mt-3"
@@ -221,8 +272,8 @@ function Profile({
           onChange={(e: Json) => setPw(e.target.value)}
           placeholder="رمز عبور جدید"
         />
-        <button disabled={pw.length < 8} onClick={setPass} className={`${btn} mt-3`}>
-          تنظیم رمز
+        <button disabled={pw.length < 8 || (needsProof && !pwProof)} onClick={setPass} className={`${btn} mt-3`}>
+          {pwMethod === 'password' ? 'تغییر رمز' : 'تنظیم رمز'}
         </button>
         <div className="mt-5 border-t border-line pt-4 text-sm">
           {account?.totp_enabled ? (

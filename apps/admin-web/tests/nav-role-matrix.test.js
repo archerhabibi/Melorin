@@ -53,6 +53,12 @@ describe('admin menu per role (tickets live in the notifications / communication
     expect(canWrite(ROLES.support, 'تیکت‌ها')).toBe(true);
     expect(commsOf('finance')).not.toContain('تیکت‌ها');
   });
+  it('the event center (sink of every admin alert) is an operator screen: support and finance do not get it', () => {
+    for (const role of ['support', 'finance']) expect(commsOf(role)).not.toContain('مرکز رویداد');
+    expect(commsOf('support')).toContain('پیام همگانی');
+    expect(canWrite(ROLES.manager, 'مرکز رویداد')).toBe(true);
+    expect(canWrite(ROLES.viewer, 'مرکز رویداد')).toBe(false);
+  });
   it('viewer sees tickets read-only', () => {
     expect(commsOf('viewer')).toContain('تیکت‌ها');
     expect(canWrite(ROLES.viewer, 'تیکت‌ها')).toBe(false);
