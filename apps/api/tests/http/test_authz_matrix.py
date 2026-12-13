@@ -121,6 +121,8 @@ PUBLIC_BY_DESIGN: dict[str, str] = {
     "health": "/health /health/live /health/ready: liveness/readiness probes",
     "auth": "/api/v1/auth/*: sign-in, refresh, invite and Telegram login flows (the credentials are in the body; rate limited per IP)",
     "storefront": "/api/v1/stores/{main,by-domain,by-slug,store_id,...}: the public catalog",
+    "product-images": "/api/v1/products/{id}/image/{card,full}: store-front marketing pictures (WebP renditions made by core/imaging.py, "
+    "metadata stripped); read-only, ids are random UUIDs, the catalog lists the same products anyway. Changing one needs /admin (catalog write)",
     "button-styles": "/api/v1/telegram/button-styles: static bot UI configuration",
     "callbacks": "/api/v1/payments/callbacks/{provider}: the buyer's browser returns from the gateway; the payment is verified server-side",
     "bank-sms": "/api/v1/payments/bank-sms/{store_id}: per-store secret, checked by the handler",
@@ -146,6 +148,8 @@ def _group(path: str) -> str:
         return "auth"
     if path.startswith("/api/v1/stores/"):
         return "storefront"
+    if path.startswith("/api/v1/products/") and "/image/" in path:
+        return "product-images"
     if path.startswith("/api/v1/telegram/button-styles"):
         return "button-styles"
     if path.startswith("/api/v1/payments/callbacks/"):

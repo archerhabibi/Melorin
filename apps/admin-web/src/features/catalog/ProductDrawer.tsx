@@ -5,6 +5,8 @@ import type { StoreRow } from '../../app/adminHubTypes.ts';
 import { Drawer, Field, NumInput, Section, Segmented, Toggle, DeleteButton, tint } from '../../shared/kit.tsx';
 import { focusOnMount } from '../../shared/useDialog.ts';
 import ProductAvailability from './ProductAvailability.tsx';
+import { ProductImage, NO_IMAGE_CHANGE, imageChanged } from './ProductImage.tsx';
+import type { ImageChange } from './ProductImage.tsx';
 import { CUR, dur, EMPTY, fromProduct, payload, validate } from './productsShared.tsx';
 
 export function ProductDrawer({
@@ -15,10 +17,12 @@ export function ProductDrawer({
   onSubmit,
   onDelete,
   call,
+  apiBase,
   stores,
   toast,
 }: {
   call?: CallFn;
+  apiBase?: string;
   stores?: StoreRow[];
   toast?: (m: string) => void;
   product?: Json;
@@ -47,6 +51,7 @@ export function ProductDrawer({
     [srv, setSrv] = useState('');
   const [codeTouched, setCodeTouched] = useState(edit),
     [more, setMore] = useState(false);
+  const [img, setImg] = useState<ImageChange>(NO_IMAGE_CHANGE);
   const set = (k: Json) => (v: Json) => {
     setSrv('');
     setF((x) => ({ ...x, [k]: v }));
@@ -56,7 +61,8 @@ export function ProductDrawer({
     if (!edit && !codeTouched) setF((x) => ({ ...x, code: suggestCode(x) }));
   }, [f.duration_days, f.traffic_gb, f.unlimited_traffic, codeTouched, edit, taken]); // eslint-disable-line react-hooks/exhaustive-deps
   const err = useMemo(() => validate(f), [f]);
-  const dirty = JSON.stringify(f) !== base.current;
+  const fieldsChanged = JSON.stringify(f) !== base.current;
+  const dirty = fieldsChanged || imageChanged(img, product?.image);
   const submit = async () => {
     setTried(true);
     if (Object.keys(err).length) {
@@ -64,7 +70,7 @@ export function ProductDrawer({
       return;
     }
     setBusy(true);
-    const m = await onSubmit(payload(f), f.is_active, product);
+    const m = await onSubmit(payload(f), f.is_active, product, { image: img, fieldsChanged });
     setBusy(false);
     if (m) setSrv(m);
   };
@@ -145,6 +151,19 @@ export function ProductDrawer({
             </div>
           </Field>
         </div>
+      </Section>
+      <Section
+        title="تصویر محصول"
+        hint="اختیاری. روی کارت این محصول در صفحه‌ی اصلی فروشگاه نمایش داده می‌شود؛ JPG، PNG یا WebP، حداکثر ۵ مگابایت و دست‌کم ۲۰۰ پیکسل در هر ضلع. کادر کارت ۴ به ۳ است؛ می‌توانید تصویر را در کادر پر کنید (و تعیین کنید کدام قسمت بماند) یا کامل نشان دهید."
+      >
+        <ProductImage
+          current={product?.image}
+          base={apiBase}
+          name={f.name.trim()}
+          edit={edit}
+          change={img}
+          onChange={setImg}
+        />
       </Section>
       <Section
         title="قیمت فروشگاه"

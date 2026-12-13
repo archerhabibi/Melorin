@@ -4,6 +4,7 @@ import logging
 import uuid
 from fastapi import APIRouter
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from melorin.core import audit
 from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError, NotFound
@@ -112,7 +113,11 @@ async def create_admin_coupon(body: AdminCouponIn, admin: AdminUser, session: Se
         store_id=body.store_id,
         data={"code": code, "scope": body.scope, "funded_by": body.funded_by},
     )
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError as exc:  # a parallel request took the same (owner, code) between the check above and this commit
+        await session.rollback()
+        raise AppError("COUPON_EXISTS", "این کد تخفیف قبلاً ساخته شده است.", 409) from exc  # nothing of ``c`` is read after the rollback
     from melorin.modules.catalog.service import coupon_out
 
     return coupon_out(c)

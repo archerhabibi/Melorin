@@ -338,6 +338,28 @@ async def test_api_key_actions_enable_disable_revoke_and_never_cross_stores():
         assert [x["id"] for x in (await c.get(_panel(w.b, "/api-credentials"), headers=w.h["b"])).json()] == [theirs]
 
 
+async def test_a_revoked_api_key_stays_revoked():
+    async with api_client() as (c, maker, main):
+        w = await _world(c, maker, main)
+        created = (
+            await c.post(_panel(w.a, "/api-credentials"), headers=w.h["a"], json={"name": "leaked", "scopes": ["catalog:read"]})
+        ).json()
+        key_id, raw = created["id"], created["api_key"]
+        assert (await c.post(_panel(w.a, f"/api-credentials/{key_id}/revoke"), headers=w.h["a"])).json()["status"] == "revoked"
+        async with maker() as s:
+            revoked_at = (await s.get(ApiCredential, __import__("uuid").UUID(key_id))).revoked_at
+        for action in ("activate", "disable"):
+            r = await c.post(_panel(w.a, f"/api-credentials/{key_id}/{action}"), headers=w.h["a"])
+            assert r.status_code == 409 and _err(r) == "API_KEY_REVOKED", action
+        again = await c.post(_panel(w.a, f"/api-credentials/{key_id}/revoke"), headers=w.h["a"])  # idempotent, keeps the first timestamp
+        assert again.status_code == 200 and again.json()["status"] == "revoked"
+        async with maker() as s:
+            row = await s.get(ApiCredential, __import__("uuid").UUID(key_id))
+            assert row.status == "revoked" and row.revoked_at == revoked_at
+        use = await c.get(f"{API}/stores/{w.a.id}/catalog", headers={"X-API-Key": raw})
+        assert (use.status_code, _err(use)) == (401, "API_UNAUTHORIZED")
+
+
 async def test_api_credential_creation_validates_scopes_and_rate_limit():
     async with api_client() as (c, maker, main):
         w = await _world(c, maker, main)

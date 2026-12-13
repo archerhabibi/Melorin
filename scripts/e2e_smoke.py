@@ -5,9 +5,11 @@ Exit code 0 only when the whole wallet -> order -> provisioning flow completes.
 """
 
 import os
+import struct
 import sys
 import time
 import uuid
+import zlib
 
 import httpx
 
@@ -148,6 +150,106 @@ r = c.post(
 )
 check("customer login", r.status_code == 200, r.text)
 cust = H(r.json()["access_token"])
+
+# --- Product picture (real Pillow + real storage): the admin sets it, the public catalog and the picture URL serve it,
+# a replacement / re-framing / removal show up at once, and nothing but a real picture is ever accepted.
+def _png(width: int, height: int, rgb: tuple[int, int, int]) -> bytes:
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+    rows = b"".join(b"\x00" + bytes(rgb) * width for _ in range(height))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
+
+def _put_picture(headers, blob, name="shop.png", mime="image/png", **form):
+    return c.put(
+        f"{A}/admin/products/{prod}/image",
+        headers=headers,
+        files={"file": (name, blob, mime)},
+        data={k: str(v) for k, v in form.items()},
+    )
+
+
+def _catalog_image(packages_of_bundle=False):
+    url = f"{A}/stores/{sid}/bundles/{gid}/packages" if packages_of_bundle else f"{A}/stores/{sid}/catalog"
+    rows = c.get(url).json()
+    return next((x.get("image") for x in rows if str(x.get("product_id")) == prod), "missing")
+
+
+check("catalog: a product without a picture has image = null", _catalog_image() is None)
+check(
+    "picture upload: customer -> 403",
+    _put_picture(cust, _png(600, 450, (200, 40, 40))).status_code == 403,
+)
+check("picture upload: no token -> 401", _put_picture({}, _png(600, 450, (200, 40, 40))).status_code == 401)
+r = _put_picture(adm, b"this is not a picture", name="shop.png", mime="image/png")
+check("picture upload: text pretending to be a PNG -> 4xx", r.status_code in (415, 422), f"{r.status_code} {r.text}")
+r = _put_picture(
+    adm,
+    b'<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><script>alert(1)</script></svg>',
+    name="shop.svg",
+    mime="image/svg+xml",
+)
+check("picture upload: SVG is refused", r.status_code in (415, 422), f"{r.status_code} {r.text}")
+r = _put_picture(adm, _png(100, 100, (0, 0, 0)))
+check("picture upload: too small -> 422", r.status_code == 422, f"{r.status_code} {r.text}")
+check("a refused upload leaves the product without a picture", _catalog_image() is None)
+
+r = _put_picture(adm, _png(1000, 750, (200, 40, 40)), fit="cover", focus_x=30, focus_y=70)
+check("admin sets a product picture", r.status_code == 200, r.text)
+img = (r.json().get("image") if r.status_code == 200 else None) or {}
+check(
+    "the picture reports its framing and real size",
+    (img.get("fit"), img.get("focus_x"), img.get("focus_y"), img.get("width"), img.get("height"), img.get("url_width"))
+    == ("cover", 30, 70, 1000, 750, 800),
+    str(img),
+)
+v1 = img.get("version", "")
+cat_img = _catalog_image()
+check("public catalog carries the picture (anonymous visitor)", isinstance(cat_img, dict) and cat_img.get("version") == v1, str(cat_img))
+bundle_img = _catalog_image(packages_of_bundle=True)
+check("the bundle's package list carries it too", isinstance(bundle_img, dict) and bundle_img.get("version") == v1, str(bundle_img))
+r = c.get(BASE + img.get("url", "/missing"))
+check(
+    "card rendition: 200, WebP, cached for a year (versioned URL)",
+    r.status_code == 200
+    and r.headers.get("content-type") == "image/webp"
+    and r.content[:4] == b"RIFF"
+    and r.content[8:12] == b"WEBP"
+    and "immutable" in r.headers.get("cache-control", ""),
+    f"{r.status_code} {r.headers}",
+)
+etag = r.headers.get("etag", "")
+r304 = c.get(BASE + img.get("url", "/missing"), headers={"If-None-Match": etag})
+check("card rendition: If-None-Match -> 304 with no body", r304.status_code == 304 and not r304.content, str(r304.status_code))
+r = c.get(BASE + img.get("full_url", "/missing"))
+check("full rendition is served too", r.status_code == 200 and r.content[8:12] == b"WEBP", str(r.status_code))
+r = c.get(f"{A}/products/{prod}/image/card?v=0000000000000000")
+check("an outdated ?v= still gets the current picture, but is not cached as immutable", r.status_code == 200 and "immutable" not in r.headers.get("cache-control", ""))
+check("unknown rendition -> 404", c.get(f"{A}/products/{prod}/image/huge").status_code == 404)
+check("unknown product -> 404", c.get(f"{A}/products/{uuid.uuid4()}/image/card").status_code == 404)
+
+r = c.patch(f"{A}/admin/products/{prod}/image", headers=adm, json={"fit": "contain"})
+check("re-framing changes the framing only (same version, focus kept)", r.status_code == 200 and (r.json()["image"]["fit"], r.json()["image"]["focus_x"], r.json()["image"]["version"]) == ("contain", 30, v1), r.text)
+check("customer cannot re-frame -> 403", c.patch(f"{A}/admin/products/{prod}/image", headers=cust, json={"fit": "cover"}).status_code == 403)
+
+r = _put_picture(adm, _png(900, 900, (30, 90, 200)))
+v2 = (r.json().get("image") or {}).get("version") if r.status_code == 200 else None
+check("replacing the picture gives a new version and the default framing", r.status_code == 200 and v2 and v2 != v1 and r.json()["image"]["fit"] == "cover", r.text)
+check("the catalog switches to the new version at once", (_catalog_image() or {}).get("version") == v2)
+
+r = c.delete(f"{A}/admin/products/{prod}/image", headers=adm)
+check("admin removes the picture", r.status_code == 200 and r.json().get("image") is None, r.text)
+check("after removal the catalog has no picture and the URL is gone", _catalog_image() is None and c.get(f"{A}/products/{prod}/image/card").status_code == 404)
+check("removing a picture twice is not an error", c.delete(f"{A}/admin/products/{prod}/image", headers=adm).status_code == 200)
+# The product keeps a picture for the rest of the run: the purchase below must work with one present.
+check("admin sets the picture again", _put_picture(adm, _png(800, 600, (20, 140, 90))).status_code == 200)
 
 r = c.post(
     f"{A}/stores/{sid}/orders",

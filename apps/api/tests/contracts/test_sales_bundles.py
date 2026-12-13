@@ -271,7 +271,7 @@ async def test_choosing_a_default_bundle_also_makes_the_bundle_sell_the_package(
         session,
     )
     assert await session.scalar(sa.select(BundleProduct.id).where(BundleProduct.bundle_id == g.id, BundleProduct.product_id == out.id))
-    p = await product(session, "b", 10, 1000)
+    p = await product(session, "bb", 10, 1000)  # the admin endpoint now answers with a validated ProductOut: the code needs 2+ characters
     await admin_products.update_product(p.id, ProductPatch(default_bundle_id=g.id), ADMIN, session)
     assert await session.scalar(sa.select(BundleProduct.id).where(BundleProduct.bundle_id == g.id, BundleProduct.product_id == p.id))
 

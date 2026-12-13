@@ -35,7 +35,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 
 <!-- BEGIN GENERATED ROUTES (scripts/gen_docs.py) -->
 
-### `admin` (200)
+### `admin` (203)
 
 | Method | Path | Operation |
 |---|---|---|
@@ -173,6 +173,9 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | DELETE | `/api/v1/admin/products/{product_id}` | Delete Product |
 | GET | `/api/v1/admin/products/{product_id}/availability` | Get Availability |
 | POST | `/api/v1/admin/products/{product_id}/availability` | Set Availability |
+| PUT | `/api/v1/admin/products/{product_id}/image` | Set Product Image |
+| PATCH | `/api/v1/admin/products/{product_id}/image` | Frame Product Image |
+| DELETE | `/api/v1/admin/products/{product_id}/image` | Delete Product Image |
 | GET | `/api/v1/admin/reconciliation/issues` | Reconciliation Issues |
 | POST | `/api/v1/admin/reconciliation/issues/{issue_id}/action` | Issue Action |
 | GET | `/api/v1/admin/reconciliation/summary` | Reconciliation Summary |
@@ -319,10 +322,11 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | POST | `/api/v1/auth/telegram/webapp` | Telegram Webapp |
 | POST | `/api/v1/auth/web-handoff/redeem` | Web Handoff Redeem |
 
-### `catalog` (15)
+### `catalog` (16)
 
 | Method | Path | Operation |
 |---|---|---|
+| GET | `/api/v1/products/{product_id}/image/{variant}` | Product Image |
 | GET | `/api/v1/stores/by-domain/{domain}` | Store By Domain |
 | GET | `/api/v1/stores/by-slug/{slug}` | Store By Slug |
 | GET | `/api/v1/stores/main` | Get Main Store |

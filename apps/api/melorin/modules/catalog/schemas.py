@@ -2,8 +2,39 @@ import datetime as dt
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from melorin.core.limits import MAX_COUNT, MAX_MONEY
+
+
+ImageFit = Literal["cover", "contain"]  # cover = fill the card box and crop | contain = show the whole picture
+
+
+class ProductImageOut(BaseModel):
+    """A product's picture as the admin panel and the storefront receive it. URLs are relative to the API origin."""
+
+    version: str
+    url: str  # "card" rendition, longest side <= 800 px
+    full_url: str  # "full" rendition, longest side <= 1600 px, for dense screens
+    url_width: int  # real pixel width of ``url`` (a portrait picture is narrower than 800), for ``srcset``
+    width: int  # of ``full_url``
+    height: int
+    fit: ImageFit
+    focus_x: int  # percent from the left / top: the point a "cover" crop keeps (CSS ``object-position``)
+    focus_y: int
+
+
+class ProductImageFraming(BaseModel):
+    """How the store frames a product's picture. Only the fields that are sent change."""
+
+    fit: ImageFit | None = None
+    focus_x: int | None = Field(default=None, ge=0, le=100)
+    focus_y: int | None = Field(default=None, ge=0, le=100)
+
+    @model_validator(mode="after")
+    def _something_to_change(self):
+        if self.fit is None and self.focus_x is None and self.focus_y is None:
+            raise ValueError("نحوه‌ی نمایش یا نقطه‌ی تمرکز را بفرستید.")
+        return self
 
 
 class CatalogItem(BaseModel):
@@ -17,6 +48,7 @@ class CatalogItem(BaseModel):
     max_devices: int | None
     price: int
     currency: str
+    image: ProductImageOut | None = None  # the product's picture, if the admin gave it one
 
 
 class QuoteRequest(BaseModel):

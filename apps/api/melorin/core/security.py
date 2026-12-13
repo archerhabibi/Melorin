@@ -171,12 +171,21 @@ def _kid(key: str) -> str:
 
 
 def create_access_token(
-    user_id: uuid.UUID, is_admin: bool, *, store_id: uuid.UUID | None = None, channel: str | None = None
+    user_id: uuid.UUID,
+    is_admin: bool,
+    *,
+    store_id: uuid.UUID | None = None,
+    channel: str | None = None,
+    family: uuid.UUID | None = None,
 ) -> tuple[str, int]:
     """Short-lived JWT. Besides the user it carries WHERE the session was opened (docs/08-IDENTITY-ACCOUNT-PERSON.md):
 
     * ``chn``: ``site`` | ``bot`` | ``admin``  (the channel Core verified at login, never what the client claimed);
-    * ``sid``: the store that channel belongs to (absent only for ``admin`` sessions, which are platform-wide).
+    * ``sid``: the store that channel belongs to (absent only for ``admin`` sessions, which are platform-wide);
+    * ``fam``: the refresh-token family (the "login") the token belongs to. ``core.deps.auth_session`` refuses the token the
+      moment that family is revoked (logout, token-reuse detection, sign-out-everywhere, password change: audit R-03), so a
+      stolen access token no longer outlives the session it came from. Core's own sessions (``identity.service.issue_tokens``)
+      always carry it; a token without it is unreachable except for whoever holds the signing key.
 
     Registered claims: ``iss``/``aud`` (reject tokens minted for another service), ``jti`` (unique id for audit/revocation),
     header ``kid`` (which key signed it, for rotation). ``adm`` is kept for old readers; Core itself trusts ``chn == "admin"``.
@@ -198,6 +207,8 @@ def create_access_token(
     }
     if store_id is not None:
         payload["sid"] = str(store_id)
+    if family is not None:
+        payload["fam"] = str(family)
     key = s.jwt_secret
     return jwt.encode(payload, key, algorithm="HS256", headers={"kid": _kid(key)}), s.jwt_access_ttl_seconds
 

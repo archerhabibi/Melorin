@@ -1,7 +1,20 @@
 import datetime as dt
 import uuid
 
-from sqlalchemy import JSON, BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from melorin.kernel.base import Base, CreatedMixin, IdMixin, TimestampMixin
@@ -30,6 +43,31 @@ class Product(IdMixin, TimestampMixin, Base):
     default_bundle_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("bundles.id", ondelete="SET NULL"), index=True, nullable=True
     )
+
+
+class ProductImage(IdMixin, TimestampMixin, Base):
+    """The one picture an admin gave a product, and how the store frames it.
+
+    A row exists exactly while the product has a picture. The bytes are two WebP renditions (``core/imaging.py``) kept as
+    ``file_objects`` rows; ``version`` identifies them and goes into the public URL as a cache-buster. ``fit`` and
+    ``focus_x``/``focus_y`` only say how the 4:3 box of a store card shows the picture, so changing them re-encodes nothing.
+    """
+
+    __tablename__ = "product_images"
+    __table_args__ = (
+        CheckConstraint("fit IN ('cover', 'contain')", name="fit_valid"),
+        CheckConstraint("focus_x BETWEEN 0 AND 100 AND focus_y BETWEEN 0 AND 100", name="focus_range"),
+    )
+    product_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("products.id", ondelete="CASCADE"), unique=True)
+    card_file_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("file_objects.id", ondelete="CASCADE"), index=True)
+    full_file_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("file_objects.id", ondelete="CASCADE"), index=True)
+    version: Mapped[str] = mapped_column(String(16))
+    card_width: Mapped[int] = mapped_column(Integer)  # real pixel width of the card rendition (a portrait one is narrow)
+    width: Mapped[int] = mapped_column(Integer)  # of the full rendition
+    height: Mapped[int] = mapped_column(Integer)
+    fit: Mapped[str] = mapped_column(String(10), default="cover", server_default="cover")  # cover = fill and crop | contain = whole
+    focus_x: Mapped[int] = mapped_column(SmallInteger, default=50, server_default="50")  # percent: which point a crop keeps
+    focus_y: Mapped[int] = mapped_column(SmallInteger, default=50, server_default="50")
 
 
 class StoreProduct(IdMixin, TimestampMixin, Base):

@@ -20,8 +20,24 @@ NAME = "melorin-20261201T020000Z.mbk.age"
 DATA = b"encrypted-bundle-bytes"
 
 
+class _TicketRedis:
+    """In-memory stand-in for the single-use ticket store (``SET key 1 NX EX``), so the suite needs no Redis server."""
+
+    def __init__(self) -> None:
+        self.keys: set[str] = set()
+
+    async def set(self, key, _value, *, nx=False, ex=None):
+        if nx and key in self.keys:
+            return None
+        self.keys.add(key)
+        return True
+
+
 @pytest.fixture
 def folder(monkeypatch, tmp_path):
+    from melorin.modules.admin import backups
+
+    monkeypatch.setattr(backups, "get_redis", lambda: _TicketRedis())
     monkeypatch.setattr(get_settings(), "backup_dir", str(tmp_path))
     (tmp_path / NAME).write_bytes(DATA)
     sha = hashlib.sha256(DATA).hexdigest()
@@ -152,3 +168,31 @@ async def test_an_expired_download_link_is_refused(folder, monkeypatch):
         h = await _owner(c, maker)
         url = (await c.post(f"{ADMIN}/backups/{NAME}/download-link", headers=h, json={"password": PASSWORD})).json()["url"]
         assert _code(await c.get(url)) == "DOWNLOAD_LINK_INVALID"
+
+
+async def test_a_download_link_works_once(folder, monkeypatch):
+    from melorin.modules.admin import backups
+
+    shared = _TicketRedis()  # one store for both requests, as the real Redis is
+    monkeypatch.setattr(backups, "get_redis", lambda: shared)
+    async with api_client() as (c, maker, _):
+        h = await _owner(c, maker)
+        url = (await c.post(f"{ADMIN}/backups/{NAME}/download-link", headers=h, json={"password": PASSWORD})).json()["url"]
+        assert (await c.get(url)).status_code == 200
+        assert _code(await c.get(url)) == "DOWNLOAD_LINK_INVALID"
+
+
+async def test_a_redis_that_cannot_answer_never_allows_a_download(folder, monkeypatch):
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    from melorin.modules.admin import backups
+
+    class _Down:
+        async def set(self, *_a, **_k):
+            raise RedisConnectionError("down")
+
+    monkeypatch.setattr(backups, "get_redis", lambda: _Down())
+    async with api_client() as (c, maker, _):
+        h = await _owner(c, maker)
+        url = (await c.post(f"{ADMIN}/backups/{NAME}/download-link", headers=h, json={"password": PASSWORD})).json()["url"]
+        assert (await c.get(url)).status_code == 503

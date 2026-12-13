@@ -396,6 +396,8 @@ PUBLIC_ROUTES = {
     "/stores/{store_id}/catalog",
     "/stores/{store_id}/bundles",
     "/stores/{store_id}/bundles/{bundle_id}/packages",
+    # the pictures of those products (WebP renditions, metadata stripped, read-only; changing one needs /admin catalog write)
+    "/products/{product_id}/image/{variant}",
     # button colours / Premium emoji ids / decoration the bots download: no secrets, no user data (admin-edited, validated)
     "/telegram/button-styles",
     # gateway server-to-server callback, probes (the reseller API is NOT here: its routes carry api_store_context)

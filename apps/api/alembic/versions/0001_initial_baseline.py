@@ -802,6 +802,35 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_file_objects_owner_user_id"), "file_objects", ["owner_user_id"], unique=False)
     op.create_table(
+        "product_images",
+        sa.Column("product_id", sa.Uuid(), nullable=False),
+        sa.Column("card_file_id", sa.Uuid(), nullable=False),
+        sa.Column("full_file_id", sa.Uuid(), nullable=False),
+        sa.Column("version", sa.String(length=16), nullable=False),
+        sa.Column("card_width", sa.Integer(), nullable=False),
+        sa.Column("width", sa.Integer(), nullable=False),
+        sa.Column("height", sa.Integer(), nullable=False),
+        sa.Column("fit", sa.String(length=10), server_default="cover", nullable=False),
+        sa.Column("focus_x", sa.SmallInteger(), server_default="50", nullable=False),
+        sa.Column("focus_y", sa.SmallInteger(), server_default="50", nullable=False),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.CheckConstraint("fit IN ('cover', 'contain')", name=op.f("ck_product_images_fit_valid")),
+        sa.CheckConstraint("focus_x BETWEEN 0 AND 100 AND focus_y BETWEEN 0 AND 100", name=op.f("ck_product_images_focus_range")),
+        sa.ForeignKeyConstraint(
+            ["card_file_id"], ["file_objects.id"], name=op.f("fk_product_images_card_file_id_file_objects"), ondelete="CASCADE"
+        ),
+        sa.ForeignKeyConstraint(
+            ["full_file_id"], ["file_objects.id"], name=op.f("fk_product_images_full_file_id_file_objects"), ondelete="CASCADE"
+        ),
+        sa.ForeignKeyConstraint(["product_id"], ["products.id"], name=op.f("fk_product_images_product_id_products"), ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_product_images")),
+        sa.UniqueConstraint("product_id", name=op.f("uq_product_images_product_id")),
+    )
+    op.create_index(op.f("ix_product_images_card_file_id"), "product_images", ["card_file_id"], unique=False)
+    op.create_index(op.f("ix_product_images_full_file_id"), "product_images", ["full_file_id"], unique=False)
+    op.create_table(
         "ledger_transactions",
         sa.Column("kind", sa.String(length=40), nullable=False),
         sa.Column("idempotency_key", sa.String(length=200), nullable=False),
@@ -2151,6 +2180,9 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_ledger_transactions_order_id"), table_name="ledger_transactions")
     op.drop_index(op.f("ix_ledger_transactions_kind"), table_name="ledger_transactions")
     op.drop_table("ledger_transactions")
+    op.drop_index(op.f("ix_product_images_full_file_id"), table_name="product_images")
+    op.drop_index(op.f("ix_product_images_card_file_id"), table_name="product_images")
+    op.drop_table("product_images")
     op.drop_index(op.f("ix_file_objects_owner_user_id"), table_name="file_objects")
     op.drop_table("file_objects")
     op.drop_index(op.f("ix_coupons_store_id"), table_name="coupons")

@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 from melorin.core.limits import MAX_COUNT, MAX_DAYS, MAX_MONEY, MAX_TRAFFIC_GB
+from melorin.modules.catalog.schemas import ProductImageOut
 
 
 class CreateProduct(BaseModel):
@@ -47,6 +48,7 @@ class ProductOut(CreateProduct):
     reseller_price: int
     created_at: dt.datetime
     updated_at: dt.datetime
+    image: ProductImageOut | None = None  # the product's picture, if the admin gave it one
 
 
 class Availability(BaseModel):

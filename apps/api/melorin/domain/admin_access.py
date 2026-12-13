@@ -107,13 +107,15 @@ PATH_RULES: tuple[tuple[re.Pattern[str], str, bool], ...] = tuple(
         ),
         (
             r"^admin/(panels|servers|panel-admins|panel-admin-requests|panel-backups|panel-orphans|reconciliation|bulk-operations|operations"
-            r"|store-admins|stores/[^/]+/(sub-branding|vpn-notices|vpn-notice-texts|vpn-digest))(/|$)",
+            # event-center: the sink of EVERY admin alert (payments, backups, security). Whoever may change it can redirect or silence
+            # them, so it is not a customer-care screen (support) but an operator one: owner and manager (pre-release audit R-12).
+            r"|store-admins|event-center|stores/[^/]+/(sub-branding|vpn-notices|vpn-notice-texts|vpn-digest))(/|$)",
             "infrastructure",
             False,
         ),
         (r"^admin/(resellers|reseller-applications|reseller-stores|bot-store-bindings|stores)(/|$)", "resellers", False),
         (
-            r"^admin/(users|vpn-accounts|identity-link-reviews|identity-auto-merges|trusted-devices|manual-tasks|broadcasts|event-center)(/|$)",
+            r"^admin/(users|vpn-accounts|identity-link-reviews|identity-auto-merges|trusted-devices|manual-tasks|broadcasts)(/|$)",
             "customers",
             False,
         ),

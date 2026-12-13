@@ -24,11 +24,16 @@ import { InfraChain } from '../panel-operations/InfraChain.tsx';
 
 import { API } from './productsShared.tsx';
 import { ProductDrawer } from './ProductDrawer.tsx';
+import { effectiveFraming, imageChanged } from './ProductImage.tsx';
+import type { ImageChange } from './ProductImage.tsx';
+import { framingOf } from './productImage.ts';
+import type { Framing, ProductPicture } from './productImage.ts';
 import { ProductCard, ProductTable } from './ProductParts.tsx';
 
 export default function ProductsView({ api, toast }: { api?: Json; toast: Toast }) {
   const infra = useInfra(api);
   const { call, idx } = infra;
+  const base = api?.base ?? ''; // pictures are plain <img src>: their /api/... paths resolve against the same base as every call
   const prods = infra.products,
     storesQ = useRows(call, '/api/v1/admin/stores');
   const params = useHashParams();
@@ -105,15 +110,64 @@ export default function ProductsView({ api, toast }: { api?: Json; toast: Toast 
   const editing = drawer && drawer !== 'add' ? (rows || []).find((p) => p.id === drawer) : null;
   const table = layout === 'table' || quick;
 
-  const save = async (body: Json, active: Json, product: Json) => {
-    const r = await call(product ? `${API}/${product.id}` : API, {
-      method: product ? 'PATCH' : 'POST',
-      body: JSON.stringify(product ? { ...body, is_active: active } : body),
-    });
-    if (!r.ok) return errText(r, product ? 'ذخیره تغییرات ناموفق بود' : 'ساخت محصول ناموفق بود');
-    if (!product && !active) {
-      const c = await r.json().catch(() => null);
-      if (c?.id) await call(`${API}/${c.id}`, { method: 'PATCH', body: JSON.stringify({ is_active: false }) });
+  /** Apply the picture change of the drawer to a saved product. '' = done, otherwise the reason it failed. */
+  const saveImage = async (id: string, change: ImageChange, current?: ProductPicture | null) => {
+    try {
+      let r: Response;
+      const now = effectiveFraming(change, current);
+      if (change.file) {
+        const form = new FormData();
+        form.append('file', change.file);
+        form.append('fit', now.fit);
+        form.append('focus_x', String(now.focus_x));
+        form.append('focus_y', String(now.focus_y));
+        r = await call(`${API}/${id}/image`, { method: 'PUT', body: form });
+      } else if (change.remove) r = await call(`${API}/${id}/image`, { method: 'DELETE' });
+      else {
+        // Only how the store frames the saved picture changed: send just what differs, nothing is uploaded again.
+        const was = framingOf(current);
+        const diff = Object.fromEntries(
+          (Object.keys(now) as (keyof Framing)[]).filter((k) => now[k] !== was[k]).map((k) => [k, now[k]]),
+        );
+        r = await call(`${API}/${id}/image`, { method: 'PATCH', body: JSON.stringify(diff) });
+      }
+      return r.ok ? '' : await errText(r, 'ذخیره تصویر ناموفق بود');
+    } catch {
+      return 'ذخیره تصویر ناموفق بود؛ اتصال را بررسی کنید.';
+    }
+  };
+  const save = async (
+    body: Json,
+    active: Json,
+    product: Json,
+    extra?: { image: ImageChange; fieldsChanged: boolean },
+  ) => {
+    const change = extra?.image;
+    const hasImage = !!change && imageChanged(change, product?.image);
+    let created: { id?: string } | null = null;
+    // Only the picture changed: nothing to PATCH (it would just write an empty "product updated" audit entry).
+    if (!(product && hasImage && !extra?.fieldsChanged)) {
+      const r = await call(product ? `${API}/${product.id}` : API, {
+        method: product ? 'PATCH' : 'POST',
+        body: JSON.stringify(product ? { ...body, is_active: active } : body),
+      });
+      if (!r.ok) return errText(r, product ? 'ذخیره تغییرات ناموفق بود' : 'ساخت محصول ناموفق بود');
+      if (!product) {
+        created = await r.json().catch(() => null);
+        if (!active && created?.id)
+          await call(`${API}/${created.id}`, { method: 'PATCH', body: JSON.stringify({ is_active: false }) });
+      }
+    }
+    const id = product?.id ?? created?.id;
+    const imageError = hasImage && id ? await saveImage(id, change, product?.image) : '';
+    if (imageError) {
+      await infra.reload();
+      // The product itself is saved. Editing: keep the drawer open so the picture can be retried right away.
+      // Creating: the drawer would create a second product on retry, so close it and point to «ویرایش».
+      if (product) return `تغییرات ذخیره شد اما تصویر ذخیره نشد: ${imageError}`;
+      setDrawer(null);
+      toast(`محصول ساخته شد اما تصویر ذخیره نشد: ${imageError} از «ویرایش» دوباره تلاش کنید.`);
+      return '';
     }
     setDrawer(null);
     toast(product ? 'تغییرات محصول ذخیره شد' : 'محصول ساخته شد');
@@ -373,6 +427,7 @@ export default function ProductsView({ api, toast }: { api?: Json; toast: Toast 
         </Empty>
       ) : table ? (
         <ProductTable
+          base={base}
           idx={idx}
           rows={ordered}
           busy={busy}
@@ -392,6 +447,7 @@ export default function ProductsView({ api, toast }: { api?: Json; toast: Toast 
               <ProductCard
                 key={p.id}
                 p={p}
+                base={base}
                 idx={idx}
                 busy={busy.has(p.id)}
                 hasResellers={hasResellers}
@@ -412,6 +468,7 @@ export default function ProductsView({ api, toast }: { api?: Json; toast: Toast 
           products={rows || []}
           hasResellers={hasResellers}
           call={call}
+          apiBase={base}
           stores={asList<StoreRow>(storesQ.rows)}
           toast={toast}
           onClose={() => setDrawer(null)}

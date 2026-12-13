@@ -15,7 +15,7 @@ export const SECTION_AREA: Record<string, string> = {
   نمایندگان: 'resellers',
   'درخواست‌های نمایندگی': 'resellers',
   'پیام همگانی': 'customers',
-  'مرکز رویداد': 'customers',
+  'مرکز رویداد': 'infrastructure', // the sink of every admin alert: operator screen, not customer care (audit R-12)
   کوپن‌ها: 'catalog',
   'برنامه‌های معرفی': 'catalog',
   'باشگاه مشتریان': 'catalog',
@@ -29,7 +29,7 @@ export const SECTION_AREA: Record<string, string> = {
   تنظیمات: 'system',
   'دکمه‌های تلگرام': 'system',
   'عضویت اجباری کانال': 'system',
-  'پشتیبان‌گیری': 'system',
+  پشتیبان‌گیری: 'system',
   ممیزی: 'audit',
   هویت: 'customers',
   'تیم مدیریت': 'admins',

@@ -1,4 +1,8 @@
-"""Storage abstraction (Local now, S3-compatible later). Files are private; served only via authorized endpoints."""
+"""Storage abstraction (Local now, S3-compatible later). Files are private; served only via authorized endpoints.
+
+The one exception is a product picture (``file_objects.purpose = "product_image"``): public marketing content that
+``modules/catalog/images.py`` serves to anonymous visitors.
+"""
 
 import hashlib
 import os

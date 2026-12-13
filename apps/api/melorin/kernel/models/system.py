@@ -66,7 +66,7 @@ class FileObject(IdMixin, CreatedMixin, Base):
     __tablename__ = "file_objects"
     owner_user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"), index=True)
     store_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("stores.id"))
-    purpose: Mapped[str] = mapped_column(String(30))  # receipt | ticket
+    purpose: Mapped[str] = mapped_column(String(30))  # receipt | ticket | product_image
     storage_key: Mapped[str] = mapped_column(String(300))
     content_type: Mapped[str] = mapped_column(String(100))
     size: Mapped[int] = mapped_column(BigInteger)

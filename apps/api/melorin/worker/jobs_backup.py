@@ -102,6 +102,7 @@ async def _run_backup_script(spec: _BackupSpec, request: _Request | None = None)
     root = Path(os.getenv("MELORIN_PROJECT_ROOT", "/app"))
     run_id = await _open_run(spec, request, utcnow())
     status, location, details, size = "failed", None, None, None
+    s3_refused: str | None = None
     env = {**os.environ, "MELORIN_BACKUP_KIND": request.kind}
     try:
         async with session_factory()() as session:
@@ -109,8 +110,10 @@ async def _run_backup_script(spec: _BackupSpec, request: _Request | None = None)
             if spec is _MAIN:
                 backup_policy.mirror(await backup_policy.load(session))  # the engine prunes with the panel's retention
         if integrations.backup_s3_ready(s3):
-            env.update(integrations.rclone_env(s3))
-            env["MELORIN_BACKUP_OFFSITE_URI"] = integrations.rclone_uri(s3)
+            s3_refused = await integrations.s3_endpoint_problem(s3.get("endpoint", ""))  # R-10: same outbound policy at every use
+            if s3_refused is None:
+                env.update(integrations.rclone_env(s3))
+                env["MELORIN_BACKUP_OFFSITE_URI"] = integrations.rclone_uri(s3)
         proc = await asyncio.create_subprocess_exec(
             str(root / "scripts" / spec.script),
             *(["--note", request.note] if request.note and spec is _MAIN else []),
@@ -129,7 +132,10 @@ async def _run_backup_script(spec: _BackupSpec, request: _Request | None = None)
         if proc.returncode in (_EXIT_OK, _EXIT_OFFSITE_FAILED) and lines:
             location = lines[-1]
             size = await _artifact_size(location)
-            if proc.returncode == _EXIT_OK:
+            if proc.returncode == _EXIT_OK and s3_refused:  # the local backup is fine; the off-site copy was not even attempted
+                status = "partial"
+                details = f"{spec.ok_note}; S3 copy skipped: {s3_refused}"
+            elif proc.returncode == _EXIT_OK:
                 status = "succeeded"
                 details = spec.ok_note + ("; copied to S3" if env.get("MELORIN_BACKUP_OFFSITE_URI") else "; local only")
             else:  # exit 3: local backup is fine, the off-site copy failed

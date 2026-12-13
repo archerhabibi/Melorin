@@ -2,10 +2,12 @@ import { Clock, Infinity as Inf, Pencil, Smartphone, Tag, Zap } from 'lucide-rea
 import type { Json } from '../../shared/types.ts';
 import { NumInput, Switch, DeleteButton, num, tint } from '../../shared/kit.tsx';
 import { CUR, price, dur, gb, Route } from './productsShared.tsx';
+import { ProductThumb } from './ProductImage.tsx';
 import { Switches } from './ProductSwitches';
 
 export function ProductCard({
   p,
+  base,
   idx,
   busy,
   hasResellers,
@@ -15,6 +17,7 @@ export function ProductCard({
   onDelete,
 }: {
   p?: Json;
+  base?: string;
   idx?: Json;
   busy?: Json;
   hasResellers?: Json;
@@ -32,9 +35,7 @@ export function ProductCard({
       style={{ '--stripe': state === 'ok' ? 'var(--ok)' : state === 'bd' ? 'var(--bd)' : 'var(--ln)' }}
     >
       <div className={`flex items-start gap-3 ${dim}`}>
-        <span className="tile h-12 w-12" style={tint(p.is_test ? 'wn' : 'ok')}>
-          <Zap size={22} />
-        </span>
+        <ProductThumb p={p} base={base} size={56} warn={!!p.is_test} />
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-base font-extrabold" title={p.name}>
             {p.name}
@@ -92,6 +93,7 @@ export function ProductCard({
 
 export function ProductTable({
   rows,
+  base,
   idx,
   busy,
   hasResellers,
@@ -104,6 +106,7 @@ export function ProductTable({
   setDraft,
 }: {
   rows?: Json;
+  base?: string;
   idx?: Json;
   busy?: Json;
   hasResellers?: Json;
@@ -144,12 +147,17 @@ export function ProductTable({
               return (
                 <tr key={p.id} className={`${p.is_active ? '' : 'opacity-60'} ${dirty ? '!bg-[var(--wnb)]' : ''}`}>
                   <td>
-                    <div className="font-bold">
-                      {p.name}
-                      {p.is_test && <span className="badge b-wn mr-2">تست</span>}
-                    </div>
-                    <div dir="ltr" className="text-right font-mono text-[11px] text-[var(--mu)]">
-                      {p.code}
+                    <div className="flex items-center gap-3">
+                      <ProductThumb p={p} base={base} size={40} warn={!!p.is_test} />
+                      <div className="min-w-0">
+                        <div className="font-bold">
+                          {p.name}
+                          {p.is_test && <span className="badge b-wn mr-2">تست</span>}
+                        </div>
+                        <div dir="ltr" className="text-right font-mono text-[11px] text-[var(--mu)]">
+                          {p.code}
+                        </div>
+                      </div>
                     </div>
                   </td>
                   <td>{dur(p.duration_days)}</td>

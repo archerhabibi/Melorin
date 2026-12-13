@@ -2021,6 +2021,43 @@
         "title": "BankSmsTokenOut",
         "type": "object"
       },
+      "Body_set_product_image_api_v1_admin_products__product_id__image_put": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "fit": {
+            "default": "cover",
+            "enum": [
+              "cover",
+              "contain"
+            ],
+            "title": "Fit",
+            "type": "string"
+          },
+          "focus_x": {
+            "default": 50,
+            "maximum": 100,
+            "minimum": 0,
+            "title": "Focus X",
+            "type": "integer"
+          },
+          "focus_y": {
+            "default": 50,
+            "maximum": 100,
+            "minimum": 0,
+            "title": "Focus Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_set_product_image_api_v1_admin_products__product_id__image_put",
+        "type": "object"
+      },
       "Body_ticket_upload_attachment_api_v1_admin_tickets_attachments_post": {
         "properties": {
           "file": {
@@ -2387,6 +2424,16 @@
           "duration_days": {
             "title": "Duration Days",
             "type": "integer"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductImageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "max_devices": {
             "anyOf": [
@@ -7033,6 +7080,112 @@
         "title": "PriceIn",
         "type": "object"
       },
+      "ProductImageFraming": {
+        "description": "How the store frames a product's picture. Only the fields that are sent change.",
+        "properties": {
+          "fit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cover",
+                  "contain"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit"
+          },
+          "focus_x": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focus X"
+          },
+          "focus_y": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focus Y"
+          }
+        },
+        "title": "ProductImageFraming",
+        "type": "object"
+      },
+      "ProductImageOut": {
+        "description": "A product's picture as the admin panel and the storefront receive it. URLs are relative to the API origin.",
+        "properties": {
+          "fit": {
+            "enum": [
+              "cover",
+              "contain"
+            ],
+            "title": "Fit",
+            "type": "string"
+          },
+          "focus_x": {
+            "title": "Focus X",
+            "type": "integer"
+          },
+          "focus_y": {
+            "title": "Focus Y",
+            "type": "integer"
+          },
+          "full_url": {
+            "title": "Full Url",
+            "type": "string"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "url_width": {
+            "title": "Url Width",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "url",
+          "full_url",
+          "url_width",
+          "width",
+          "height",
+          "fit",
+          "focus_x",
+          "focus_y"
+        ],
+        "title": "ProductImageOut",
+        "type": "object"
+      },
       "ProductOut": {
         "properties": {
           "category": {
@@ -7102,6 +7255,16 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductImageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "is_active": {
             "title": "Is Active",
@@ -8682,11 +8845,35 @@
       },
       "SetPassword": {
         "properties": {
+          "current_password": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Password"
+          },
           "password": {
             "maxLength": 128,
             "minLength": 8,
             "title": "Password",
             "type": "string"
+          },
+          "reauth_code": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reauth Code"
           }
         },
         "required": [
@@ -10410,6 +10597,24 @@
           "code"
         ],
         "title": "TotpEnable",
+        "type": "object"
+      },
+      "TotpSetupIn": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          }
+        },
+        "title": "TotpSetupIn",
         "type": "object"
       },
       "TotpSetupOut": {
@@ -18930,6 +19135,169 @@
         ]
       }
     },
+    "/api/v1/admin/products/{product_id}/image": {
+      "delete": {
+        "description": "Remove the product's picture; the store card goes back to the plain design.",
+        "operationId": "delete_product_image_api_v1_admin_products__product_id__image_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Product Image",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "description": "Change how the store shows the current picture (fill or whole, and which point a crop keeps) without a new upload.",
+        "operationId": "frame_product_image_api_v1_admin_products__product_id__image_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductImageFraming"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Frame Product Image",
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "description": "Set or replace the product's picture (JPG, PNG or WebP) and how the store's card frames it.",
+        "operationId": "set_product_image_api_v1_admin_products__product_id__image_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_set_product_image_api_v1_admin_products__product_id__image_put"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Product Image",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/reconciliation/issues": {
       "get": {
         "operationId": "reconciliation_issues_api_v1_admin_reconciliation_issues_get",
@@ -25725,6 +26093,23 @@
     "/api/v1/me/2fa/setup": {
       "post": {
         "operationId": "totp_setup_api_v1_me_2fa_setup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TotpSetupIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -25735,6 +26120,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "security": [
@@ -26153,6 +26548,77 @@
         "summary": "Payment Callback Post",
         "tags": [
           "payments"
+        ]
+      }
+    },
+    "/api/v1/products/{product_id}/image/{variant}": {
+      "get": {
+        "description": "A product's picture (``card`` or ``full``). Public marketing content: no login, cached for a year per ``?v=`` version.",
+        "operationId": "product_image_api_v1_products__product_id__image__variant__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "variant",
+            "required": true,
+            "schema": {
+              "title": "Variant",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "V"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Product Image",
+        "tags": [
+          "catalog"
         ]
       }
     },

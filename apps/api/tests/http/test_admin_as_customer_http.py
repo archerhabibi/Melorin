@@ -98,7 +98,7 @@ from melorin.modules.orders import provisioning as vpn  # noqa: E402
 from test_golden_purchase_flow import world  # noqa: E402,F401  (fixture: fake gateway + fake panel)
 
 
-async def test_the_admin_tops_up_buys_and_gets_an_account_through_the_bot(world):
+async def test_the_admin_tops_up_buys_and_gets_an_account_through_the_bot(world):  # noqa: F811  (the imported fixture is the parameter)
     price = 2_000
     async with api_client() as (c, maker, main):
         async with maker() as s:

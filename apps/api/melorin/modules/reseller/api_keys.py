@@ -109,6 +109,12 @@ async def rotate(session, c: ApiCredential, actor):
 async def set_status(session, c: ApiCredential, status: str, actor):
     if status not in ("activate", "disable", "revoke"):
         raise AppError("API_ACTION_INVALID", "عملیات کلید API نامعتبر است.", 400)
+    if c.status == "revoked":
+        # Revocation is final (rotate refuses it and the panel hides every action for it): a leaked key that was revoked must
+        # never come back with one call. Revoking again is a no-op that keeps the original ``revoked_at``.
+        if status == "revoke":
+            return
+        raise AppError("API_KEY_REVOKED", "این کلید ابطال شده و دوباره فعال نمی‌شود؛ کلید جدید بسازید.", 409)
     c.status = {"activate": "active", "disable": "disabled", "revoke": "revoked"}[status]
     if status == "revoke":
         c.revoked_at = utcnow()

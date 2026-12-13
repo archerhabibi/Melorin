@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request, Response
 
 from melorin.core import brand
-from melorin.core.deps import CredentialUser, CurrentUser, Session, main_store
+from melorin.core.deps import CredentialUser, CurrentAuth, CurrentUser, Session, main_store
 from melorin.core.errors import AppError
 from melorin.core.limits import MAX_OFFSET
 from melorin.core.ratelimit import hit
@@ -129,7 +129,7 @@ async def reauth_telegram_start(user: CredentialUser, session: Session):
 
 
 @router.post("/unlink")
-async def unlink(body: UnlinkIn, user: CredentialUser, session: Session, request: Request, response: Response):
+async def unlink(body: UnlinkIn, user: CredentialUser, auth: CurrentAuth, session: Session, request: Request, response: Response):
     await _limit(user, "unlink", 10, 300)
     await reauth.require(
         session,
@@ -140,7 +140,7 @@ async def unlink(body: UnlinkIn, user: CredentialUser, session: Session, request
         google_nonce=(getattr(request, "cookies", None) or {}).get(GOOGLE_NONCE_COOKIE),
     )
     response.delete_cookie(GOOGLE_NONCE_COOKIE, path=GOOGLE_NONCE_PATH)  # the nonce is single use
-    return await linking.unlink_identity(session, user, body.identity_id)
+    return await linking.unlink_identity(session, user, body.identity_id, keep_family=auth.claims.family_id)
 
 
 @router.post("/consolidation")

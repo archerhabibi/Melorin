@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import func, select
 
 from _db import make_store, make_user, open_session
+from melorin.core import events
 from melorin.core.errors import AppError
 from melorin.modules.payments import service as payments
 from melorin.modules.payments.adapters import registry
@@ -18,7 +19,7 @@ from melorin.modules.payments.adapters.base import (
 )
 from melorin.kernel.models.payments import Payment, PaymentAttempt
 from melorin.kernel.models.stores import StorePaymentConfiguration
-from melorin.kernel.models.system import FeatureFlag, FileObject
+from melorin.kernel.models.system import AuditEvent, FeatureFlag, FileObject, OutboxEvent
 from melorin.modules.wallet import service as wallet
 from melorin.kernel.models.wallet import LedgerTransaction
 
@@ -540,6 +541,78 @@ async def test_late_success_callback_after_failure_is_rejected_for_system_actor(
             )
         assert exc.value.code == "INVALID_PAYMENT_STATE" and exc.value.status == 409
         assert await _balance(s, user, store) == 0
+
+
+async def test_late_success_after_failure_is_flagged_for_admin_review_without_crediting(gateway):
+    """R-01: money settled at the gateway for a payment that was already closed here must not stay silent."""
+    async with open_session() as s:
+        store, user = await _setup(s)
+        p, _ = await _intent(s, store, user)
+        pid, ref = p.id, p.external_ref
+        await payments.handle_callback(s, "fake_gw", {"pid": str(pid), "Status": "NOK", "Authority": ref})
+        late = {"pid": str(pid), "Status": "OK", "Authority": ref}
+        for _ in range(2):  # a repeated late callback neither credits nor raises a second notice
+            with pytest.raises(AppError) as exc:
+                await payments.handle_callback(s, "fake_gw", late)
+            assert exc.value.code == "INVALID_PAYMENT_STATE" and exc.value.status == 409
+        closed = await s.get(Payment, pid, populate_existing=True)
+        assert closed.status == "failed" and await _balance(s, user, store) == 0
+        assert closed.meta["reconciliation"]["needs_review"] is True
+        assert closed.meta["reconciliation"]["reason"] == "paid_at_gateway_while_failed"
+        audits = (
+            await s.scalars(
+                select(AuditEvent).where(AuditEvent.action == "payment.paid_at_gateway_not_credited", AuditEvent.entity_id == str(pid))
+            )
+        ).all()
+        assert len(audits) == 1 and audits[0].data["external_ref"] == ref
+        notices = [
+            e
+            for e in (await s.scalars(select(OutboxEvent).where(OutboxEvent.topic == events.EVENT_CENTER))).all()
+            if e.payload.get("kind") == "payment_paid_not_credited"
+        ]
+        assert len(notices) == 1 and str(pid) in notices[0].payload["text"]
+        # the documented resolution stays an explicit admin decision, taken once
+        approved = await payments.mark_succeeded(s, pid, actor_id=user.id, actor_type="admin")
+        assert approved.status == "succeeded" and await _balance(s, user, store) == 5_000
+
+
+async def test_late_success_callback_for_a_refunded_payment_is_not_flagged(gateway):
+    """A replayed OK callback after a refund is noise, not a 'paid but not credited' case."""
+    async with open_session() as s:
+        store, user = await _setup(s)
+        p, _ = await _intent(s, store, user)
+        params = {"pid": str(p.id), "Status": "OK", "Authority": p.external_ref}
+        await payments.handle_callback(s, "fake_gw", params)
+        await payments.refund_payment(s, p.id, actor_id=user.id)
+        with pytest.raises(AppError) as exc:
+            await payments.handle_callback(s, "fake_gw", params)
+        assert exc.value.code == "INVALID_PAYMENT_STATE"
+        flagged = await s.scalar(
+            select(func.count()).select_from(AuditEvent).where(AuditEvent.action == "payment.paid_at_gateway_not_credited")
+        )
+        assert flagged == 0
+
+
+async def test_gateway_error_during_callback_verification_keeps_the_payment_pending(gateway, monkeypatch):
+    """R-04: a timeout or non-JSON answer from the gateway is not a 500 for the customer and decides nothing."""
+    healthy = gateway.verify_callback
+
+    async def broken(params, payment, *, settings):
+        raise ValueError("gateway answered with an HTML error page")
+
+    monkeypatch.setattr(gateway, "verify_callback", broken)
+    async with open_session() as s:
+        store, user = await _setup(s)
+        p, _ = await _intent(s, store, user)
+        params = {"pid": str(p.id), "Status": "OK", "Authority": p.external_ref}
+        res = await payments.handle_callback(s, "fake_gw", params)
+        assert res.status == "pending" and await _balance(s, user, store) == 0
+        attempt = await s.scalar(select(PaymentAttempt).where(PaymentAttempt.payment_id == p.id, PaymentAttempt.action == "callback"))
+        assert attempt.result == "error" and attempt.data == {"error": "ValueError"}
+        # the customer's retry (or the reconciliation sweep) still settles it, exactly once
+        monkeypatch.setattr(gateway, "verify_callback", healthy)
+        done = await payments.handle_callback(s, "fake_gw", params)
+        assert done.status == "succeeded" and await _balance(s, user, store) == 5_000
 
 
 @pytest.mark.parametrize("pid", [None, "not-a-uuid", "7f3c1b52-9d4e-4a6b-8c21-5e0f1a2b3c4d"])

@@ -862,7 +862,17 @@ async def handle_callback(session: AsyncSession, provider: str, params: dict) ->
     await (
         session.commit()
     )  # read-only: releases the pooled connection before the outbound HTTP call (expire_on_commit=False keeps objects usable)
-    res = await adapter.verify_callback(params, p, settings=cfg)
+    try:
+        res = await adapter.verify_callback(params, p, settings=cfg)
+    except AppError:
+        raise
+    except Exception as exc:
+        # R-04: a gateway timeout / non-JSON answer must not turn the customer's return trip into a generic 500. Nothing was
+        # decided, so the payment stays pending (the reconciliation sweep verifies it later) and the customer lands on its page.
+        log.warning("payment callback verification failed payment=%s provider=%s error=%s", pid_, provider, type(exc).__name__)
+        session.add(PaymentAttempt(payment_id=pid_, action="callback", result="error", data={"error": type(exc).__name__}))
+        await session.commit()
+        return p
     operation = (p.meta or {}).get("external_operation")
     if operation in ("creating", "create_unknown", "unknown") and not p.external_ref:
         # A callback authority alone is not enough to bind a lost create response to this payment:
@@ -889,7 +899,55 @@ async def handle_callback(session: AsyncSession, provider: str, params: dict) ->
             locked.external_ref = res.external_ref
     session.add(PaymentAttempt(payment_id=pid_, action="callback", result="ok" if res.succeeded else "failed", data=res.raw))
     await session.commit()
-    return await (mark_succeeded(session, pid_) if res.succeeded else mark_failed(session, pid_, reason="پرداخت ناموفق بود."))
+    if not res.succeeded:
+        return await mark_failed(session, pid_, reason="پرداخت ناموفق بود.")
+    try:
+        return await mark_succeeded(session, pid_)
+    except AppError as exc:
+        if exc.code == "INVALID_PAYMENT_STATE":
+            # ``mark_succeeded`` only read/locked the row before refusing, so nothing is pending. No rollback here: it would expire
+            # every object the caller still holds (the helper re-locks the row inside the same transaction, which cannot self-block).
+            await _flag_paid_but_not_credited(session, pid_, provider_ref=res.external_ref)
+        raise
+
+
+async def _flag_paid_but_not_credited(session: AsyncSession, payment_id: uuid.UUID, *, provider_ref: str | None) -> None:
+    """R-01: the provider verified a payment that Melorin had already closed as failed/cancelled.
+
+    By design nothing is credited automatically (a closed payment is never resurrected by a callback; only an admin may approve it),
+    but the money is settled at the gateway, so the situation must not stay silent: flag it for review, audit it and tell the admins.
+    Idempotent (one flag, one notice per payment); a refunded payment is a plain replay and is not flagged."""
+    p = await session.get(Payment, payment_id, with_for_update=True, populate_existing=True)
+    if p is None or p.status not in (P.FAILED, P.CANCELLED):
+        await session.commit()  # nothing to write; ends the transaction (releases the row lock) without expiring caller objects
+        return
+    st = _recon_state(p)
+    reason = f"paid_at_gateway_while_{p.status}"
+    if st.get("needs_review") and st.get("reason") == reason:
+        await session.commit()
+        return
+    st.update(needs_review=True, reason=reason)
+    p.meta = {**(p.meta or {}), "reconciliation": st}
+    audit.record(
+        session,
+        "payment.paid_at_gateway_not_credited",
+        actor_id=None,
+        actor_type="system",
+        entity_type="payment",
+        entity_id=p.id,
+        store_id=p.store_id,
+        data={"reason": reason, "provider": p.provider, "external_ref": p.external_ref or provider_ref},
+    )
+    await events.emit_admin_notice(
+        session,
+        "payment_paid_not_credited",
+        f"⚠️ پرداخت در درگاه تأیید شد اما در سیستم «{'ناموفق' if p.status == P.FAILED else 'لغوشده'}» ثبت شده و اعتباری داده نشد.\n"
+        f"مبلغ: {p.amount:,}\nشناسه: {p.id}\nبررسی دستی لازم است (تأیید ادمین یا استرداد).",
+        store_id=p.store_id,
+        dedup_key=f"payment-paid-not-credited:{p.id}",
+    )
+    await session.commit()
+    log.warning("payment paid at gateway but not credited payment=%s status=%s", payment_id, p.status)
 
 
 async def can_review(session: AsyncSession, user: User, payment: Payment) -> bool:

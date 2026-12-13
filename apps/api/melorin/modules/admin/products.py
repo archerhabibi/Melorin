@@ -2,7 +2,7 @@
 
 import logging
 import uuid
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, File, Form, Query, UploadFile
 from sqlalchemy import delete, select
 from melorin.core import audit
 from melorin.core.deps import AdminUser, Session
@@ -11,6 +11,8 @@ from melorin.kernel.models.catalog import Coupon, Product, StoreBundlePrice, Sto
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.referral import CommissionRule
 from melorin.kernel.models.stores import Store
+from melorin.modules.catalog import images
+from melorin.modules.catalog.schemas import ImageFit, ProductImageFraming
 from melorin.modules.reseller.linking import link_product_to_resellers
 from melorin.kernel.models.vpn import VpnAccount
 from melorin.kernel.models.bundles import Bundle, BundleProduct
@@ -31,6 +33,16 @@ log = logging.getLogger("melorin.admin")
 
 
 # ----- Catalog -----
+async def _with_pictures(session, products) -> list[ProductOut]:
+    """Products as the panel receives them, each with its picture (one extra query for any number of products)."""
+    pictures = await images.images_for(session, [p.id for p in products])
+    return [ProductOut.model_validate(p, from_attributes=True).model_copy(update={"image": pictures.get(p.id)}) for p in products]
+
+
+async def _with_picture(session, product: Product) -> ProductOut:
+    return (await _with_pictures(session, [product]))[0]
+
+
 async def _check_default_group(session, group_id) -> None:
     """A product's default group is applied by the core to every channel, so it must be usable without any choice by the buyer."""
     group = await session.get(Bundle, group_id)
@@ -94,7 +106,36 @@ async def create_product(body: CreateProduct, admin: AdminUser, session: Session
 
 @router.get("/products", response_model=list[ProductOut])
 async def list_products(_: AdminUser, session: Session):
-    return (await session.scalars(select(Product).order_by(Product.sort, Product.created_at.desc()))).all()
+    return await _with_pictures(session, (await session.scalars(select(Product).order_by(Product.sort, Product.created_at.desc()))).all())
+
+
+@router.put("/products/{product_id}/image", response_model=ProductOut)
+async def set_product_image(
+    product_id: uuid.UUID,
+    admin: AdminUser,
+    session: Session,
+    file: UploadFile = File(...),
+    fit: ImageFit = Form("cover"),
+    focus_x: int = Form(50, ge=0, le=100),
+    focus_y: int = Form(50, ge=0, le=100),
+):
+    """Set or replace the product's picture (JPG, PNG or WebP) and how the store's card frames it."""
+    if not await session.scalar(select(Product.id).where(Product.id == product_id)):
+        raise NotFound("محصول")
+    p = await images.set_image(session, product_id, admin_id=admin.id, file=file, fit=fit, focus_x=focus_x, focus_y=focus_y)
+    return await _with_picture(session, p)
+
+
+@router.patch("/products/{product_id}/image", response_model=ProductOut)
+async def frame_product_image(product_id: uuid.UUID, body: ProductImageFraming, admin: AdminUser, session: Session):
+    """Change how the store shows the current picture (fill or whole, and which point a crop keeps) without a new upload."""
+    return await _with_picture(session, await images.set_framing(session, product_id, admin_id=admin.id, framing=body))
+
+
+@router.delete("/products/{product_id}/image", response_model=ProductOut)
+async def delete_product_image(product_id: uuid.UUID, admin: AdminUser, session: Session):
+    """Remove the product's picture; the store card goes back to the plain design."""
+    return await _with_picture(session, await images.clear_image(session, product_id, admin_id=admin.id))
 
 
 @router.patch("/products/{product_id}", response_model=ProductOut)
@@ -135,7 +176,7 @@ async def update_product(product_id: uuid.UUID, body: ProductPatch, admin: Admin
         data={"before": before, "after": {k: (str(v) if isinstance(v, uuid.UUID) else v) for k, v in changes.items()}},
     )
     await session.commit()
-    return p
+    return await _with_picture(session, p)
 
 
 @router.get("/products/{product_id}/availability", response_model=dict)
@@ -224,6 +265,7 @@ async def delete_product(product_id: uuid.UUID, admin: AdminUser, session: Sessi
     await session.execute(delete(StoreBundlePrice).where(StoreBundlePrice.product_id == p.id))
     await session.execute(delete(StoreProduct).where(StoreProduct.product_id == p.id))
     await session.execute(delete(BundleProduct).where(BundleProduct.product_id == p.id))
+    picture_keys = await images.detach(session, p.id)  # the picture goes with the product; files are removed after the commit
     audit.record(
         session,
         "product.deleted",
@@ -235,4 +277,5 @@ async def delete_product(product_id: uuid.UUID, admin: AdminUser, session: Sessi
     )
     await session.delete(p)
     await _commit_or_conflict(session, "این محصول")
+    await images.delete_keys(picture_keys)
     return {"ok": True}

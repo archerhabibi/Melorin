@@ -48,7 +48,7 @@ export const extraRoutes = {
   'پیام همگانی': BroadcastView,
   'دکمه‌های تلگرام': ButtonStylesView,
   'عضویت اجباری کانال': ChannelJoinView,
-  'پشتیبان‌گیری': BackupsView,
+  پشتیبان‌گیری: BackupsView,
   'مرکز رویداد': EventCenterView,
   'پایش و سلامت': InfraHealthView,
   'عملیات مدیریتی': InfraOpsHubView,

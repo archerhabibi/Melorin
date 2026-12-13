@@ -21,6 +21,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
+from redis.exceptions import RedisError
 from sqlalchemy import select
 
 from melorin.backup import catalog
@@ -270,7 +271,7 @@ async def _use_once(jti: str) -> None:
         return
     try:
         first = await redis.set(f"melorin:backup:ticket:{jti}", "1", nx=True, ex=_TICKET_TTL * 2)
-    except Exception as exc:  # noqa: BLE001 - an unknown state must not allow a replay
+    except (RedisError, OSError, TimeoutError) as exc:  # a Redis that cannot answer must not allow a replay
         raise DependencyUnavailable("redis") from exc
     if not first:
         raise AppError("DOWNLOAD_LINK_INVALID", "این پیوند قبلاً استفاده شده است.", 403)

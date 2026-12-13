@@ -25,6 +25,42 @@ async def _call(monkeypatch, access, ip):
         client_ip.reset(token)
 
 
+async def _call_user_ips(monkeypatch, allowed_ips, ip):
+    """R-07: the per-admin ``allowed_ips`` follows the same CIDR-aware rule as the global list."""
+
+    async def fake(_session):
+        return dict(integrations.ADMIN_ACCESS_DEFAULT)
+
+    monkeypatch.setattr(integrations, "get_admin_access", fake)
+    token = client_ip.set(ip)
+    try:
+        return await deps.require_admin(None, SimpleNamespace(is_super_admin=True, totp_enabled=True, allowed_ips=allowed_ips))
+    finally:
+        client_ip.reset(token)
+
+
+@pytest.mark.parametrize(
+    "allowed,ip",
+    [
+        (["203.0.113.10"], "203.0.113.10"),
+        (["198.51.100.0/24"], "198.51.100.77"),
+        (["2001:db8::/32"], "2001:db8::1"),
+        (["bad", "203.0.113.10"], "203.0.113.10"),
+    ],
+)
+async def test_per_admin_allowlist_accepts_exact_ip_cidr_ipv6_and_ignores_malformed_entries(monkeypatch, allowed, ip):
+    assert await _call_user_ips(monkeypatch, allowed, ip)
+
+
+@pytest.mark.parametrize(
+    "allowed,ip", [(["198.51.100.0/24"], "198.51.101.1"), (["bad"], "203.0.113.10"), (["203.0.113.10"], "?"), (["203.0.113.10"], None)]
+)
+async def test_per_admin_allowlist_blocks_others_with_403_not_500(monkeypatch, allowed, ip):
+    with pytest.raises(AppError) as exc:
+        await _call_user_ips(monkeypatch, allowed, ip)
+    assert exc.value.code == "IP_NOT_ALLOWED" and exc.value.status == 403
+
+
 def test_default_is_off():
     assert integrations.ADMIN_ACCESS_DEFAULT == {"enabled": False, "ips": []}
 

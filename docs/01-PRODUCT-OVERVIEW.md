@@ -259,7 +259,7 @@ docker compose exec -T api python -m melorin.cli reset-admin-password admin@exam
 - **SMTP:** بدون آن فقط ورود با کد ایمیلی کار نمی‌کند.
 - **ورود با گوگل:** جریان ID-token؛ فقط Client ID لازم است. راهنما: [docs/08-IDENTITY-ACCOUNT-PERSON.md](08-IDENTITY-ACCOUNT-PERSON.md).
 - **ورود با تلگرام:** OIDC / تأیید با ربات. راهنما: [docs/08-IDENTITY-ACCOUNT-PERSON.md](08-IDENTITY-ACCOUNT-PERSON.md) و [docs/08-IDENTITY-ACCOUNT-PERSON.md](08-IDENTITY-ACCOUNT-PERSON.md).
-- **پشتیبان S3 (خارج از سرور):** پشتیبان رمزنگاری‌شدهٔ age هر روز ساعت ۰۲:۰۰ UTC در volume محلی `api_storage` ذخیره می‌شود و اگر S3 فعال باشد روی آن هم کپی می‌شود.
+- **پشتیبان S3 (خارج از سرور):** پشتیبان رمزنگاری‌شدهٔ age هر روز ساعت ۰۲:۰۰ UTC در volume محلی `api_storage` ذخیره می‌شود و اگر S3 فعال باشد روی آن هم کپی می‌شود (Endpoint باید https و روی آدرس عمومی باشد؛ برای MinIO داخلی مدیر سرور `MELORIN_BACKUP_S3_ALLOW_PRIVATE_ENDPOINT=true` را تنظیم می‌کند).
 
 ---
 
@@ -653,7 +653,7 @@ Configured at runtime in the Admin panel under *Settings → Integrations* (no r
 - **SMTP**: without it only e-mail-code login is unavailable.
 - **Google sign-in**: ID-token flow, only a Client ID is needed. Guide: [docs/08-IDENTITY-ACCOUNT-PERSON.md](08-IDENTITY-ACCOUNT-PERSON.md).
 - **Telegram login**: OIDC / bot-approved website login. Guides: [docs/08-IDENTITY-ACCOUNT-PERSON.md](08-IDENTITY-ACCOUNT-PERSON.md), [docs/08-IDENTITY-ACCOUNT-PERSON.md](08-IDENTITY-ACCOUNT-PERSON.md).
-- **Off-site S3 backup**: backups are always written age-encrypted to the local `api_storage` volume every day at 02:00 UTC; with S3 enabled the encrypted file is also copied there.
+- **Off-site S3 backup**: backups are always written age-encrypted to the local `api_storage` volume every day at 02:00 UTC; with S3 enabled the encrypted file is also copied there (the endpoint must be https on a public address; a private MinIO needs `MELORIN_BACKUP_S3_ALLOW_PRIVATE_ENDPOINT=true`).
 
 ---
 

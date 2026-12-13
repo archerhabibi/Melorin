@@ -13,10 +13,10 @@ from melorin.modules.admin.router import router as composed_admin_router
 from melorin.modules.admin import bundles as admin_bundles
 from melorin.modules.admin import panels as admin_panels
 from melorin.modules.admin import products as admin_products
-from melorin.kernel.models.catalog import Coupon, Product, StoreBundlePrice, StoreProduct
+from melorin.kernel.models.catalog import Coupon, Product, ProductImage, StoreBundlePrice, StoreProduct
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.referral import CommissionRule
-from melorin.kernel.models.system import AuditEvent
+from melorin.kernel.models.system import AuditEvent, FileObject
 from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct, StoreBundle
 from melorin.kernel.models.vpn import Panel, PanelNode, PanelOrphan, Server, VpnAccount
 
@@ -36,6 +36,8 @@ async def session(tmp_path):
                 Server,
                 VpnAccount,
                 Product,
+                ProductImage,  # deleting a product also looks for its picture
+                FileObject,
                 StoreProduct,
                 Coupon,
                 Order,

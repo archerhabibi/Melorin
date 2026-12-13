@@ -56,6 +56,7 @@ _ROUTES: dict[str, Route] = {
     "payment_receipt_review": Route(COMMERCIAL, WARNING, ADMINS, (DM, EVENT_CENTER), "payments"),
     "payment_grace_credited": Route(COMMERCIAL, WARNING, ADMINS, (DM, EVENT_CENTER), "payments"),
     "payment_sms_ambiguous": Route(COMMERCIAL, WARNING, ADMINS, (DM, EVENT_CENTER), "payments"),
+    "payment_paid_not_credited": Route(COMMERCIAL, WARNING, ADMINS, (DM, EVENT_CENTER), "payments"),  # settled at the gateway, closed here
     # --- everything else about admins: only a topic of the supergroup ---
     "panel_": Route(TECHNICAL, WARNING, ADMINS, (EVENT_CENTER,), "panels"),  # recovered, degraded, settings drift, capacity thresholds
     "node_": Route(TECHNICAL, INFO, ADMINS, (EVENT_CENTER,), "panels"),  # a node that is back

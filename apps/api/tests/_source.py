@@ -163,9 +163,14 @@ def read_store_shell(root: str | Path) -> str:
 def web_file(path: str | Path) -> Path:
     """Resolve a file of ``apps/admin-web/src`` by its path or, when it moved into ``features/*``, by its unique file name."""
     p = Path(path)
-    if p.exists() or "admin-web" not in p.parts or "src" not in p.parts:
+    if p.exists() or "admin-web" not in p.parts:
         return p
-    root = Path(*p.parts[: p.parts.index("src") + 1])
+    # Anchor on ``admin-web``: ``parts.index("src")`` alone picked the FIRST ``src`` of the absolute path, so a checkout under
+    # ``~/src/melorin-py`` made the search cover the whole repository and fail with "2 matches" (three spurious contract failures).
+    anchor = p.parts.index("admin-web")
+    if "src" not in p.parts[anchor:]:
+        return p
+    root = Path(*p.parts[: p.parts.index("src", anchor) + 1])
     hits = [h for h in root.rglob(p.name) if h.is_file()]
     if len(hits) != 1:
         raise FileNotFoundError(f"{p} ({len(hits)} matches under {root})")

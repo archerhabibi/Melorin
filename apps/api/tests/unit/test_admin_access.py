@@ -27,6 +27,9 @@ from melorin.domain import password_policy as pp
         ("/api/v1/admin/users", "GET", "customers", False),
         ("/api/v1/admin/vpn-accounts/1/tools/devices/reset", "POST", "customers", True),
         ("/api/v1/admin/tickets/1", "PATCH", "support", True),
+        ("/api/v1/admin/event-center", "GET", "infrastructure", False),
+        ("/api/v1/admin/event-center", "PUT", "infrastructure", True),
+        ("/api/v1/admin/event-center/provision", "POST", "infrastructure", True),
         ("/api/v1/admin/audit", "GET", "audit", False),
         ("/api/v1/admin/dashboard", "GET", "overview", False),
         ("/api/v1/admin/reports/summary", "GET", "reports", False),
@@ -248,6 +251,19 @@ def test_login_settings_are_owner_only_for_every_role(path, method):
     assert area == "system"
     for role in aa.ROLES:
         assert aa.allows([role], area, write=write) is (role == aa.OWNER)
+
+
+def test_the_event_center_is_an_operator_screen_support_can_neither_read_nor_redirect_it():
+    # R-12: it is the sink of every admin alert; a customer-care role must not be able to repoint or silence it.
+    for method in ("GET", "PUT", "DELETE", "POST"):
+        area, write = aa.area_for("/api/v1/admin/event-center", method)
+        assert area == "infrastructure"
+        assert aa.allows([aa.OWNER], area, write=write) and aa.allows([aa.MANAGER], area, write=write)
+        assert not aa.allows([aa.SUPPORT], area, write=write) and not aa.allows([aa.FINANCE], area, write=write)
+        if write:
+            assert not aa.allows([aa.VIEWER], area, write=True)
+    # broadcasts stay a customer-care action
+    assert aa.area_for("/api/v1/admin/broadcasts", "POST") == ("customers", True)
 
 
 def test_customer_identity_is_a_customers_screen_support_writes_finance_reads():

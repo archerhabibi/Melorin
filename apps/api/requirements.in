@@ -16,5 +16,6 @@ python-multipart==0.0.32
 redis==5.2.1
 arq==0.26.3
 segno==1.6.6
+Pillow==13.0.0  # product pictures: decode, validate, strip metadata, resize, re-encode to WebP (core/imaging.py)
 tzdata==2025.2
 telethon==1.45.0  # upstream_bot adapter (userbot transport)

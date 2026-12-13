@@ -6,6 +6,14 @@ All notable changes to Melorin. The detailed, dated engineering log lives in
 [docs/06-ARCHITECTURE-DECISIONS.md](docs/06-ARCHITECTURE-DECISIONS.md) ("Melorin Change Log"); this file is the short,
 release-oriented summary. The project is pre-release: breaking changes are allowed.
 
+## [Unreleased] - 2026-12-02
+
+### Product pictures: the admin gives each product a picture, the store's main page shows it
+- **Admin panel.** The product drawer has a «تصویر محصول» section: choose or drop a JPG/PNG/WebP, see it in the 4:3 box of the store card, replace it, remove it, or back out; it is applied with the drawer's save button («ذخیره تغییرات» / «ساخت محصول»). «نحوه‌ی نمایش در کارت فروشگاه» decides how the card frames it: «پر کردن کادر» (crop, with a horizontal and/or vertical slider for the part that stays in view - only for the axis the picture really loses) or «نمایش کامل تصویر» (whole picture over a blurred copy of itself, for logos, flags and posters). Changing only the framing sends one `PATCH` and uploads nothing; a replacement starts from the default framing (fill, centred), never the old picture's. Product cards and the product table show the picture. Checks the API would make anyway (type, 5 MB, 200 px, pixel count) run before the upload; a failed upload never creates a second product. Documented in the Help Center (topic «محصولات VPN»).
+- **Store.** Package cards in the «سرویس‌ها» section of the main page show the picture edge to edge in a reserved 4:3 box (no layout shift), lazy-loaded, with an 800 px / 1600 px `srcset`, framed the way the admin chose. A product without a picture (or whose file cannot be loaded) never shows a broken icon: next to cards that have a picture it gets a quiet same-size placeholder so the grid stays level, and while no product has a picture the store looks exactly as before. Reseller domains use the same cards, so they show it too.
+- **API.** `PUT` / `PATCH` / `DELETE /admin/products/{id}/image` (catalog write, row-locked, audited as `product.image_set` / `_replaced` / `_framed` / `_removed`) and the public `GET /products/{id}/image/{card|full}?v=` (WebP renditions, ETag, one-year immutable cache per version). Products and catalog items carry an `image` object (`url`, `full_url`, `version`, sizes, `fit`, `focus_x`, `focus_y`). Uploads are fully decoded without exhausting a worker (JPEG at reduced scale, bounded to 40 MP; PNG/WebP to 16 MP), converted to sRGB, stripped of EXIF/GPS and re-encoded; only the renditions are stored, as `file_objects` rows, and are removed with the picture or the product.
+- **Database.** A new `product_images` table (one row per product, `fit` / `focus` check constraints) is part of the `0001_initial_baseline` migration (pre-release, edited in place): recreate pre-release development databases.
+
 ## [Unreleased] - 2026-11-30
 
 ### Admin panel: Help Center («راهنما»)

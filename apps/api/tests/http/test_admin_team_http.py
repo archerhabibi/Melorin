@@ -277,7 +277,13 @@ async def test_role_change_takes_effect_on_the_next_request_and_is_audited():
         assert ev.data == {"from": "viewer", "to": "manager"}
 
 
-async def test_suspending_an_admin_kills_the_session_at_once_and_reactivating_restores_it():
+async def test_suspending_an_admin_ends_the_login_at_once_and_reactivating_needs_a_fresh_sign_in():
+    """Changed on purpose by pre-release audit R-03 (the owner allowed breaking changes: nothing is released yet).
+
+    The old version ended with "reactivating restores it": the suspended admin's OLD access token worked again. That only held because
+    suspension left the access token alive (it merely stopped being accepted while ``is_active`` was false), even though the same test
+    pins that every refresh token is revoked. Suspension now ends the login for good, access token included, so a reactivated admin signs
+    in again (password + authenticator). Everything else this test checked is unchanged."""
     async with api_client() as (c, maker, _main):
         owner, _ = await _owner(c, maker)
         sup = await _active_admin(c, maker, owner, "s@example.com", "support")
@@ -297,7 +303,18 @@ async def test_suspending_an_admin_kills_the_session_at_once_and_reactivating_re
             ).all()
         assert live == []
         assert (await c.patch(f"{ADMIN}/admins/{target}", headers=owner, json={"is_active": True})).json()["state"] == "active"
-        assert (await c.get(f"{ADMIN}/tickets", headers=sup)).status_code == 200
+        assert (await c.get(f"{ADMIN}/tickets", headers=sup)).status_code == 401  # the old login stays ended (R-03)
+        async with maker() as s:
+            user = await s.scalar(select(User).where(User.email == "s@example.com"))
+            secret = decrypt(user.totp_secret_enc)
+            user.totp_last_counter = 0  # a new 30-second window has begun: the code the first sign-in used is no longer "just used"
+            await s.commit()
+        counter = int(dt.datetime.now(dt.UTC).timestamp()) // 30 + 1
+        fresh = await c.post(
+            f"{AUTH}/password/login", json={"email": "s@example.com", "password": STRONG, "totp_code": _totp(secret, counter)}
+        )
+        assert fresh.status_code == 200, fresh.text
+        assert (await c.get(f"{ADMIN}/tickets", headers={"Authorization": f"Bearer {fresh.json()['access_token']}"})).status_code == 200
 
 
 async def test_reactivating_an_admin_who_never_accepted_is_refused():
