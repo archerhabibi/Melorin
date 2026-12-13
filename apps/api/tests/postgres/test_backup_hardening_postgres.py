@@ -72,9 +72,9 @@ async def test_rollback_after_dying_before_the_first_rename(env: Env):
 
 
 async def test_signing_secret_travels_with_the_keys(env: Env):
-    source = dataclasses.replace(env.cfg, jwt_secret="the-original-signing-secret")
+    source = dataclasses.replace(env.cfg, jwt_secret="the-original-signing-secret")  # pragma: allowlist secret
     await create.create_backup(source, kind="manual")
-    target = dataclasses.replace(env.cfg, jwt_secret="a-brand-new-server-secret")
+    target = dataclasses.replace(env.cfg, jwt_secret="a-brand-new-server-secret")  # pragma: allowlist secret
     plan = await restore.plan_restore(target, "latest", env.identity)
     assert plan.env_updates == {"MELORIN_JWT_SECRET": "the-original-signing-secret"}
     assert "the-original-signing-secret" not in str(plan.public())
