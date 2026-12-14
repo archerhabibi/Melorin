@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sqlalchemy import inspect
+from sqlalchemy.exc import SQLAlchemyError
 
 from melorin.core import backup_policy, integrations
 from melorin.core.db import session_factory, utcnow
@@ -118,7 +119,7 @@ async def _history_ready() -> bool:
         async with session_factory()() as session:
             conn = await session.connection()
             columns = await conn.run_sync(lambda c: {col["name"] for col in inspect(c).get_columns(BackupRun.__tablename__)})
-    except Exception:  # noqa: BLE001 - see docstring
+    except (SQLAlchemyError, OSError):  # the database cannot answer (down, no such table): see the docstring
         return True
     return _HISTORY_COLUMNS <= columns
 
