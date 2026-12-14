@@ -5,7 +5,9 @@ on:
   workflow_dispatch:   # lets the Pin images workflow start CI for the pull request it opens
 jobs:
   quality-suite:
-    runs-on: ubuntu-latest
+    # pinned: the backup tests need the PostgreSQL 16 client (same major as the server below), and `ubuntu-latest` became 26.04, whose apt
+    # archive has no postgresql-client-16 (the job died with "Unable to locate package")
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16
