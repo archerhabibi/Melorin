@@ -107,6 +107,15 @@ def with_database(url: str, dbname: str) -> str:
     return urlunparse(u._replace(path="/" + dbname))
 
 
+def _async_url(url: str) -> str:
+    """The URL for alembic: ``alembic/env.py`` builds an async engine, so a plain ``postgresql://`` URL (valid for this engine, which
+    talks to PostgreSQL through asyncpg and libpq clients) would make it look for psycopg2."""
+    for plain in ("postgresql://", "postgres://"):
+        if url.startswith(plain):
+            return "postgresql+asyncpg://" + url[len(plain) :]
+    return url
+
+
 def _root(cfg: BackupConfig) -> Path:
     return cfg.project_root or Path(__file__).resolve().parents[2]
 
@@ -322,7 +331,7 @@ async def _verify_scratch(cfg: BackupConfig, scratch: str, manifest: Manifest) -
 
 
 async def _upgrade_scratch(cfg: BackupConfig, scratch: str) -> None:
-    env = {**os.environ, "MELORIN_DATABASE_URL": with_database(cfg.database_url, scratch)}
+    env = {**os.environ, "MELORIN_DATABASE_URL": _async_url(with_database(cfg.database_url, scratch))}
     root = _root(cfg)
     proc = await asyncio.create_subprocess_exec(
         sys.executable,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import shutil
 import subprocess  # noqa: S404 - fixed argv lists only, never a shell
 import tempfile
@@ -72,7 +73,28 @@ def pg_client(name: str, server_major: int | None = None) -> str:
     found = shutil.which(name)
     if not found:
         raise BackupError(f"required tool '{name}' is not installed", code="tool_missing")
+    if server_major:
+        # no client of the server's own major is installed: a different one is only acceptable when we can prove it is harmless. A dump made
+        # by a NEWER pg_dump carries settings (``SET transaction_timeout``) an older server rejects, and that only shows at restore time,
+        # i.e. on the day the backup is needed. Failing here makes the backup itself fail loudly instead.
+        major = client_major(found)
+        if major is not None and major != server_major:
+            raise BackupError(
+                f"{name} {major} is the only client found but the server is PostgreSQL {server_major}; a dump from a different major may not "
+                f"restore. Install postgresql-client-{server_major} (it is looked up in /usr/lib/postgresql/{server_major}/bin)",
+                code="tool_mismatch",
+            )
     return found
+
+
+def client_major(binary: str) -> int | None:
+    """Major version a PostgreSQL client binary reports, or ``None`` when it cannot be read."""
+    try:
+        out = subprocess.run([binary, "--version"], capture_output=True, text=True, check=False, timeout=15).stdout  # noqa: S603
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = re.search(r"\(PostgreSQL\)\s+(\d+)", out)
+    return int(match.group(1)) if match else None
 
 
 def require_tool(name: str) -> str:

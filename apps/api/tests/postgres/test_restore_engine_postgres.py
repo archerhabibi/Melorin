@@ -8,7 +8,7 @@ import subprocess
 
 import asyncpg
 import pytest
-from _backup_env import Env, needs_pg
+from _backup_env import Env, head_revision, needs_pg
 from cryptography.fernet import Fernet
 
 from melorin.backup import catalog, create, restore
@@ -175,6 +175,8 @@ def test_cli_plan_prints_json_without_secret_values(env: Env, tmp_path):
     import asyncio
     import json
 
+    # a database at the code's head: the plan must call it "current" (the seed is the first revision, which is "upgradable")
+    asyncio.run(_q(env.cfg.database_url, f"update alembic_version set version_num = '{head_revision()}'"))
     entry = asyncio.run(create.create_backup(env.cfg)).entry
     environ = {
         **os.environ,
