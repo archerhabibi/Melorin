@@ -45,6 +45,7 @@ _FREE_MARGIN = 128 * 1024 * 1024
 _LEFTOVER_RE = re.compile(r"_(pre_restore|restore_failed|restore_tmp)_\d{8}T\d{6}Z$")
 _OLD_DB_RE = re.compile(r"_pre_restore_\d{8}T\d{6}Z$")
 _SCRATCH_DB_RE = re.compile(r"_restore_tmp_\d{8}T\d{6}Z$")
+_STAGE_RE = re.compile(r"\.restore-\d{8}T\d{6}Z")  # the staging folder of one apply, named after ``_stamp()``
 
 
 @dataclass
@@ -119,6 +120,14 @@ def _async_url(url: str) -> str:
 
 def _root(cfg: BackupConfig) -> Path:
     return cfg.project_root or Path(__file__).resolve().parents[2]
+
+
+def _clear_stale_staging(parent: Path) -> None:
+    """A killed run leaves its staging folder behind; the restore lock proves nobody is using it. Only folders named exactly like ours go:
+    the parent of the uploads folder is not the restore's alone, and a link is never followed."""
+    for stale in parent.glob(".restore-*"):
+        if _STAGE_RE.fullmatch(stale.name) and stale.is_dir() and not stale.is_symlink():
+            shutil.rmtree(stale, ignore_errors=True)
 
 
 def _state_path(cfg: BackupConfig) -> Path:
@@ -512,9 +521,7 @@ async def _apply_restore(
     stage_root = storage.parent / f".restore-{ts}"
     old_storage = storage.with_name(f"{storage.name}.pre-restore-{ts}")
     warnings: list[str] = []
-    for stale in storage.parent.glob(".restore-*"):  # a killed run leaves its staging area behind; the lock proves nobody uses it
-        if stale.is_dir():
-            shutil.rmtree(stale, ignore_errors=True)
+    _clear_stale_staging(storage.parent)
     stage_root.mkdir(parents=True, exist_ok=False, mode=0o700)
     conn: asyncpg.Connection | None = None
     swapped_db = swapped_storage = state_written = False
