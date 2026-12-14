@@ -4,6 +4,7 @@
 set -euo pipefail
 : "${BACKUP_ARCHIVE:?BACKUP_ARCHIVE is required}"
 : "${BACKUP_IDENTITY_FILE:?BACKUP_IDENTITY_FILE is required}"
-export MELORIN_BACKUP_DIR="$(dirname "$BACKUP_ARCHIVE")"
+MELORIN_BACKUP_DIR="$(dirname "$BACKUP_ARCHIVE")"
+export MELORIN_BACKUP_DIR
 "${MELORIN_PYTHON:-python}" -m melorin.backup verify "$(basename "$BACKUP_ARCHIVE")" --identity "$BACKUP_IDENTITY_FILE"
 echo "restore archive verification passed: $BACKUP_ARCHIVE"

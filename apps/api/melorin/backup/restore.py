@@ -138,16 +138,35 @@ def _alembic_state(cfg: BackupConfig, revision: str) -> str:
     return "upgradable"
 
 
+_ENV_UNSAFE = re.compile(r"[\s\x00-\x1f\x7f]")
+
+
+def _env_value(value: object, what: str, *, allow_comma: bool = True) -> str:
+    """Key material that comes out of a bundle ends up on a line of ``.env`` through the CLI's ``ENV KEY=VALUE`` stdout protocol.
+
+    A bundle is input: a value with a line break could smuggle in a second ``ENV`` line (any ``.env`` key), and a comma inside a key would
+    silently split ``MELORIN_ENCRYPTION_KEY_PREVIOUS`` into two. Real values (hex secrets, Fernet keys) are plain tokens, so anything else is refused.
+    """
+    if not isinstance(value, str) or not value or _ENV_UNSAFE.search(value) or (not allow_comma and "," in value):
+        raise BackupError(
+            f"the backup's {what} is not a plain token (empty, or it contains whitespace, control characters or a comma); refusing to write it into .env",
+            code="bad_keys",
+        )
+    return value
+
+
 def _key_plan(
     cfg: BackupConfig, manifest: Manifest, keys: dict[str, object] | None, allow_mismatch: bool
 ) -> tuple[str, dict[str, str], list[str]]:
+    if keys is not None and not isinstance(keys, dict):
+        raise BackupError("keys/encryption.json has an unexpected structure", code="bad_keys")
     host_keys = [k for k in (cfg.encryption_key, *cfg.encryption_key_previous) if k]
     host_prints = {key_fingerprint(k) for k in host_keys}
     jwt_env: dict[str, str] = {}
     jwt_warnings: list[str] = []
     bundle_jwt = str((keys or {}).get("jwt_secret") or "")
     if bundle_jwt and cfg.jwt_secret and bundle_jwt != cfg.jwt_secret:
-        jwt_env = {"MELORIN_JWT_SECRET": bundle_jwt}
+        jwt_env = {"MELORIN_JWT_SECRET": _env_value(bundle_jwt, "signing secret")}
         jwt_warnings = ["MELORIN_JWT_SECRET will be set to the backup's value: people have to sign in again"]
     needed = manifest.key_fingerprints
     if not needed or all(p in host_prints for p in needed):
@@ -167,7 +186,9 @@ def _key_plan(
             code="key_missing",
         )
     older = keys.get("previous", [])
-    bundle_keys = [str(keys["current"]), *[str(k) for k in (older if isinstance(older, list) else [])]]
+    if not isinstance(older, list):
+        raise BackupError("keys/encryption.json has an unexpected structure", code="bad_keys")
+    bundle_keys = [_env_value(k, "encryption key", allow_comma=False) for k in (keys.get("current"), *older)]
     previous = list(cfg.encryption_key_previous)
     for k in bundle_keys:
         if k not in previous and k != cfg.encryption_key:
