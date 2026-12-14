@@ -23,6 +23,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import sys
 import tempfile
 from dataclasses import asdict, dataclass, field
@@ -149,18 +150,21 @@ def _alembic_state(cfg: BackupConfig, revision: str) -> str:
     return "upgradable"
 
 
-_ENV_UNSAFE = re.compile(r"[\s\x00-\x1f\x7f]")
+_ENV_TOKEN = re.compile(
+    r"[A-Za-z0-9_+/=.~-]{1,512}"
+)  # what hex secrets, base64 and Fernet keys are made of; the CLI re-checks the same set
 
 
-def _env_value(value: object, what: str, *, allow_comma: bool = True) -> str:
+def _env_value(value: object, what: str) -> str:
     """Key material that comes out of a bundle ends up on a line of ``.env`` through the CLI's ``ENV KEY=VALUE`` stdout protocol.
 
-    A bundle is input: a value with a line break could smuggle in a second ``ENV`` line (any ``.env`` key), and a comma inside a key would
-    silently split ``MELORIN_ENCRYPTION_KEY_PREVIOUS`` into two. Real values (hex secrets, Fernet keys) are plain tokens, so anything else is refused.
+    A bundle is input. A line break could smuggle in a second ``ENV`` line (any ``.env`` key), a comma would silently split
+    ``MELORIN_ENCRYPTION_KEY_PREVIOUS`` into two, and ``$``, ``#``, quotes or a backslash change what docker compose reads from the file. Real
+    values (hex secrets, Fernet keys) only use the characters above, so the check is an allowlist: anything else is refused, not cleaned.
     """
-    if not isinstance(value, str) or not value or _ENV_UNSAFE.search(value) or (not allow_comma and "," in value):
+    if not isinstance(value, str) or _ENV_TOKEN.fullmatch(value) is None:
         raise BackupError(
-            f"the backup's {what} is not a plain token (empty, or it contains whitespace, control characters or a comma); refusing to write it into .env",
+            f"the backup's {what} is not a plain token (it must be 1-512 characters from A-Z a-z 0-9 _ + / = . ~ -); refusing to write it into .env",
             code="bad_keys",
         )
     return value
@@ -175,8 +179,8 @@ def _key_plan(
     host_prints = {key_fingerprint(k) for k in host_keys}
     jwt_env: dict[str, str] = {}
     jwt_warnings: list[str] = []
-    bundle_jwt = str((keys or {}).get("jwt_secret") or "")
-    if bundle_jwt and cfg.jwt_secret and bundle_jwt != cfg.jwt_secret:
+    bundle_jwt = (keys or {}).get("jwt_secret")  # as stored: a number or a list must be refused, not turned into text by str()
+    if bundle_jwt not in (None, "") and cfg.jwt_secret and bundle_jwt != cfg.jwt_secret:
         jwt_env = {"MELORIN_JWT_SECRET": _env_value(bundle_jwt, "signing secret")}
         jwt_warnings = ["MELORIN_JWT_SECRET will be set to the backup's value: people have to sign in again"]
     needed = manifest.key_fingerprints
@@ -199,7 +203,7 @@ def _key_plan(
     older = keys.get("previous", [])
     if not isinstance(older, list):
         raise BackupError("keys/encryption.json has an unexpected structure", code="bad_keys")
-    bundle_keys = [_env_value(k, "encryption key", allow_comma=False) for k in (keys.get("current"), *older)]
+    bundle_keys = [_env_value(k, "encryption key") for k in (keys.get("current"), *older)]
     previous = list(cfg.encryption_key_previous)
     for k in bundle_keys:
         if k not in previous and k != cfg.encryption_key:
@@ -227,13 +231,92 @@ async def _live_rows(cfg: BackupConfig) -> int | None:
         await conn.close()
 
 
+# ---------------------------------------------------------------- disk space
+_GIB = 1024**3
+_LEGACY_DB_FACTOR = (
+    10  # a bundle whose manifest has no db_bytes: a live database is many times its compressed dump (13 MB against 286 KB was seen)
+)
+
+
+def _mib(n: int) -> str:
+    return f"{n / (1024 * 1024):,.0f} MiB"
+
+
+def _tree_bytes(root: Path) -> int:
+    """Total size of the regular files under ``root`` (0 when it does not exist). Blocking."""
+    total = 0
+    for base, _dirs, files in os.walk(root, followlinks=False):
+        for name in files:
+            try:
+                info = (Path(base) / name).lstat()
+            except OSError:
+                continue
+            if stat.S_ISREG(info.st_mode):
+                total += info.st_size
+    return total
+
+
+def space_needed(m: Manifest, *, staged: bool, safety_bytes: int) -> tuple[int, int]:
+    """``(bytes the data volume needs, bytes the backup folder needs)`` for restoring ``m``.
+
+    The data volume holds the SCRATCH database, a complete second copy that ``pg_restore`` writes next to the live one (plus the WAL that
+    writing generates, at most about a GiB), and, until the swap, the decrypted dump and the extracted uploads (``staged``: they are already
+    on disk, so they are no longer an additional need). The backup folder receives the ``pre-restore`` safety backup of the CURRENT system
+    (``safety_bytes``, an upper bound: the same one ``create`` itself insists on). The old database and uploads are renamed, not copied.
+
+    The dump alone is NOT the measure: it is compressed and carries no indexes, so it was 1/45 of the database it restored into.
+    """
+    db = m.db_bytes or m.dump_size * _LEGACY_DB_FACTOR
+    data = db + min(db, _GIB) + _FREE_MARGIN
+    if not staged:
+        data += m.dump_size + m.storage_bytes
+    return data, (safety_bytes + _FREE_MARGIN if safety_bytes else 0)
+
+
+async def _check_space(cfg: BackupConfig, conn: asyncpg.Connection, m: Manifest, *, staged: bool, safety: bool) -> None:
+    """Refuse, before anything is changed, a restore the disk cannot hold: PostgreSQL shares that disk with the live database, so running
+    out mid-``pg_restore`` can take the running system down with it. (Best effort for a PostgreSQL volume that is not the one holding the
+    uploads: the check measures the filesystem of the uploads folder, which in this stack is the same host disk.)"""
+    safety_bytes = 0
+    if safety:
+        live = parse_database_url(cfg.database_url).dbname
+        try:
+            live_db = int(await conn.fetchval("select pg_database_size($1::name)", live))
+        except asyncpg.PostgresError:
+            live_db = 0
+        safety_bytes = live_db + await asyncio.to_thread(_tree_bytes, cfg.storage_dir)
+    data, backups = space_needed(m, staged=staged, safety_bytes=safety_bytes)
+    where = [(cfg.storage_dir.parent, data, "the data volume")]
+    if backups:
+        where.append((cfg.backup_dir, backups, "the backup folder"))
+    if len(where) == 2 and catalog.same_filesystem(where[0][0], where[1][0]):
+        where = [(where[0][0], data + backups, "the disk")]
+    for path, need, label in where:
+        free = catalog.free_bytes(path)
+        if free < need:
+            raise BackupError(
+                f"not enough free disk space to restore this backup: {label} ({path}) needs about {_mib(need)} and has {_mib(free)}. "
+                "Free some space, or restore on a bigger disk",
+                code="disk_full",
+            )
+
+
 # ---------------------------------------------------------------- plan (read only)
 async def plan_restore(cfg: BackupConfig, ref: str | None, identity: Path, opts: RestoreOptions | None = None) -> Plan:
     opts = opts or RestoreOptions()
     entry = catalog.resolve(cfg.backup_dir, ref)
     catalog.verify_checksum(entry)
     contents = await asyncio.to_thread(read_bundle, entry.path, identity, None, extract_storage=False)
-    return await _build_plan(cfg, entry, contents, opts)
+    plan = await _build_plan(cfg, entry, contents, opts)
+    try:
+        conn = await _admin(cfg)
+    except BackupError:  # an unreachable database fails the apply itself; the plan stays a read-only report
+        return plan
+    try:
+        await _check_space(cfg, conn, contents.manifest, staged=False, safety=opts.safety_backup)
+    finally:
+        await conn.close()
+    return plan
 
 
 async def _build_plan(cfg: BackupConfig, entry: catalog.BackupEntry, contents: BundleContents, opts: RestoreOptions) -> Plan:
@@ -441,11 +524,9 @@ async def _apply_restore(
         plan = await _build_plan(cfg, entry, contents, opts)
         warnings += plan.warnings
         m = contents.manifest
-        need = m.dump_size + m.storage_bytes + _FREE_MARGIN
-        if catalog.free_bytes(storage.parent) < need:
-            raise BackupError("not enough free disk space to restore this backup", code="disk_full")
         assert contents.dump_path is not None and contents.storage_dir is not None
         conn = await _admin(cfg)
+        await _check_space(cfg, conn, m, staged=True, safety=opts.safety_backup)
         server_major = int(await conn.fetchval("show server_version_num")) // 10000
         if opts.safety_backup:
             try:
@@ -474,6 +555,7 @@ async def _apply_restore(
                 "scratch_db": scratch,
                 "storage": str(storage),
                 "old_storage": str(old_storage),
+                "had_storage": storage.exists(),  # without it a rollback cannot tell "nothing to put back" from "the previous folder is gone"
                 "backup": entry.name,
                 "safety_backup": safety_name,
                 "manifest": {
@@ -657,10 +739,18 @@ async def rollback(cfg: BackupConfig) -> None:
         phase = state.get("phase")
         if phase not in {"swapped", "swapping"}:
             raise BackupError("the pending restore is not in a state that can be rolled back", code="bad_state")
+        storage, old_storage = Path(state["storage"]), Path(state["old_storage"])
+        if state.get("had_storage") is True and phase == "swapped" and not old_storage.exists():
+            # decided BEFORE the database is touched: rolling the database back while the uploads stay the restored ones would leave a
+            # system whose files do not belong to its rows
+            raise BackupError(
+                f"the previous uploads folder {old_storage} no longer exists, so the uploads cannot be put back; "
+                "restore the pre-restore backup instead",
+                code="rollback_impossible",
+            )
         conn = await _admin(cfg)
         try:
             live, old_db = state["live_db"], state["old_db"]
-            storage, old_storage = Path(state["storage"]), Path(state["old_storage"])
             names = {r["datname"] for r in await conn.fetch("select datname from pg_database")}
             if old_db in names:
                 if live in names:
@@ -682,6 +772,9 @@ async def rollback(cfg: BackupConfig) -> None:
             if storage.exists():
                 shutil.rmtree(storage, ignore_errors=True)
             os.rename(old_storage, storage)
+        elif state.get("had_storage") is False and storage.exists():
+            # there was no uploads folder before the restore, so whatever is there came with the backup: take it away again
+            shutil.rmtree(storage, ignore_errors=True)
         await _flush_redis(cfg)
         _state_path(cfg).unlink()
 

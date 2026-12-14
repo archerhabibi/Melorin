@@ -179,9 +179,21 @@ def sweep_leftovers(backup_dir: Path, now: float | None = None) -> int:
     return removed
 
 
-def free_bytes(path: Path) -> int:
+def _existing(path: Path) -> Path:
     probe = path
     while not probe.exists() and probe != probe.parent:
         probe = probe.parent
-    st = os.statvfs(probe)
+    return probe
+
+
+def free_bytes(path: Path) -> int:
+    st = os.statvfs(_existing(path))
     return st.f_bavail * st.f_frsize
+
+
+def same_filesystem(a: Path, b: Path) -> bool:
+    """True when both folders live on one filesystem, i.e. they draw on the same free space."""
+    try:
+        return os.stat(_existing(a)).st_dev == os.stat(_existing(b)).st_dev
+    except OSError:
+        return False

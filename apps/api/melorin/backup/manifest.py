@@ -39,6 +39,7 @@ class Manifest:
     storage_digest: str
     keys_included: bool
     key_fingerprints: list[str] = field(default_factory=list)  # current key first, then the previous ones
+    db_bytes: int = 0  # pg_database_size at backup time: what a restore needs on disk (the dump is compressed; 0 = a bundle without it)
     note: str | None = None
     format_version: int = FORMAT_VERSION
 
@@ -77,6 +78,7 @@ class Manifest:
                 storage_digest=str(data["storage_digest"]),
                 keys_included=bool(data["keys_included"]),
                 key_fingerprints=[str(x) for x in data.get("key_fingerprints", [])],
+                db_bytes=max(0, int(data.get("db_bytes", 0))),
                 note=None if data.get("note") is None else str(data["note"]),
                 format_version=version,
             )
@@ -118,6 +120,7 @@ def public_meta(manifest: Manifest, *, file_name: str, bundle_sha256: str, bundl
         "rows_total": manifest.rows_total,
         "storage_files": manifest.storage_files,
         "storage_bytes": manifest.storage_bytes,
+        "db_bytes": manifest.db_bytes,
         "keys_included": manifest.keys_included,
         "key_fingerprints": manifest.key_fingerprints[:1],
         "pinned": pinned,

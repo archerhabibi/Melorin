@@ -67,7 +67,25 @@ def test_unsafe_previous_key_in_bundle_is_refused():
     assert exc.value.code == "bad_keys"
 
 
-@pytest.mark.parametrize("evil", [BUNDLE_JWT + "\nENV MELORIN_REDIS_URL=redis://evil", "two words", BUNDLE_JWT + "\x00"])
+@pytest.mark.parametrize(
+    "evil",
+    [
+        BUNDLE_JWT + "\nENV MELORIN_REDIS_URL=redis://evil",
+        "two words",
+        BUNDLE_JWT + "\x00",
+        "a$(id)",  # compose would interpolate it
+        "a#b",
+        "it's",
+        'q"q',
+        "back\\slash",
+        "a,b",
+        "x" * 513,
+        5,  # str() used to turn these into plain-looking text
+        ["list"],
+        {"k": "v"},
+        True,
+    ],
+)
 def test_unsafe_signing_secret_in_bundle_is_refused(evil):
     keys = {"current": HOST_KEY, "previous": [], "jwt_secret": evil}
     with pytest.raises(BackupError) as exc:
@@ -86,3 +104,17 @@ def test_previous_of_the_wrong_type_is_refused():
     with pytest.raises(BackupError) as exc:
         restore._key_plan(_cfg(), _manifest(OLD_KEY), {"current": OLD_KEY, "previous": "oops"}, False)
     assert exc.value.code == "bad_keys"
+
+
+@pytest.mark.parametrize("good", ["a" * 64, "AbC-_+/=.~0123", "x"])
+def test_real_looking_tokens_are_accepted(good):
+    keys = {"current": HOST_KEY, "previous": [], "jwt_secret": good}
+    action, env, _ = restore._key_plan(_cfg(), _manifest(HOST_KEY), keys, False)
+    assert action == "none" and env == {"MELORIN_JWT_SECRET": good}
+
+
+def test_the_engine_only_ever_asks_for_two_env_keys():
+    """The CLI accepts exactly these two names (scripts/lib/backup_cli.sh); if the engine learns a third, both sides must change together."""
+    keys = {"current": OLD_KEY, "previous": [], "jwt_secret": BUNDLE_JWT}
+    _, env, _ = restore._key_plan(_cfg(), _manifest(OLD_KEY), keys, False)
+    assert set(env) <= {"MELORIN_ENCRYPTION_KEY_PREVIOUS", "MELORIN_JWT_SECRET"}

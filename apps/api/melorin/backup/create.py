@@ -286,6 +286,7 @@ async def _create_backup(cfg: BackupConfig, *, kind: str, note: str | None, now:
             storage_files=len(storage_entries),
             storage_bytes=storage_bytes,
             storage_digest=storage_digest(storage_entries),
+            db_bytes=facts.size_bytes,
             keys_included=keys_bytes is not None,
             key_fingerprints=prints,
             note=note,

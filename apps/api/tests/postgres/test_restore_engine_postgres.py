@@ -200,3 +200,60 @@ def test_cli_plan_prints_json_without_secret_values(env: Env, tmp_path):
     assert out.returncode == 0, out.stderr
     plan = json.loads(out.stdout)
     assert plan["backup"] == entry.name and plan["key_action"] == "none" and plan["revision_state"] == "current"
+
+
+async def test_rollback_removes_the_restored_uploads_when_there_were_none_before(env: Env):
+    """Review finding: with no uploads folder before the restore, ``restore rollback`` put the database back but kept the restored files."""
+    import shutil
+
+    backup = (await create.create_backup(env.cfg)).entry
+    await _damage(env)
+    shutil.rmtree(env.cfg.storage_dir)  # this installation never had an uploads folder
+    await restore.apply_restore(env.cfg, backup.name, env.identity)
+    assert (env.cfg.storage_dir / "aa" / "one").is_file()  # the backup brought its files
+    assert restore.pending_state(env.cfg)["had_storage"] is False
+    await restore.rollback(env.cfg)
+    assert await _users(env) == 2
+    assert not env.cfg.storage_dir.exists()  # as before the restore: no folder at all
+    assert restore.pending_state(env.cfg) is None
+
+
+async def test_rollback_refuses_before_touching_anything_when_the_previous_uploads_are_gone(env: Env):
+    import shutil
+
+    backup = (await create.create_backup(env.cfg)).entry
+    await _damage(env)
+    result = await restore.apply_restore(env.cfg, backup.name, env.identity)
+    shutil.rmtree(result.old_storage)  # someone cleaned up the "old" folder by hand
+    names_before = await _db_names(env)
+    with pytest.raises(BackupError) as exc:
+        await restore.rollback(env.cfg)
+    assert exc.value.code == "rollback_impossible"
+    assert await _users(env) == 7 and await _db_names(env) == names_before  # database untouched, state kept for a decision
+    assert restore.pending_state(env.cfg) is not None
+
+
+async def test_an_interrupted_swap_before_the_uploads_moved_keeps_the_original_uploads(env: Env):
+    """Phase ``swapping`` with no old folder is two different situations; ``had_storage`` tells them apart. Here the run died right after
+    writing its state file: nothing was renamed yet, so the folder that is there is the ORIGINAL one and must survive the rollback."""
+    storage = env.cfg.storage_dir
+    env.cfg.backup_dir.mkdir(parents=True, exist_ok=True)  # no backup was made in this test, so nothing created the folder yet
+    restore._write_state(
+        env.cfg,
+        {
+            "phase": "swapping",
+            "ts": "20261214T120000Z",
+            "live_db": env.db_name,
+            "old_db": f"{env.db_name}_pre_restore_20261214T120000Z",  # never created: the first rename did not run
+            "scratch_db": None,
+            "storage": str(storage),
+            "old_storage": str(storage.with_name(storage.name + ".pre-restore-20261214T120000Z")),
+            "had_storage": True,
+            "backup": "x",
+            "safety_backup": None,
+            "manifest": {},
+        },
+    )
+    await restore.rollback(env.cfg)
+    assert (storage / "aa" / "one").read_bytes() == b"receipt-one-bytes"
+    assert await _users(env) == 7 and restore.pending_state(env.cfg) is None
