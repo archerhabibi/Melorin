@@ -25,9 +25,18 @@ ADMIN_URL = os.environ.get("TEST_PG_ADMIN_URL")
 pytestmark = [pytest.mark.integration, pytest.mark.skipif(not ADMIN_URL, reason="TEST_PG_ADMIN_URL not set")]
 
 
-def test_single_baseline_revision_exists():
-    versions = sorted(p.name for p in (API / "alembic" / "versions").glob("*.py"))
-    assert versions == ["0001_initial_baseline.py"]
+def test_revisions_form_one_linear_chain_on_top_of_the_baseline():
+    """One baseline, then forward revisions only: a database that is already at the baseline must be able to move on."""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    cfg = Config(str(API / "alembic.ini"))
+    cfg.set_main_option("script_location", str(API / "alembic"))
+    script = ScriptDirectory.from_config(cfg)
+    chain = [r.revision for r in script.walk_revisions()][::-1]  # base first
+    assert chain[0] == "0001_initial_baseline"
+    assert len(script.get_heads()) == 1, "two heads: the chain has branched"
+    assert chain == ["0001_initial_baseline", "0002_backup_runs_history"]
 
 
 def _alembic(url: str, *args: str) -> None:
