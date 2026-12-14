@@ -42,6 +42,8 @@ from melorin.backup.pg import DbTarget, parse_database_url, pg_client, pg_enviro
 STATE_NAME = ".restore-state.json"
 _FREE_MARGIN = 128 * 1024 * 1024
 _LEFTOVER_RE = re.compile(r"_(pre_restore|restore_failed|restore_tmp)_\d{8}T\d{6}Z$")
+_OLD_DB_RE = re.compile(r"_pre_restore_\d{8}T\d{6}Z$")
+_SCRATCH_DB_RE = re.compile(r"_restore_tmp_\d{8}T\d{6}Z$")
 
 
 @dataclass
@@ -366,6 +368,33 @@ def _read_state(cfg: BackupConfig) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _checked_state(cfg: BackupConfig, state: dict[str, Any]) -> dict[str, Any]:
+    """``commit`` drops a database and a directory and ``rollback`` renames them, both by NAMES read from this file. Only names this
+    installation's own ``apply`` could have written are acted on: a damaged or tampered state file must not name another database or path."""
+    try:
+        live = parse_database_url(cfg.database_url).dbname
+        scratch = state.get("scratch_db")
+        old_storage = Path(state["old_storage"])
+        ok = (
+            state["live_db"] == live
+            and str(state["old_db"]).startswith(live + "_")
+            and _OLD_DB_RE.search(state["old_db"]) is not None
+            and (scratch is None or (str(scratch).startswith(live + "_") and _SCRATCH_DB_RE.search(str(scratch)) is not None))
+            and Path(state["storage"]) == cfg.storage_dir
+            and old_storage.parent == cfg.storage_dir.parent
+            and old_storage.name.startswith(cfg.storage_dir.name + ".pre-restore-")
+        )
+    except (KeyError, TypeError, AttributeError, ValueError):
+        ok = False
+    if not ok:
+        raise BackupError(
+            "the pending-restore state file does not match this installation; refusing to rename or drop anything it names. "
+            "Inspect it by hand: " + str(_state_path(cfg)),
+            code="bad_state",
+        )
+    return state
+
+
 # ---------------------------------------------------------------- apply
 async def apply_restore(
     cfg: BackupConfig, ref: str | None, identity: Path, opts: RestoreOptions | None = None, now: dt.datetime | None = None
@@ -396,7 +425,7 @@ async def _apply_restore(
             shutil.rmtree(stale, ignore_errors=True)
     stage_root.mkdir(parents=True, exist_ok=False, mode=0o700)
     conn: asyncpg.Connection | None = None
-    swapped_db = swapped_storage = False
+    swapped_db = swapped_storage = state_written = False
     safety_name: str | None = None
     try:
         contents = await asyncio.to_thread(read_bundle, entry.path, identity, stage_root, extract_storage=True)
@@ -446,6 +475,7 @@ async def _apply_restore(
                 },
             },
         )
+        state_written = True
         await conn.execute(f"alter database {_quote(live)} allow_connections false")  # noqa: S608
         await _rename(conn, live, old_db)
         swapped_db = True
@@ -464,6 +494,8 @@ async def _apply_restore(
         _write_state(cfg, state)
         return ApplyResult(entry.name, old_db, str(old_storage) if old_storage.exists() else None, safety_name, plan.env_updates, warnings)
     except BaseException as exc:
+        if state_written and not swapped_db:
+            swapped_db = await _rename_took_effect(cfg, old_db)
         if swapped_db or swapped_storage:
             rolled = await _rollback_swap(cfg, conn, live, old_db, scratch, storage, old_storage, swapped_db, swapped_storage)
             raise RestoreFailed(
@@ -483,6 +515,24 @@ async def _apply_restore(
         shutil.rmtree(stage_root, ignore_errors=True)
 
 
+async def _rename_took_effect(cfg: BackupConfig, old_db: str) -> bool:
+    """PostgreSQL may carry out the first rename (live -> pre-restore) and the answer still never reach us (dropped connection, kill).
+
+    Then the live name is gone and only ``old_db`` holds the data, so the failure handler must roll back, not report "nothing changed".
+    A fresh connection answers it: the one that raised may be dead.
+    """
+    try:
+        probe = await _admin(cfg)
+    except BackupError:
+        return False
+    try:
+        return bool(await probe.fetchval("select exists (select 1 from pg_database where datname = $1)", old_db))
+    except (OSError, asyncpg.PostgresError):  # cannot tell: treat as "not renamed"; the state file stays for a manual rollback
+        return False
+    finally:
+        await probe.close()
+
+
 async def _rollback_swap(
     cfg: BackupConfig,
     conn: asyncpg.Connection | None,
@@ -495,12 +545,15 @@ async def _rollback_swap(
     swapped_storage: bool,
 ) -> bool:
     ok = True
+    opened: asyncpg.Connection | None = None
     try:
         if swapped_storage:
             if storage.exists():
                 shutil.rmtree(storage, ignore_errors=True)
             if old_storage.exists():
                 os.rename(old_storage, storage)
+        if conn is not None and conn.is_closed():  # the connection that failed may be dead: the way back needs a working one
+            conn = opened = await _admin(cfg)
         if swapped_db and conn is not None:
             names = {r["datname"] for r in await conn.fetch("select datname from pg_database")}
             if old_db in names:
@@ -509,11 +562,16 @@ async def _rollback_swap(
                     await _rename(conn, live, failed)
                     await _drop(conn, failed)
                 await _rename(conn, old_db, live)
+            if scratch in names:  # the second rename never ran: the proven copy still sits under its scratch name
+                await _drop(conn, scratch)
         if conn is not None:
             await conn.execute(f"alter database {_quote(live)} allow_connections true")  # noqa: S608
         await _flush_redis(cfg)
     except Exception:  # noqa: BLE001
         ok = False
+    finally:
+        if opened is not None:
+            await opened.close()
     if ok:
         with contextlib.suppress(OSError):
             _state_path(cfg).unlink()
@@ -586,7 +644,7 @@ async def verify_live(cfg: BackupConfig) -> dict[str, Any]:
 async def rollback(cfg: BackupConfig) -> None:
     """Put the previous database and uploads back. Safe at every point an ``apply`` can die, including before the first rename."""
     async with lock.hold(cfg.backup_dir, "restore", wait=0):
-        state = _read_state(cfg)
+        state = _checked_state(cfg, _read_state(cfg))
         phase = state.get("phase")
         if phase not in {"swapped", "swapping"}:
             raise BackupError("the pending restore is not in a state that can be rolled back", code="bad_state")
@@ -622,7 +680,7 @@ async def rollback(cfg: BackupConfig) -> None:
 async def commit(cfg: BackupConfig) -> None:
     """Accept the restore: drop the previous database and uploads that were kept for rollback."""
     async with lock.hold(cfg.backup_dir, "restore", wait=0):
-        state = _read_state(cfg)
+        state = _checked_state(cfg, _read_state(cfg))
         if state.get("phase") != "swapped":  # a half-done swap must be rolled back: committing it would drop the only good database
             raise BackupError("the restore did not finish; run `restore rollback`", code="bad_state")
         conn = await _admin(cfg)
