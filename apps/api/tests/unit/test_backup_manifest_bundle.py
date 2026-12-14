@@ -43,6 +43,9 @@ def test_manifest_round_trips_and_is_deterministic():
         (lambda d: d.update(format_version="1"), "bad_manifest"),
         (lambda d: d.pop("dump_sha256"), "bad_manifest"),
         (lambda d: d.update(row_counts={"users": "many"}), "bad_manifest"),
+        (lambda d: d.update(created_at="2026-12-02T02:00:00"), "bad_manifest"),  # no timezone offset
+        (lambda d: d.update(created_at="yesterday"), "bad_manifest"),
+        (lambda d: d.update(kind="surprise"), "bad_manifest"),
     ],
 )
 def test_manifest_rejects_foreign_new_or_incomplete_input(mutate, code):

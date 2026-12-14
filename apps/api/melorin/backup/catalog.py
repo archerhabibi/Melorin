@@ -28,6 +28,12 @@ _SAFETY_KINDS = ("pre-restore", "pre-update")
 _LEFTOVER_AGE = dt.timedelta(hours=24)
 
 
+def _utc(value: dt.datetime) -> dt.datetime:
+    """A sidecar written by hand or by another tool may carry no offset; ``create`` always writes UTC, so that is what it means. Mixing
+    naive and aware values made the sort of the whole listing raise TypeError and hid every backup."""
+    return value if value.tzinfo is not None else value.replace(tzinfo=dt.timezone.utc)
+
+
 @dataclass(frozen=True)
 class BackupEntry:
     name: str  # bundle file name
@@ -37,7 +43,7 @@ class BackupEntry:
 
     @property
     def created_at(self) -> dt.datetime:
-        return dt.datetime.fromisoformat(str(self.meta["created_at"]))
+        return _utc(dt.datetime.fromisoformat(str(self.meta["created_at"])))
 
     @property
     def kind(self) -> str:

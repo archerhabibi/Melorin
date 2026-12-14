@@ -6,6 +6,7 @@ Per-table row counts live ONLY inside the encrypted manifest; the unencrypted si
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import json
 from collections.abc import Iterable
@@ -22,6 +23,14 @@ DUMP_NAME = "db/melorin.dump"
 KEYS_NAME = "keys/encryption.json"
 STORAGE_PREFIX = "storage/"
 MAX_MANIFEST_BYTES = 8 * 1024 * 1024  # a manifest is a few KB; this only bounds a hostile bundle
+
+
+def _aware_iso(value: str) -> str:
+    """``created_at`` as given, once it is proven to be an ISO-8601 timestamp WITH an offset: restore, import, the catalog's sort and
+    retention all compute with it, and a naive one cannot be compared with the aware ``now`` (a crash instead of a refusal)."""
+    if dt.datetime.fromisoformat(value).tzinfo is None:
+        raise ValueError(f"created_at {value!r} has no timezone offset")
+    return value
 
 
 @dataclass(frozen=True)
@@ -64,9 +73,13 @@ class Manifest:
                 code="bundle_too_new",
             )
         try:
+            created_at = _aware_iso(str(data["created_at"]))
+            kind = str(data["kind"])
+            if kind not in KINDS:
+                raise ValueError(f"unknown backup kind {kind!r}")
             return cls(
-                created_at=str(data["created_at"]),
-                kind=str(data["kind"]),
+                created_at=created_at,
+                kind=kind,
                 app_version=str(data["app_version"]),
                 alembic_revision=str(data["alembic_revision"]),
                 pg_server_version=str(data["pg_server_version"]),
