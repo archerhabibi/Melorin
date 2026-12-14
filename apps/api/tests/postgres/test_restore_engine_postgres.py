@@ -27,7 +27,9 @@ async def _q(url: str, sql: str, *args):
 
 
 async def _db_names(env: Env) -> set[str]:
-    rows = await _q(env.admin_url, "select datname from pg_database")
+    """Only THIS test's databases (the live one and the scratch / old copies derived from its name): the server also holds the scratch
+    databases of every other test, which appear and vanish while this one runs when the lane is parallel (pytest -n)."""
+    rows = await _q(env.admin_url, f"select datname from pg_database where starts_with(datname, '{env.db_name}')")  # noqa: S608
     return {r["datname"] for r in rows}
 
 
