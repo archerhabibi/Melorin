@@ -22,6 +22,7 @@ class BackupPolicyIn(BaseModel):
     times: list[str] = Field(min_length=1, max_length=MAX_RUNS_PER_DAY)
     retention_days: int = Field(ge=RETENTION_DAYS[0], le=RETENTION_DAYS[1])
     keep_min: int = Field(ge=KEEP_MIN[0], le=KEEP_MIN[1])
+    password: str | None = Field(None, max_length=128)  # required when the change keeps less (retention, minimum, switching off)
 
 
 class BackupItemOut(BaseModel):
@@ -69,6 +70,7 @@ class BackupNoteIn(BaseModel):
 
 class BackupPinIn(BaseModel):
     pinned: bool
+    password: str | None = Field(None, max_length=128)  # required to UNPIN: retention may then delete the file
 
 
 class BackupPasswordIn(BaseModel):

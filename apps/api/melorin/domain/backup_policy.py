@@ -34,6 +34,11 @@ class BackupPolicy:
         }
 
 
+def keeps_less(old: BackupPolicy, new: BackupPolicy) -> bool:
+    """True when ``new`` lets copies be destroyed, or stops making them, where ``old`` did not: such a change asks for the password."""
+    return new.retention_days < old.retention_days or new.keep_min < old.keep_min or (old.enabled and not new.enabled)
+
+
 def normalise_times(times: object) -> tuple[str, ...]:
     """Sorted, unique ``HH:MM`` values; ValueError when the list is empty, too long or holds anything else."""
     if not isinstance(times, (list, tuple)) or not all(isinstance(t, str) and _TIME.match(t) for t in times):

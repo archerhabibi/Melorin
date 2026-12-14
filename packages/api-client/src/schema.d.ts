@@ -7907,6 +7907,8 @@ export interface components {
         };
         /** BackupPinIn */
         BackupPinIn: {
+            /** Password */
+            password?: string | null;
             /** Pinned */
             pinned: boolean;
         };
@@ -7916,6 +7918,8 @@ export interface components {
             enabled: boolean;
             /** Keep Min */
             keep_min: number;
+            /** Password */
+            password?: string | null;
             /** Retention Days */
             retention_days: number;
             /** Times */

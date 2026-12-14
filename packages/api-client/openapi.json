@@ -1249,6 +1249,18 @@
       },
       "BackupPinIn": {
         "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
           "pinned": {
             "title": "Pinned",
             "type": "boolean"
@@ -1271,6 +1283,18 @@
             "minimum": 1,
             "title": "Keep Min",
             "type": "integer"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
           },
           "retention_days": {
             "maximum": 3650,

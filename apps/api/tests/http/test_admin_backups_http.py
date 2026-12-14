@@ -107,7 +107,7 @@ async def test_run_now_queues_one_request_at_a_time(folder):
 async def test_policy_is_validated_saved_and_mirrored(folder):
     async with api_client() as (c, maker, _):
         h = await _owner(c, maker)
-        good = {"enabled": True, "times": ["14:00", "02:00"], "retention_days": 10, "keep_min": 3}
+        good = {"enabled": True, "times": ["14:00", "02:00"], "retention_days": 10, "keep_min": 3, "password": PASSWORD}
         assert (await c.put(f"{ADMIN}/backups/policy", headers=h, json=good)).json()["times"] == ["02:00", "14:00"]
         assert (await c.get(f"{ADMIN}/backups", headers=h)).json()["policy"]["retention_days"] == 10
         assert json.loads((folder / ".policy.json").read_text()) == {"retention_days": 10, "keep_min": 3}
@@ -132,7 +132,10 @@ async def test_verify_pin_and_password_gated_delete(folder):
         assert wrong.status_code == 403 and _code(wrong) == "INVALID_CURRENT_PASSWORD"
         pinned = await c.post(f"{ADMIN}/backups/{NAME}/delete", headers=h, json={"password": PASSWORD})
         assert _code(pinned) == "BACKUP_PINNED" and (folder / NAME).exists()
-        await c.post(f"{ADMIN}/backups/{NAME}/pin", headers=h, json={"pinned": False})
+        for body in ({"pinned": False}, {"pinned": False, "password": "nope"}):
+            assert (await c.post(f"{ADMIN}/backups/{NAME}/pin", headers=h, json=body)).status_code == 403
+        assert json.loads((folder / f"{NAME}.meta.json").read_text())["pinned"] is True
+        assert (await c.post(f"{ADMIN}/backups/{NAME}/pin", headers=h, json={"pinned": False, "password": PASSWORD})).status_code == 200
         assert (await c.post(f"{ADMIN}/backups/{NAME}/delete", headers=h, json={"password": PASSWORD})).status_code == 204
         assert not list(folder.glob("melorin-*"))
         async with maker() as s:
@@ -140,6 +143,34 @@ async def test_verify_pin_and_password_gated_delete(folder):
             refused = (await s.scalars(select(SecurityEvent.kind))).all()
         assert {"backup.verified", "backup.pinned", "backup.unpinned", "backup.deleted"} <= actions
         assert "admin.backup_reauth_failed" in refused
+
+
+_DEFAULTS = {"enabled": True, "times": ["02:00"], "retention_days": 30, "keep_min": 7}
+
+
+@pytest.mark.parametrize("change", [{"retention_days": 1}, {"keep_min": 1}, {"enabled": False}])
+async def test_keeping_less_needs_the_password(folder, change):
+    """Review finding: ``retention_days=1`` + ``keep_min=1`` destroyed old backups with nothing but a session."""
+    async with api_client() as (c, maker, _):
+        h = await _owner(c, maker)
+        bare = await c.put(f"{ADMIN}/backups/policy", headers=h, json={**_DEFAULTS, **change})
+        assert bare.status_code == 403 and _code(bare) == "BACKUP_PASSWORD_REQUIRED"
+        wrong = await c.put(f"{ADMIN}/backups/policy", headers=h, json={**_DEFAULTS, **change, "password": "nope"})
+        assert wrong.status_code == 403 and _code(wrong) == "INVALID_CURRENT_PASSWORD"
+        assert (await c.get(f"{ADMIN}/backups", headers=h)).json()["policy"] == _DEFAULTS
+        assert not (folder / ".policy.json").exists()
+        ok = await c.put(f"{ADMIN}/backups/policy", headers=h, json={**_DEFAULTS, **change, "password": PASSWORD})
+        assert ok.status_code == 200, ok.text
+        async with maker() as s:
+            audited = (await s.scalars(select(AuditEvent.data).where(AuditEvent.action == "backup.policy_updated"))).all()
+        assert len(audited) == 1 and "password" not in audited[0]
+
+
+async def test_keeping_more_or_moving_the_times_needs_no_password(folder):
+    async with api_client() as (c, maker, _):
+        h = await _owner(c, maker)
+        more = {"enabled": True, "times": ["05:00", "17:00"], "retention_days": 90, "keep_min": 9}
+        assert (await c.put(f"{ADMIN}/backups/policy", headers=h, json=more)).status_code == 200
 
 
 @pytest.mark.parametrize("name", ["latest", "..%2F..%2Fetc%2Fpasswd", "melorin-20990101T000000Z.mbk.age", f"{NAME}.meta.json"])

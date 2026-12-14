@@ -2,7 +2,8 @@
 
 The API container shares the volume of the backup folder, so it lists, checksums, pins, deletes and serves the encrypted bundles
 itself. It never creates one (that is the ``backup`` service: "back up now" only queues a request) and never restores one (a restore
-stops this very application: ``melorin restore`` on the server). Taking a copy out or destroying one asks for the password again.
+stops this very application: ``melorin restore`` on the server). Taking a copy out, destroying one, unpinning one, or changing the
+policy so that less is kept asks for the password again.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ from melorin.core.ratelimit import RateLimit, hit
 from melorin.core.redis import get_redis
 from melorin.core.security import verify_password
 from melorin.domain import admin_access
-from melorin.domain.backup_policy import BackupPolicy, next_slot, normalise_times
+from melorin.domain.backup_policy import BackupPolicy, keeps_less, next_slot, normalise_times
 from melorin.domain.timeutil import aware
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.system import BackupRun
@@ -154,9 +155,10 @@ async def update_policy(body: BackupPolicyIn, admin: AdminUser, session: Session
         times = normalise_times(body.times)
     except ValueError as exc:
         raise AppError("BACKUP_TIMES_INVALID", "بین ۱ تا ۴ ساعت معتبر (HH:MM) انتخاب کنید.", 422) from exc
-    policy = await backup_policy.save(
-        session, BackupPolicy(enabled=body.enabled, times=times, retention_days=body.retention_days, keep_min=body.keep_min)
-    )
+    wanted = BackupPolicy(enabled=body.enabled, times=times, retention_days=body.retention_days, keep_min=body.keep_min)
+    if keeps_less(await backup_policy.load(session), wanted):
+        await _confirm_password(session, admin, body.password)
+    policy = await backup_policy.save(session, wanted)
     audit.record(
         session,
         "backup.policy_updated",
@@ -208,6 +210,8 @@ async def verify(name: str, admin: AdminUser, session: Session):
 @router.post("/backups/{name}/pin", response_model=BackupItemOut)
 async def pin(name: str, body: BackupPinIn, admin: AdminUser, session: Session):
     entry = await asyncio.to_thread(_entry, name)
+    if entry.pinned and not body.pinned:  # releasing a protected copy is the first half of destroying it
+        await _confirm_password(session, admin, body.password)
     await asyncio.to_thread(catalog.set_pinned, entry, body.pinned)
     audit.record(
         session,
@@ -221,8 +225,10 @@ async def pin(name: str, body: BackupPinIn, admin: AdminUser, session: Session):
     return _item(await asyncio.to_thread(_entry, name))
 
 
-async def _confirm_password(session, admin: User, password: str) -> None:
+async def _confirm_password(session, admin: User, password: str | None) -> None:
     """403, not 401: the web client treats 401 as an expired session and would silently send the password twice."""
+    if not password:  # not a guess, so it does not count against the attempt limit
+        raise AppError("BACKUP_PASSWORD_REQUIRED", "برای این کار رمز عبور خود را دوباره وارد کنید.", 403)
     if not await hit(f"backup-reauth:{admin.id}", 5, 300):
         raise AppError("RATE_LIMITED", "تلاش‌های زیاد. چند دقیقه دیگر دوباره امتحان کنید.", 429)
     if not await verify_password(password, admin.password_hash):
