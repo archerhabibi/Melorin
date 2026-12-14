@@ -11,7 +11,7 @@ APP_DIR="$T/app"; mkdir -p "$APP_DIR/secrets/backup" "$APP_DIR/var"; cd "$APP_DI
 printf 'MELORIN_ENCRYPTION_KEY=current\nOTHER=1\n' > .env
 printf 'AGE-SECRET-KEY-1TEST\n' > secrets/backup/age-identity.txt
 LOG="$T/calls.log"
-info() { :; }; ok() { :; }; warn() { :; }; err() { echo "ERR: $*" >> "$T/err.log"; }; pause() { :; }
+info() { :; }; ok() { echo "$*" >> "$T/ok.log"; }; warn() { echo "$*" >> "$T/warn.log"; }; err() { echo "ERR: $*" >> "$T/err.log"; }; pause() { :; }
 installed() { true; }
 env_set() { sed -i "s|^$1=.*|$1=$2|" .env; grep -q "^$1=" .env || echo "$1=$2" >> .env; }
 export BK_POLL=0 BK_READY_TIMEOUT=1
@@ -33,27 +33,29 @@ compose() { # fake: logs every call, behaviour chosen by scenario variables
   echo "compose $*" >> "$LOG"
   case "$*" in *"--identity -"*) cat > "$T/identity.received" ;; esac
   case "$*" in
-    *"restore status"*) printf '{\n  "phase": "%s"\n}\n' "${PHASE:-none}" ;;
+    *"config --services"*) printf 'postgres\nredis\napi\nworker\ntelegram_main\ntelegram_reseller\nbackup\ncaddy\n' ;;
+    *"restore status"*) [ "${STATUS_EMPTY:-0}" = 1 ] && return 1; printf '{\n  "phase": "%s"\n}\n' "${PHASE:-none}" ;;
     *"restore plan"*) [ "${PLAN_RC:-0}" = 0 ] && printf '%s\n' "$PLAN"; return "${PLAN_RC:-0}" ;;
     *"restore apply"*)
       if [ "${APPLY_RC:-0}" = 0 ]; then
-        echo "ENV MELORIN_ENCRYPTION_KEY_PREVIOUS=old1,old2"
+        printf '%s\n' "${APPLY_ENV-ENV MELORIN_ENCRYPTION_KEY_PREVIOUS=old1,old2}"
         echo 'RESULT {"status": "swapped", "safety_backup": "melorin-20261202T030000Z.mbk.age"}'
       fi
       return "${APPLY_RC:-0}" ;;
     *"restore verify-live"*) return "${VERIFY_RC:-0}" ;;
+    *"restore commit"*) return "${COMMIT_RC:-0}" ;;
     *"restore rollback"*) return "${ROLLBACK_RC:-0}" ;;
     *"exec -T api python"*) cat >/dev/null; return "${READY_RC:-0}" ;;
     *) return 0 ;;
   esac
 }
-run() { : > "$LOG"; : > "$T/err.log"; cp .env "$T/env.orig"; set +e; "$@" >"$T/out.log" 2>&1; RC=$?; set -e; }
+run() { : > "$LOG"; : > "$T/err.log"; : > "$T/ok.log"; : > "$T/warn.log"; cp .env "$T/env.orig"; set +e; "$@" >"$T/out.log" 2>&1; RC=$?; set -e; }
 called() { grep -q -- "$1" "$LOG"; }
 order() { # order A B -> A appears before B in the log
   local a b; a="$(grep -n -- "$1" "$LOG" | head -n1 | cut -d: -f1)"; b="$(grep -n -- "$2" "$LOG" | head -n1 | cut -d: -f1)"
   [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
 }
-reset() { unset PLAN_RC APPLY_RC VERIFY_RC ROLLBACK_RC READY_RC PHASE; cp "$T/env.orig" .env 2>/dev/null || true; rm -f var/env.before-restore; }
+reset() { unset PLAN_RC APPLY_RC VERIFY_RC ROLLBACK_RC READY_RC PHASE STATUS_EMPTY APPLY_ENV COMMIT_RC; cp "$T/env.orig" .env 2>/dev/null || true; rm -f var/env.before-restore; }
 
 # 1 a refused plan changes nothing: the services are never stopped
 PLAN_RC=2 run do_restore latest --yes
@@ -67,7 +69,11 @@ run do_restore latest --yes
 order "compose stop" "restore apply" && order "restore apply" "compose up -d --remove-orphans" && order "compose up -d --remove-orphans" "restore commit" || fail "wrong order: $(cat "$LOG")"
 grep -q '^MELORIN_ENCRYPTION_KEY_PREVIOUS=old1,old2$' .env || fail "engine's .env update was not applied"
 grep -q '^OTHER=1$' .env || fail ".env lost another setting"
-[ -f var/env.before-restore ] || fail "no copy of .env made before the restore"
+[ ! -f var/env.before-restore ] || fail "the full copy of .env (secrets) was left on the server after the restore was accepted"
+# the background jobs (worker, bots, scheduler) start only after the health check AND verify-live; the first start brings up the rest
+order "exec -T api python" "up -d --remove-orphans worker" && order "restore verify-live" "up -d --remove-orphans worker" || fail "jobs started before the restored data was verified: $(cat "$LOG")"
+grep -m1 "compose up -d" "$LOG" | grep -q "worker\|telegram\|backup" && fail "the first start already contained a job service: $(grep -m1 'compose up -d' "$LOG")"
+grep -q "Restore complete" "$T/ok.log" || fail "a committed restore did not say so"
 grep -q "RESTORE\|Backup" "$T/out.log" || fail "no summary shown"
 grep -q "99 rows" "$T/out.log" && grep -q "1234 database rows" "$T/out.log" || fail "summary lacks live/backup row counts: $(cat "$T/out.log")"
 echo "ok  2 good restore: ordered, .env updated, previous copy committed"; reset
@@ -75,6 +81,7 @@ echo "ok  2 good restore: ordered, .env updated, previous copy committed"; reset
 # 3 --keep-previous leaves the old copy for a manual decision
 run do_restore latest --yes --keep-previous
 [ "$RC" = 0 ] && ! called "restore commit" || fail "--keep-previous must not commit"
+[ -f var/env.before-restore ] || fail "--keep-previous needs the .env copy for a later --rollback"
 echo "ok  3 --keep-previous does not commit"; reset
 
 # 4 engine says: failed after the swap, previous state restored (exit 4) -> services restarted, error status
@@ -149,4 +156,65 @@ APPLY_RC=137 PHASE=none run do_restore latest --yes
 APPLY_RC=137 PHASE=swapped ROLLBACK_RC=1 run do_restore latest --yes
 [ "$RC" = 2 ] && ! called "compose up -d --remove-orphans" || fail "unrepairable crash must keep services stopped (rc=$RC)"
 echo "ok 13 unexpected engine death is handled by the state it left"
+
+# 14 --rollback with nothing to undo must not take the system down (it used to stop five services, fail, and leave them stopped)
+PHASE=none run do_restore --rollback
+[ "$RC" = 1 ] && ! called "compose stop" && ! called "restore rollback" || fail "--rollback with no pending restore stopped something (rc=$RC): $(cat "$LOG")"
+grep -q "no restore waiting" "$T/warn.log" || fail "no explanation for the refused --rollback"
+STATUS_EMPTY=1 run do_restore --rollback
+[ "$RC" = 1 ] && ! called "compose stop" || fail "--rollback with an unreadable state stopped the services (rc=$RC)"
+PHASE=weird run do_restore --rollback
+[ "$RC" = 1 ] && ! called "compose stop" || fail "--rollback with an unknown phase stopped the services (rc=$RC)"
+echo "ok 14 --rollback with nothing pending (or an unreadable state) changes nothing"; reset
+
+# 15 --rollback of a real pending restore: stop -> engine rollback -> .env back -> start; the .env copy is gone afterwards
+printf 'MELORIN_ENCRYPTION_KEY=current\nOTHER=1\n' > "$T/env.before"; cp "$T/env.before" var/env.before-restore
+printf 'MELORIN_ENCRYPTION_KEY=changed\n' > .env
+PHASE=swapped run do_restore --rollback
+[ "$RC" = 0 ] && order "compose stop" "restore rollback" && order "restore rollback" "compose up -d --remove-orphans" || fail "--rollback flow wrong (rc=$RC): $(cat "$LOG")"
+cmp -s .env "$T/env.before" || fail ".env was not put back by --rollback"
+[ ! -f var/env.before-restore ] || fail "the .env copy survived --rollback"
+echo "ok 15 --rollback: ordered, .env restored, copy removed"; reset
+
+# 16 --commit removes the .env copy, but only when the engine accepted the commit
+cp .env var/env.before-restore
+run do_restore --commit
+[ "$RC" = 0 ] && [ ! -f var/env.before-restore ] || fail "--commit left the .env copy (rc=$RC)"
+cp .env var/env.before-restore
+COMMIT_RC=3 run do_restore --commit
+[ "$RC" = 3 ] && [ -f var/env.before-restore ] || fail "a failed --commit must keep the copy it may still need (rc=$RC)"
+echo "ok 16 --commit drops the .env copy only after the engine accepted it"; reset
+
+# 17 the automatic commit fails -> never claim "Restore complete"; say that the restore is still pending
+COMMIT_RC=1 run do_restore latest --yes
+[ "$RC" = 0 ] || fail "a healthy restore whose commit failed should not be reported as failed (rc=$RC)"
+grep -q "Restore complete" "$T/ok.log" && fail "said 'Restore complete' although the commit failed"
+grep -q "still pending" "$T/warn.log" || fail "no warning that the restore is still pending: $(cat "$T/warn.log")"
+[ -f var/env.before-restore ] || fail "the copy needed for --rollback was dropped although the restore is still pending"
+echo "ok 17 a failed commit is reported as pending, not as complete"; reset
+
+# 18 a bundle may only ask for the two key settings, with plain token values; anything else is refused before .env changes
+for bad in $'ENV MELORIN_ENCRYPTION_KEY_PREVIOUS=old1\nENV MELORIN_IMAGE_REGISTRY=evil.example/x' \
+           'ENV MELORIN_JWT_SECRET=abc$def' 'ENV MELORIN_JWT_SECRET=a b' 'ENV MELORIN_ENCRYPTION_KEY_PREVIOUS=a,,b' 'ENV OTHER=2' 'ENV =x'; do
+  APPLY_ENV="$bad" run do_restore latest --yes
+  [ "$RC" = 1 ] && called "restore rollback" && ! called "restore commit" || fail "unsafe .env request was not refused (rc=$RC): $bad"
+  cmp -s .env "$T/env.orig" || fail ".env was modified by a refused request: $bad"
+  [ ! -f var/env.before-restore ] || fail "a .env copy was left by a refused request"
+  grep -q "not allowed" "$T/err.log" || fail "no explanation for the refused .env request: $bad"
+  reset
+done
+APPLY_ENV=$'ENV MELORIN_JWT_SECRET=Ab0_+/=.~-\nENV MELORIN_ENCRYPTION_KEY_PREVIOUS=k1+/=,k2' run do_restore latest --yes
+[ "$RC" = 0 ] && grep -q '^MELORIN_JWT_SECRET=Ab0_+/=.~-$' .env && grep -q '^MELORIN_ENCRYPTION_KEY_PREVIOUS=k1+/=,k2$' .env || fail "legitimate key values were refused (rc=$RC): $(cat "$T/err.log")"
+echo "ok 18 only MELORIN_JWT_SECRET / MELORIN_ENCRYPTION_KEY_PREVIOUS with plain token values reach .env"; reset
+
+# 19 an unhealthy restore must roll back BEFORE any job service has run on the restored data
+READY_RC=1 run do_restore latest --yes
+# before the rollback every `up` must name its services and none of them may be a job; a bare `up -d --remove-orphans` starts them all
+awk '/restore rollback/ {exit} /compose up -d --remove-orphans *$/ {found=1} /compose up -d/ && /worker|telegram|backup/ {found=1} END {exit found ? 0 : 1}' "$LOG" \
+  && fail "a job service may have started on data that never proved healthy: $(cat "$LOG")"
+echo "ok 19 jobs never run on unverified restored data"; reset
+
+# 20 a refused or failed apply leaves no .env copy behind (there is nothing to undo)
+for rc in 2 4; do APPLY_RC=$rc run do_restore latest --yes; [ ! -f var/env.before-restore ] || fail "apply exit $rc left a copy of .env"; reset; done
+echo "ok 20 failed applies leave no .env copy"
 echo "backup CLI tests passed"

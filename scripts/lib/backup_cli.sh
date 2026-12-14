@@ -9,6 +9,8 @@
 
 BK_INCOMING=/app/var/backups/.incoming.part
 BK_WRITERS=(api worker telegram_main telegram_reseller backup)
+# the ones that act on their own (send messages, settle payments, take backups): after a restore they must not touch the data before it proved healthy
+BK_JOBS=(worker telegram_main telegram_reseller backup)
 
 bk_engine() { compose run -T --rm --no-deps backup python -m melorin.backup "$@" </dev/null; }
 bk_engine_id() { local idf="$1"; shift; compose run -T --rm --no-deps backup python -m melorin.backup "$@" --identity - <"$idf"; }
@@ -32,6 +34,35 @@ bk_writers_stop() {
   compose stop "${BK_WRITERS[@]}" >/dev/null 2>&1 || { err "Could not stop the services; nothing was changed."; return 1; }
 }
 bk_writers_start() { compose up -d --remove-orphans >/dev/null 2>&1; }
+
+# After a restore the data is not trusted yet: bring up everything EXCEPT the job services first (a worker that wakes up on restored data can
+# send a message or settle a refund a second time), check health, and only then start the jobs.
+bk_front_start() {
+  local svc front=()
+  while IFS= read -r svc; do
+    [ -n "$svc" ] || continue
+    case " ${BK_JOBS[*]} " in *" $svc "*) ;; *) front+=("$svc") ;; esac
+  done < <(compose config --services 2>/dev/null)
+  [ "${#front[@]}" -gt 0 ] || return 1
+  compose up -d --remove-orphans "${front[@]}" >/dev/null 2>&1
+}
+bk_jobs_start() { compose up -d --remove-orphans "${BK_JOBS[@]}" >/dev/null 2>&1; }
+
+# The only .env changes a restore may ask for, and what their values may look like (the engine checks the same; this is the last line of
+# defence, because this script is what finally writes the file). Anything else is refused, not cleaned.
+bk_env_update_ok() { # bk_env_update_ok KEY VALUE
+  local tok='[A-Za-z0-9_+/=.~-]+'
+  case "$1" in
+    MELORIN_JWT_SECRET) [[ "$2" =~ ^${tok}$ ]] && [ "${#2}" -le 512 ] ;;
+    MELORIN_ENCRYPTION_KEY_PREVIOUS) [[ "$2" =~ ^${tok}(,${tok})*$ ]] && [ "${#2}" -le 4096 ] ;;
+    *) return 1 ;;
+  esac
+}
+
+# var/env.before-restore is a full copy of .env (JWT secret, database password, encryption keys, bot tokens). It exists only while the restore
+# can still be undone: made right before .env is first changed, removed when the restore is accepted or undone.
+bk_keep_env_copy() { [ -f var/env.before-restore ] || ( umask 077; mkdir -p var; cp -p .env var/env.before-restore ); }
+bk_drop_env_copy() { rm -f var/env.before-restore; }
 
 bk_ready() { # exit 0 when the API reports ready
   compose exec -T api python - >/dev/null 2>&1 <<'PY'
@@ -145,7 +176,7 @@ bk_key() {
 # ---------------------------------------------------------------- restore
 bk_rollback_now() { bk_engine restore rollback; } # the services must already be stopped by the caller
 
-bk_restore_env() { if [ -f var/env.before-restore ]; then cp -p var/env.before-restore .env && info "Restored .env from before the restore."; fi; }
+bk_restore_env() { if [ -f var/env.before-restore ]; then cp -p var/env.before-restore .env && bk_drop_env_copy && info "Restored .env from before the restore."; fi; }
 
 bk_pending_phase() { bk_engine restore status 2>/dev/null | bk_json_get phase; }
 
@@ -177,8 +208,19 @@ do_restore() {
   done
   case "$action" in
     status) bk_engine restore status; return $? ;;
-    commit) bk_engine restore commit; return $? ;;
+    commit)
+      local crc=0
+      bk_engine restore commit || crc=$?
+      [ "$crc" = 0 ] && bk_drop_env_copy
+      return "$crc" ;;
     rollback)
+      # ask BEFORE stopping anything: with nothing to undo (never restored, or already accepted) a stop would only take the system down
+      local phase; phase="$(bk_pending_phase)" || phase=""
+      case "$phase" in
+        swapped|swapping) ;;
+        none) warn "There is no restore waiting to be accepted or undone. Nothing was changed; the services keep running."; return 1 ;;
+        *) err "Could not read the state of the restore (melorin restore --status). Nothing was changed; the services keep running."; return 1 ;;
+      esac
       bk_writers_stop || return 1
       if bk_rollback_now; then
         bk_restore_env
@@ -219,7 +261,7 @@ do_restore() {
   bk_writers_stop || return 1
   # a dropped SSH session must not leave the system half-restored with its services stopped
   trap '' HUP
-  ( umask 077; mkdir -p var; cp -p .env var/env.before-restore )
+  bk_drop_env_copy   # a copy left by an older restore must never be put back by this one
   local out rc=0
   out="$(bk_engine_id "$idf" restore apply "$ref" "${flags[@]}")" || rc=$?
   case "$rc" in
@@ -230,27 +272,44 @@ do_restore() {
     2) err "The restore was refused or failed before anything changed."; bk_writers_start; return 1 ;;
     *) bk_after_crash "$rc"; return $? ;;
   esac
-  local line k v
+  local line k v bad=""
+  while IFS= read -r line; do   # validate every requested change BEFORE .env is touched
+    case "$line" in
+      ENV\ *) k="${line#ENV }"; v="${k#*=}"; k="${k%%=*}"; bk_env_update_ok "$k" "$v" || bad="${bad:+$bad }${k:-?}" ;;
+    esac
+  done <<<"$out"
+  if [ -n "$bad" ]; then
+    err "The backup asked for a change to .env that is not allowed ($bad); .env was not changed."
+    bk_roll_back_restore; return $?
+  fi
   while IFS= read -r line; do
     case "$line" in
-      ENV\ *) k="${line#ENV }"; v="${k#*=}"; k="${k%%=*}"; env_set "$k" "$v" && info "Updated $k in .env" ;;
+      ENV\ *) k="${line#ENV }"; v="${k#*=}"; k="${k%%=*}"; bk_keep_env_copy; env_set "$k" "$v" && info "Updated $k in .env" ;;
     esac
   done <<<"$out"
 
-  info "Starting the services..."
-  bk_writers_start
-  if bk_wait_ready "${BK_READY_TIMEOUT:-180}" && bk_engine restore verify-live >/dev/null; then
+  info "Starting the services (the background jobs wait until the restored data is verified)..."
+  if bk_front_start && bk_wait_ready "${BK_READY_TIMEOUT:-180}" && bk_engine restore verify-live >/dev/null; then
+    bk_jobs_start || warn "Some background services did not start; check: melorin status"
     if [ "$keep_prev" = 1 ]; then
       ok "Restored. The previous data is kept; accept with 'melorin restore --commit' or undo with 'melorin restore --rollback'."
-    else
-      bk_engine restore commit >/dev/null && info "The previous copy of the database and uploads was removed."
+    elif bk_engine restore commit >/dev/null; then
+      bk_drop_env_copy
+      info "The previous copy of the database and uploads was removed."
       ok "Restore complete."
+    else
+      warn "Restored and healthy, but the previous copy could not be removed: the restore is still pending and the next one is refused until you run 'melorin restore --commit' (or --rollback)."
     fi
     local safety; safety="$(printf '%s' "$out" | sed -n 's/^RESULT .*"safety_backup": "\([^"]*\)".*/\1/p')"
     if [ -n "$safety" ]; then info "Undo point: a backup of the state before the restore is $safety (melorin restore $safety)."; fi
     return 0
   fi
   err "The restored system did not become healthy - rolling back."
+  bk_roll_back_restore
+}
+
+# Undo a swapped restore: stop everything, put the previous data (and .env) back, start again.
+bk_roll_back_restore() {
   bk_writers_stop || return 2
   if bk_rollback_now; then
     bk_restore_env
