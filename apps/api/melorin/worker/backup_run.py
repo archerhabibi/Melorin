@@ -12,32 +12,26 @@ import logging
 import sys
 from pathlib import Path
 
-from sqlalchemy import select
-
-from melorin.core.db import session_factory
-from melorin.kernel.models.system import BackupRun
 from melorin.worker import jobs
 
 _EXIT = {"succeeded": 0, "partial": 3, "failed": 1, None: 4}
 
 
-async def _last_run() -> BackupRun | None:
-    async with session_factory()() as session:
-        return await session.scalar(select(BackupRun).where(BackupRun.target == "melorin").order_by(BackupRun.created_at.desc()).limit(1))
-
-
 async def run(kind: str, note: str | None) -> int:
-    status = await jobs.backup_job(kind=kind, note=note)
-    if status is None:
+    outcome = await jobs.backup_job(kind=kind, note=note)
+    if outcome is None:
         print("another backup is already running; try again when it finished", file=sys.stderr)
         return _EXIT[None]
-    last = await _last_run()
+    status = str(outcome)
+    # location and details come from the run itself, not from the history table: before migration 0002 (``melorin update`` backs up first)
+    # that table cannot hold them, and a failed history write must never hide what the backup did
+    location, details = getattr(outcome, "location", None), getattr(outcome, "details", None)
     if status == "failed":
-        print(f"backup failed: {(last.details if last else None) or 'see the log'}", file=sys.stderr)
+        print(f"backup failed: {details or 'see the log'}", file=sys.stderr)
     else:
-        if status == "partial" and last:
-            print(last.details, file=sys.stderr)
-        print(f"backup {status}: {Path(last.location).name if last and last.location else '?'}")
+        if status == "partial" and details:
+            print(details, file=sys.stderr)
+        print(f"backup {status}: {Path(location).name if location else '?'}")
     return _EXIT[status]
 
 

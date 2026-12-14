@@ -90,3 +90,50 @@ async def test_recovery_closes_interrupted_and_expired_rows(maker, script):
     await _add(maker, status="queued", kind="manual", created_at=now)
     await backup_main.recover(now)
     assert [r.status for r in await _runs(maker)] == ["failed", "failed", "queued"]
+
+
+_HISTORY_COLUMNS = ("kind", "file_name", "note", "requested_by", "finished_at")
+
+
+async def _go_back_to_0001(maker):
+    """The schema a database has until ``0002_backup_runs_history`` runs: ``melorin update`` backs up first, with the NEW code."""
+    from sqlalchemy import text
+
+    async with maker() as s:
+        for column in _HISTORY_COLUMNS:
+            await s.execute(text(f"alter table backup_runs drop column {column}"))
+        await s.commit()
+
+
+async def test_history_is_ready_only_once_0002_has_run(maker, script):
+    assert await jobs_backup._history_ready() is True
+    await _go_back_to_0001(maker)
+    assert await jobs_backup._history_ready() is False
+
+
+async def test_a_pre_update_backup_still_runs_before_migration_0002(maker, script):
+    """Review finding: the backup taken BEFORE the migration died with ``column "kind" does not exist``, so the update never got its backup."""
+    from sqlalchemy import text
+
+    await _go_back_to_0001(maker)
+    outcome = await jobs_backup._run_backup_script(jobs_backup._MAIN, jobs_backup._Request(kind="pre-update", note="before 0002"))
+    assert outcome == "succeeded" and outcome.recorded is False
+    assert outcome.location == f"{script}/melorin-x.mbk.age"
+    assert (script / "calls").read_text() == "pre-update --note before 0002\n"  # the script really ran, with the same arguments as ever
+    async with maker() as s:
+        assert (await s.execute(text("select count(*) from backup_runs"))).scalar_one() == 0  # nothing could be written, nothing was
+
+
+async def test_the_cli_reports_what_the_run_did_without_reading_the_history(maker, script, capsys):
+    from melorin.worker import backup_run
+
+    await _go_back_to_0001(maker)
+    assert await backup_run.run("pre-update", None) == 0
+    assert capsys.readouterr().out.strip() == "backup succeeded: melorin-x.mbk.age"
+
+
+async def test_a_run_is_recorded_as_before_once_the_database_is_current(maker, script):
+    outcome = await jobs_backup._run_backup_script(jobs_backup._MAIN, jobs_backup._Request(kind="manual"))
+    assert outcome.recorded is True
+    (run,) = await _runs(maker)
+    assert (run.status, run.kind, run.file_name) == ("succeeded", "manual", "melorin-x.mbk.age")
