@@ -221,7 +221,7 @@ describe('backups screen', () => {
     expect(save).toBeDisabled();
     const retention = screen.getByDisplayValue('30');
     await userEvent.clear(retention);
-    await userEvent.type(retention, '14');
+    await userEvent.type(retention, '45');
     await userEvent.click(screen.getByRole('button', { name: /افزودن ساعت/ }));
     await userEvent.type(screen.getByLabelText(`ساعت اجرا ${fa(2)}`), '3:30');
     expect(screen.getByText('تغییرات ذخیره‌نشده دارید.')).toBeInTheDocument();
@@ -230,7 +230,7 @@ describe('backups screen', () => {
     expect(sent(calls, 'PUT', '/api/v1/admin/backups/policy')[0].body).toEqual({
       enabled: true,
       times: ['02:00', '03:30'],
-      retention_days: 14,
+      retention_days: 45,
       keep_min: 7,
     });
     await waitFor(() => expect(toast).toHaveBeenCalledWith('زمان‌بندی ذخیره شد'));
@@ -294,6 +294,46 @@ describe('backups screen', () => {
     );
     expect(await screen.findByRole('button', { name: `برداشتن سنجاق ${name}` })).toBeInTheDocument();
     expect(screen.getByText('سنجاق‌شده')).toBeInTheDocument();
+
+    // releasing the protection asks for the password first: nothing is sent by the click itself
+    await userEvent.click(screen.getByRole('button', { name: `برداشتن سنجاق ${name}` }));
+    const drawer = await screen.findByRole('dialog', { name: /برداشتن سنجاق پشتیبان/ });
+    expect(sent(calls, 'POST', `/api/v1/admin/backups/${name}/pin`)).toHaveLength(1);
+    await userEvent.type(within(drawer).getByLabelText('رمز عبور شما'), 'right');
+    await userEvent.click(within(drawer).getByRole('button', { name: /برداشتن سنجاق/ }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith('سنجاق برداشته شد'));
+    expect(sent(calls, 'POST', `/api/v1/admin/backups/${name}/pin`)[1].body).toEqual({
+      pinned: false,
+      password: 'right',
+    });
+  });
+
+  it('asks for the password before keeping less, and keeps the draft when the password is wrong', async () => {
+    const { calls, toast } = setup(overview(), {
+      'PUT /api/v1/admin/backups/policy': (body, set) => {
+        if (body.password !== 'right') {
+          return json({ error: { code: 'INVALID_CURRENT_PASSWORD', message: 'رمز عبور نادرست است.' } }, 403);
+        }
+        const { password: _password, ...policy } = body;
+        set(overview({ policy }));
+        return json(policy);
+      },
+    });
+    const retention = await screen.findByDisplayValue('30');
+    await userEvent.clear(retention);
+    await userEvent.type(retention, '1');
+    await userEvent.click(screen.getByRole('button', { name: /ذخیره/ }));
+    const drawer = await screen.findByRole('dialog', { name: /تأیید تغییر نگهداشت/ });
+    expect(sent(calls, 'PUT', '/api/v1/admin/backups/policy')).toHaveLength(0);
+    await userEvent.type(within(drawer).getByLabelText('رمز عبور شما'), 'wrong');
+    await userEvent.click(within(drawer).getByRole('button', { name: /تأیید و ذخیره/ }));
+    expect(await within(drawer).findByText('رمز عبور نادرست است.')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('1')).toBeInTheDocument();
+    await userEvent.type(within(drawer).getByLabelText('رمز عبور شما'), 'right');
+    await userEvent.click(within(drawer).getByRole('button', { name: /تأیید و ذخیره/ }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith('زمان‌بندی ذخیره شد'));
+    expect(screen.queryByRole('dialog', { name: /تأیید تغییر نگهداشت/ })).toBeNull();
+    expect(sent(calls, 'PUT', '/api/v1/admin/backups/policy').map((c) => c.body.password)).toEqual(['wrong', 'right']);
   });
 
   it('reports a bad file instead of hiding it', async () => {

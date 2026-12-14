@@ -72,6 +72,12 @@ export function toPolicyPayload(d: PolicyDraft): BackupPolicyIn {
   return { enabled: d.enabled, times, retention_days: whole(d.retention_days) ?? 0, keep_min: whole(d.keep_min) ?? 0 };
 }
 
+/** Mirrors `keeps_less` of the server: such a change can destroy copies (or stop making them), so it asks for the password. */
+export const keepsLess = (saved: PolicyDraft, next: PolicyDraft): boolean =>
+  (whole(next.retention_days) ?? 0) < (whole(saved.retention_days) ?? 0) ||
+  (whole(next.keep_min) ?? 0) < (whole(saved.keep_min) ?? 0) ||
+  (saved.enabled && !next.enabled);
+
 const canon = (d: PolicyDraft) =>
   JSON.stringify([
     d.enabled,

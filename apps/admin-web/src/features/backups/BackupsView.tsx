@@ -37,6 +37,7 @@ import {
   ageText,
   formatBytes,
   hasPendingRun,
+  keepsLess,
   kindLabel,
   newestPresent,
   policyProblem,
@@ -53,7 +54,34 @@ const POLL_MS = 4000;
 const fa = (n: number) => n.toLocaleString('fa-IR');
 const EMPTY_DRAFT: PolicyDraft = { enabled: true, times: [DEFAULT_TIME], retention_days: '30', keep_min: '7' };
 
-type Ask = { kind: 'delete' | 'download'; item: BackupItem } | null;
+type Ask = { kind: 'delete' | 'download' | 'unpin'; item: BackupItem } | { kind: 'policy' } | null;
+/** What the password step asks about, per kind. */
+const ASK_TEXT = {
+  delete: {
+    title: 'حذف پشتیبان',
+    action: 'حذف برای همیشه',
+    Icon: Trash2,
+    body: 'این فایل پشتیبان برای همیشه پاک می‌شود و برگشتی ندارد. اگر پشتیبان سنجاق‌شده باشد، اول باید سنجاقش را بردارید.',
+  },
+  download: {
+    title: 'دانلود پشتیبان',
+    action: 'ساخت پیوند دانلود',
+    Icon: Download,
+    body: 'فایل پشتیبان رمزشده است و بدون کلید خصوصی age خوانده نمی‌شود، ولی دیتابیس و فایل‌های مشتریان داخل آن است؛ آن را جای امن نگه دارید. پیوند چند دقیقه اعتبار دارد و فقط یک‌بار کار می‌کند.',
+  },
+  unpin: {
+    title: 'برداشتن سنجاق پشتیبان',
+    action: 'برداشتن سنجاق',
+    Icon: PinOff,
+    body: 'بعد از برداشتن سنجاق، اگر این پشتیبان از مدت نگهداری قدیمی‌تر باشد، در اجرای بعدی خودکار پاک می‌شود.',
+  },
+  policy: {
+    title: 'تأیید تغییر نگهداشت',
+    action: 'تأیید و ذخیره',
+    Icon: Save,
+    body: 'این تغییر از مدت یا تعداد نگهداری کم می‌کند یا پشتیبان‌گیری خودکار را خاموش می‌کند؛ پشتیبان‌های قدیمی ممکن است برای همیشه پاک شوند.',
+  },
+} as const;
 
 /** A browser download cannot send the bearer token, so it goes through the signed one-time link: the page just navigates to it. */
 const goTo = (url: string) => window.location.assign(url);
@@ -111,17 +139,26 @@ export default function BackupsView({
   const dirty = !sameDraft(draft, saved);
   const problem = policyProblem(draft);
 
+  /** Returns '' on success, or the message to show (in the page, or in the password drawer). */
+  const putPolicy = async (password?: string): Promise<string> => {
+    const { data: d, error: e } = await client.put('/api/v1/admin/backups/policy', {
+      body: { ...toPolicyPayload(draft), ...(password ? { password } : {}) },
+    });
+    if (!d) return errorMessage(e, 'ذخیرهٔ زمان‌بندی ناموفق بود');
+    const fresh = toDraft(d);
+    setSaved(fresh);
+    setDraft(fresh);
+    toast(d.enabled ? 'زمان‌بندی ذخیره شد' : 'زمان‌بندی ذخیره شد (پشتیبان‌گیری خودکار خاموش است)');
+    load();
+    return '';
+  };
+
   const savePolicy = async () => {
     setError('');
+    if (keepsLess(saved, draft)) return setAsk({ kind: 'policy' });
     setBusy('policy');
     try {
-      const { data: d, error: e } = await client.put('/api/v1/admin/backups/policy', { body: toPolicyPayload(draft) });
-      if (!d) return setError(errorMessage(e, 'ذخیرهٔ زمان‌بندی ناموفق بود'));
-      const fresh = toDraft(d);
-      setSaved(fresh);
-      setDraft(fresh);
-      toast(d.enabled ? 'زمان‌بندی ذخیره شد' : 'زمان‌بندی ذخیره شد (پشتیبان‌گیری خودکار خاموش است)');
-      load();
+      setError(await putPolicy());
     } catch {
       setError('ارتباط با سرور برقرار نشد');
     } finally {
@@ -165,14 +202,15 @@ export default function BackupsView({
 
   const pin = async (item: BackupItem) => {
     setError('');
+    if (item.pinned) return setAsk({ kind: 'unpin', item }); // releasing a protected copy needs the password
     setBusy(`pin:${item.name}`);
     try {
       const { response, error: e } = await client.post('/api/v1/admin/backups/{name}/pin', {
         params: { path: { name: item.name } },
-        body: { pinned: !item.pinned },
+        body: { pinned: true },
       });
       if (!response.ok) return setError(errorMessage(e, 'تغییر سنجاق ناموفق بود'));
-      toast(item.pinned ? 'سنجاق برداشته شد' : 'سنجاق شد؛ نگهداشت خودکار آن را پاک نمی‌کند');
+      toast('سنجاق شد؛ نگهداشت خودکار آن را پاک نمی‌کند');
       load();
     } catch {
       setError('ارتباط با سرور برقرار نشد');
@@ -181,12 +219,25 @@ export default function BackupsView({
     }
   };
 
-  /** The password step of delete / download. Returns '' on success, or the message to show in the drawer. */
+  /** The password step. Returns '' on success, or the message to show in the drawer. */
   const submitAsk = async (password: string): Promise<string> => {
     if (!ask) return '';
-    const { name } = ask.item;
     try {
-      if (ask.kind === 'delete') {
+      if (ask.kind === 'policy') {
+        const message = await putPolicy(password);
+        if (message) return message;
+        setAsk(null);
+        return '';
+      }
+      const { name } = ask.item;
+      if (ask.kind === 'unpin') {
+        const { response, error: e } = await client.post('/api/v1/admin/backups/{name}/pin', {
+          params: { path: { name } },
+          body: { pinned: false, password },
+        });
+        if (!response.ok) return errorMessage(e, 'برداشتن سنجاق ناموفق بود');
+        toast('سنجاق برداشته شد');
+      } else if (ask.kind === 'delete') {
         const { response, error: e } = await client.post('/api/v1/admin/backups/{name}/delete', {
           params: { path: { name } },
           body: { password },
@@ -602,7 +653,7 @@ function ItemRow({
   );
 }
 
-/** Delete and download need the admin's password again: this drawer asks for it and shows the server's refusal in place. */
+/** Actions that destroy, release or take out a copy need the admin's password again; the server's refusal shows in place. */
 function PasswordDrawer({
   ask,
   onSubmit,
@@ -615,7 +666,7 @@ function PasswordDrawer({
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const del = ask.kind === 'delete';
+  const text = ASK_TEXT[ask.kind];
   const submit = async () => {
     setBusy(true);
     setError('');
@@ -627,25 +678,26 @@ function PasswordDrawer({
     }
   };
   const shared = {
-    title: del ? 'حذف پشتیبان' : 'دانلود پشتیبان',
-    subtitle: ask.item.name,
+    title: text.title,
+    subtitle: ask.kind === 'policy' ? undefined : ask.item.name,
     busy,
     error,
     onClose,
     footer: (
-      <button type="button" className={`btn ${del ? 'btn-d' : ''}`} disabled={busy || !password} onClick={submit}>
-        {del ? <Trash2 size={15} /> : <Download size={15} />}
-        {busy ? 'در حال انجام…' : del ? 'حذف برای همیشه' : 'ساخت پیوند دانلود'}
+      <button
+        type="button"
+        className={`btn ${ask.kind === 'delete' ? 'btn-d' : ''}`}
+        disabled={busy || !password}
+        onClick={submit}
+      >
+        <text.Icon size={15} />
+        {busy ? 'در حال انجام…' : text.action}
       </button>
     ),
   };
   const body = (
     <>
-      <p className="text-sm leading-7">
-        {del
-          ? 'این فایل پشتیبان برای همیشه پاک می‌شود و برگشتی ندارد. اگر پشتیبان سنجاق‌شده باشد، اول باید سنجاقش را بردارید.'
-          : 'فایل پشتیبان رمزشده است و بدون کلید خصوصی age (که روی سرور نیست) خوانده نمی‌شود، ولی دیتابیس و فایل‌های مشتریان داخل آن است؛ آن را جای امن نگه دارید. پیوند چند دقیقه اعتبار دارد و فقط یک‌بار کار می‌کند.'}
-      </p>
+      <p className="text-sm leading-7">{text.body}</p>
       <Field label="رمز عبور شما">
         <PasswordInput
           data-autofocus
@@ -658,13 +710,27 @@ function PasswordDrawer({
       </Field>
     </>
   );
-  // The help target is written out per drawer (a source-lock test reads it): delete and download have their own help.
-  return del ? (
-    <Drawer help={{ slug: 'backups', anchor: 'delete-backup' }} {...shared}>
-      {body}
-    </Drawer>
-  ) : (
-    <Drawer help={{ slug: 'backups', anchor: 'download-backup' }} {...shared}>
+  // The help target is written out per drawer (a source-lock test reads it): each kind has its own help.
+  if (ask.kind === 'delete')
+    return (
+      <Drawer help={{ slug: 'backups', anchor: 'delete-backup' }} {...shared}>
+        {body}
+      </Drawer>
+    );
+  if (ask.kind === 'download')
+    return (
+      <Drawer help={{ slug: 'backups', anchor: 'download-backup' }} {...shared}>
+        {body}
+      </Drawer>
+    );
+  if (ask.kind === 'unpin')
+    return (
+      <Drawer help={{ slug: 'backups', anchor: 'unpin-backup' }} {...shared}>
+        {body}
+      </Drawer>
+    );
+  return (
+    <Drawer help={{ slug: 'backups', anchor: 'keep-less' }} {...shared}>
       {body}
     </Drawer>
   );
