@@ -6,6 +6,7 @@ The same reader serves ``verify`` (hash only, nothing written) and ``restore`` (
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -29,6 +30,7 @@ from melorin.backup.pg import require_tool
 
 _CHUNK = 1024 * 1024
 _MAX_KEYS_BYTES = 1024 * 1024
+_DISK_FULL = (errno.ENOSPC, errno.EDQUOT)
 
 
 @dataclass
@@ -85,6 +87,10 @@ def read_bundle(bundle: Path, identity: Path, dest: Path | None = None, *, extra
         except (tarfile.TarError, EOFError, OSError) as exc:
             proc.kill()
             proc.wait()
+            if isinstance(exc, OSError) and exc.errno in _DISK_FULL:  # our own write failed: the bundle itself says nothing about it
+                raise BackupError(
+                    "the disk is full while the backup was being unpacked; free some space and run it again", code="disk_full"
+                ) from exc
             err.seek(0)
             if proc.returncode not in (0, None) and err.read():
                 err.seek(0)

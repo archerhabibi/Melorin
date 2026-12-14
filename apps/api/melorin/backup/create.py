@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import errno
 import hashlib
 import json
 import os
@@ -100,8 +101,8 @@ def _snapshot_storage(src: Path, dst: Path, warnings: list[str]) -> list[tuple[s
                 warnings.append(f"skipped a file with an unsafe name: {path.name!r}")
                 continue
             target = dst / rel
-            target.parent.mkdir(parents=True, exist_ok=True)
             try:
+                target.parent.mkdir(parents=True, exist_ok=True)
                 try:
                     os.link(path, target)
                 except OSError:  # other filesystem, or links not permitted: fall back to a real copy
@@ -109,6 +110,13 @@ def _snapshot_storage(src: Path, dst: Path, warnings: list[str]) -> list[tuple[s
                 entries.append((rel, target.stat().st_size, catalog.sha256_file(target)))
             except FileNotFoundError:
                 target.unlink(missing_ok=True)
+            except OSError as exc:
+                if exc.errno in (errno.ENOSPC, errno.EDQUOT):  # a traceback is no answer to "why did the backup stop"
+                    raise BackupError(
+                        "the disk is full while the uploaded files were being copied; free some space and run the backup again",
+                        code="disk_full",
+                    ) from exc
+                raise
     return entries
 
 
