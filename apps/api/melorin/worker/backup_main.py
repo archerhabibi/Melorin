@@ -8,7 +8,8 @@ Every few seconds the loop does at most one thing:
 
 1. a "back up now" request from the admin panel (a ``backup_runs`` row with status ``queued``);
 2. otherwise the scheduled backup, when the newest slot of the policy (admin panel, UTC) has no scheduled run yet - so a slot missed
-   while the container was down is caught up once;
+   while the container was down is caught up once - or when that run failed and no backup has succeeded since (retried after 15 min,
+   then less and less often, see ``domain.backup_policy.retry_delay``);
 3. the PasarGuard panel backup keeps its fixed daily slot (02:40 UTC).
 """
 
@@ -38,6 +39,7 @@ POLL_SECONDS = 10.0
 HEARTBEAT_FILE = ".scheduler-heartbeat"
 PANEL_SLOT = (2, 40)  # UTC
 QUEUE_EXPIRY = dt.timedelta(hours=1)
+_RECENT_ATTEMPTS = 32  # more than the retries one slot can collect before the next one
 INTERRUPTED = "no final result was recorded (the backup service stopped, or this row came back with a restored database)"
 # a failed run must not stop the schedule
 _RECOVERABLE = (OSError, RuntimeError, ValueError, LookupError, SQLAlchemyError)
@@ -80,11 +82,18 @@ async def run_queued() -> bool:
 async def run_scheduled(now: dt.datetime) -> bool:
     async with session_factory()() as session:
         policy = await backup_policy.load(session)
-        last = await session.scalar(
-            select(func.max(BackupRun.created_at)).where(BackupRun.target == "melorin", BackupRun.kind == "scheduled")
+        recent = await session.execute(
+            select(BackupRun.created_at, BackupRun.finished_at)
+            .where(BackupRun.target == "melorin", BackupRun.kind == "scheduled")
+            .order_by(BackupRun.created_at.desc())
+            .limit(_RECENT_ATTEMPTS)
+        )
+        scheduled = [(aware(started), aware(finished)) for started, finished in recent]
+        last_success = await session.scalar(
+            select(func.max(BackupRun.created_at)).where(BackupRun.target == "melorin", BackupRun.status.in_(("succeeded", "partial")))
         )
     backup_policy.mirror(policy)
-    if not is_due(now, policy, aware(last)):
+    if not is_due(now, policy, scheduled, aware(last_success)):
         return False
     log.info("scheduled backup finished: %s", await jobs.backup_job(kind="scheduled"))
     return True

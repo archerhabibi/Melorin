@@ -83,6 +83,32 @@ async def test_manual_runs_do_not_count_as_the_scheduled_one(maker, script):
     assert await backup_main.run_scheduled(dt.datetime.now(UTC)) is True
 
 
+async def test_a_failed_scheduled_backup_is_retried_until_one_succeeds(maker, script, monkeypatch):
+    """Review finding: any scheduled row, failed ones too, counted as "this slot is done"."""
+    sh = script / "scripts" / "backup_secure.sh"
+    working = sh.read_text()
+    sh.write_text("#!/bin/sh\necho 'the database is restarting' >&2\nexit 1\n")
+    async with maker() as s:
+        await backup_policy.save(s, BackupPolicy(times=("00:00",)))
+        await s.commit()
+    start = dt.datetime.now(UTC) + dt.timedelta(days=2)
+    clock = [start.replace(hour=1, minute=0)]  # an hour after the 00:00 slot
+    monkeypatch.setattr(jobs_backup, "utcnow", lambda: clock[0])  # the rows carry the same clock the scheduler is asked about
+
+    async def tick(minutes: int) -> bool:
+        clock[0] = start.replace(hour=1, minute=0) + dt.timedelta(minutes=minutes)
+        return await backup_main.run_scheduled(clock[0])
+
+    assert await tick(0) is True
+    (failed,) = await _runs(maker)
+    assert failed.status == "failed" and failed.finished_at
+    sh.write_text(working)
+    assert await tick(14) is False
+    assert await tick(15) is True
+    assert [r.status for r in await _runs(maker)] == ["failed", "succeeded"]
+    assert await tick(300) is False  # the slot has its backup now
+
+
 async def test_recovery_closes_interrupted_and_expired_rows(maker, script):
     now = dt.datetime.now(UTC)
     await _add(maker, status="running", kind="scheduled", created_at=now - dt.timedelta(hours=3))

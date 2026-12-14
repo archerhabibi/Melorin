@@ -5,7 +5,7 @@ import datetime as dt
 
 import pytest
 
-from melorin.domain.backup_policy import BackupPolicy, is_due, last_slot, next_slot, normalise_times, parse
+from melorin.domain.backup_policy import BackupPolicy, is_due, last_slot, next_slot, normalise_times, parse, retry_delay
 from melorin.worker import arq_app, backup_main, jobs
 
 UTC = dt.timezone.utc
@@ -26,18 +26,56 @@ def test_slots_wrap_around_midnight():
     assert next_slot(at(10, 14), times) == at(11, 2) and next_slot(at(10, 1), times) == at(10, 2)
 
 
+def ran(day: int, hour: int, minute: int = 0) -> tuple[dt.datetime, dt.datetime]:
+    """A scheduled run that started then and took a minute."""
+    started = at(day, hour, minute)
+    return started, started + dt.timedelta(minutes=1)
+
+
 def test_due_once_per_slot_and_a_missed_slot_is_caught_up():
     policy = BackupPolicy(times=("02:00",))
-    assert is_due(at(10, 9), policy, None)  # a fresh install proves its backups work straight away
-    assert is_due(at(10, 9), policy, at(9, 2, 1))  # the service was down at 02:00
-    assert not is_due(at(10, 9), policy, at(10, 2, 1))
-    assert not is_due(at(10, 9), BackupPolicy(enabled=False), None)
+    assert is_due(at(10, 9), policy)  # a fresh install proves its backups work straight away
+    assert is_due(at(10, 9), policy, [ran(9, 2, 1)], at(9, 2, 1))  # the service was down at 02:00
+    assert not is_due(at(10, 9), policy, [ran(10, 2, 1)], at(10, 2, 1))
+    assert not is_due(at(10, 9), BackupPolicy(enabled=False))
 
 
 def test_saving_the_policy_does_not_trigger_a_slot_that_is_already_over():
     policy = BackupPolicy(times=("08:00",), updated_at=at(10, 9))
-    assert not is_due(at(10, 9, 1), policy, at(10, 2))
-    assert is_due(at(11, 8), policy, at(10, 2))
+    assert not is_due(at(10, 9, 1), policy, [ran(10, 2)], at(10, 2))
+    assert is_due(at(11, 8), policy, [ran(10, 2)], at(10, 2))
+
+
+def test_a_failed_slot_is_retried_with_a_growing_delay():
+    """Review finding: a failed 02:00 run was not tried again until the next slot, up to 24 hours later."""
+    policy = BackupPolicy(times=("02:00",))
+    first = [ran(10, 2)]  # finished 02:01, no successful backup since the slot
+    assert not is_due(at(10, 2, 15), policy, first, at(9, 2))
+    assert is_due(at(10, 2, 16), policy, first, at(9, 2))
+    second = [*first, ran(10, 2, 16)]  # finished 02:17: now wait 30 minutes
+    assert not is_due(at(10, 2, 46), policy, second)
+    assert is_due(at(10, 2, 47), policy, second)
+    assert [retry_delay(n) // dt.timedelta(minutes=1) for n in (1, 2, 3, 4, 5, 6, 50)] == [15, 30, 60, 120, 240, 240, 240]
+
+
+def test_a_retry_stops_at_the_first_backup_that_succeeds_and_at_the_next_slot():
+    policy = BackupPolicy(times=("02:00",))
+    failed = [ran(10, 2)]
+    assert not is_due(at(10, 9), policy, failed, at(10, 2, 30))  # somebody ran "back up now" meanwhile: the slot has its backup
+    assert is_due(at(11, 2), policy, failed)  # the next slot starts over, without waiting for the delay
+    assert not is_due(at(10, 9), BackupPolicy(enabled=False), failed)
+
+
+def test_an_interrupted_run_counts_as_a_failed_attempt():
+    policy = BackupPolicy(times=("02:00",))
+    interrupted = [(at(10, 2), None)]  # the container was restarted mid-backup: no end time
+    assert not is_due(at(10, 2, 14), policy, interrupted)
+    assert is_due(at(10, 2, 15), policy, interrupted)
+
+
+def test_editing_the_policy_does_not_cancel_the_retry_of_a_failed_run():
+    policy = BackupPolicy(times=("02:00",), updated_at=at(10, 2, 5))
+    assert is_due(at(10, 2, 16), policy, [ran(10, 2)])
 
 
 @pytest.mark.parametrize("bad", [[], ["24:00"], ["2:00"], ["01:00", "02:00", "03:00", "04:00", "05:00"], "02:00", [2]])

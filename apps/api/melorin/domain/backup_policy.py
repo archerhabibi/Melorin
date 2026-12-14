@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 MAX_RUNS_PER_DAY = 4
+RETRY_FIRST = dt.timedelta(minutes=15)  # a failed scheduled backup is tried again after this, doubling ...
+RETRY_MAX = dt.timedelta(hours=4)  # ... up to this, so a lasting fault neither loses a day nor floods the admin with notices
 RETENTION_DAYS = (1, 3650)
 KEEP_MIN = (1, 365)
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -84,11 +86,30 @@ def next_slot(now: dt.datetime, times: tuple[str, ...]) -> dt.datetime:
     return min(s for s in candidates if s > now)
 
 
-def is_due(now: dt.datetime, policy: BackupPolicy, last_scheduled_run: dt.datetime | None) -> bool:
-    """Stateless and restart-safe: due when no scheduled run has started since the newest slot (so a missed slot is caught up once)."""
+def retry_delay(failed: int) -> dt.timedelta:
+    """How long to wait after the ``failed``-th failed attempt of one slot: 15m, 30m, 1h, 2h, then every 4h."""
+    return min(RETRY_FIRST * 2 ** min(max(failed, 1) - 1, 10), RETRY_MAX)
+
+
+def is_due(
+    now: dt.datetime,
+    policy: BackupPolicy,
+    scheduled: Sequence[tuple[dt.datetime, dt.datetime | None]] = (),
+    last_success: dt.datetime | None = None,
+) -> bool:
+    """Stateless and restart-safe. ``scheduled`` holds ``(started, finished)`` of the recent scheduled runs, whatever their outcome;
+    ``last_success`` is when the newest successful backup of any kind started.
+
+    The newest slot gets one scheduled run (a slot missed while the service was down is caught up once). When that run did not produce a
+    backup (it failed, or was interrupted) it is tried again after ``retry_delay`` until some backup taken since the slot has succeeded.
+    """
     if not policy.enabled:
         return False
     slot = last_slot(now, policy.times)
-    if policy.updated_at is not None and slot <= policy.updated_at:
+    attempts = [(started, finished) for started, finished in scheduled if started >= slot]
+    if not attempts:
+        return policy.updated_at is None or slot > policy.updated_at
+    if last_success is not None and last_success >= slot:
         return False
-    return last_scheduled_run is None or last_scheduled_run < slot
+    newest = max(finished or started for started, finished in attempts)
+    return now - newest >= retry_delay(len(attempts))
