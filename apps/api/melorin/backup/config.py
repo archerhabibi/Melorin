@@ -91,4 +91,9 @@ class BackupConfig:
         path = self.recipient_file
         if path is None or not path.is_file() or path.stat().st_size == 0:
             raise BackupError("backup recipient file is missing or empty (MELORIN_BACKUP_RECIPIENT_FILE)", code="no_recipients")
+        if not os.access(path, os.R_OK):  # seen on a real stack: a 0600 file owned by root, read by the non-root backup user
+            raise BackupError(
+                f"backup recipient file {path} exists but this process cannot read it; it only holds a PUBLIC key, so mode 0644 is fine",
+                code="no_recipients",
+            )
         return path

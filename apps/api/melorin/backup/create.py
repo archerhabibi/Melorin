@@ -19,6 +19,7 @@ import stat
 import subprocess  # noqa: S404 - fixed argv lists only, never a shell
 import tarfile
 import tempfile
+import typing
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -144,6 +145,11 @@ def _tar_file(tar: tarfile.TarFile, name: str, path: Path, expected_sha: str, mt
         raise BackupError(f"{name} changed while the backup was being written; run the backup again", code="source_changed")
 
 
+def _age_stderr(err: typing.IO[bytes]) -> str:
+    err.seek(0)
+    return err.read().decode(errors="replace")[-1500:].strip() or "(no message)"
+
+
 def _write_bundle(
     part: Path,
     recipients: Path,
@@ -168,6 +174,16 @@ def _write_bundle(
                     _tar_file(tar, STORAGE_PREFIX + rel, storage_root / rel, sha, mtime)
                 if keys_bytes is not None:
                     _tar_bytes(tar, KEYS_NAME, keys_bytes, mtime)
+        except BrokenPipeError:
+            # age ended before we were done writing: its own stderr says why (unreadable recipients file, bad key...), not the broken pipe
+            try:
+                code = proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                code = proc.wait()
+            raise BackupError(
+                f"age stopped before the bundle was complete (exit {code}): {_age_stderr(err)}", code="encrypt_failed"
+            ) from None
         except BaseException:
             proc.kill()
             proc.wait()
@@ -179,8 +195,7 @@ def _write_bundle(
                 except OSError:
                     pass
         if proc.wait() != 0:
-            err.seek(0)
-            raise BackupError(f"age failed to encrypt the bundle: {err.read().decode(errors='replace')[-1500:]}", code="encrypt_failed")
+            raise BackupError(f"age failed to encrypt the bundle: {_age_stderr(err)}", code="encrypt_failed")
 
 
 async def _dump(target: DbTarget, snapshot: str, server_major: int, out: Path) -> None:
