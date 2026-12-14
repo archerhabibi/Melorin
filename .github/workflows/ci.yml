@@ -53,6 +53,10 @@ jobs:
       # V-40: the development default is SQLite, and the lane above runs on PostgreSQL only. Keep the SQLite path honest (order codes etc.).
       - run: pytest -q -n auto -m "not integration" tests/http tests/service
         env: {MELORIN_JWT_SECRET: ci-secret}  # no MELORIN_DATABASE_URL => the SQLite development default
+      # the backup/restore engine tests encrypt and decrypt real bundles; the runner image does not ship age (without it 35 tests error)
+      - name: Install age
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq age && age-keygen --version
+        working-directory: .
       - run: pytest -q -m integration
         env:
           MELORIN_DATABASE_URL: postgresql+asyncpg://melorin:test@localhost:5432/melorin
