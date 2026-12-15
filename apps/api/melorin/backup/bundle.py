@@ -121,6 +121,7 @@ def _consume(stream, dest: Path | None, extract_storage: bool) -> BundleContents
         manifest = Manifest.from_json(reader.read() if reader else b"")
         out = BundleContents(manifest=manifest)
         seen_dump = False
+        seen_paths: set[str] = set()  # one entry per path: a second one would silently overwrite the first while the manifest counts both
         for member in tar:
             if member is first:  # TarFile.__iter__ replays the member already consumed by next()
                 continue
@@ -146,6 +147,8 @@ def _consume(stream, dest: Path | None, extract_storage: bool) -> BundleContents
                 if sha != manifest.dump_sha256 or size != manifest.dump_size:
                     raise BackupError("database dump does not match the manifest checksum", code="checksum_mismatch")
             elif member.name == KEYS_NAME:
+                if out.keys is not None:
+                    raise BackupError("bundle contains two key files", code="unsafe_bundle")
                 if member.size > _MAX_KEYS_BYTES:
                     raise BackupError("key file is implausibly large", code="unsafe_bundle")
                 try:
@@ -154,6 +157,9 @@ def _consume(stream, dest: Path | None, extract_storage: bool) -> BundleContents
                     raise BackupError("keys/encryption.json is not valid JSON", code="bad_keys") from exc
             elif member.name.startswith(STORAGE_PREFIX):
                 rel = safe_relative(member.name[len(STORAGE_PREFIX) :])
+                if rel in seen_paths:
+                    raise BackupError(f"bundle lists the uploaded file {rel!r} twice", code="unsafe_bundle")
+                seen_paths.add(rel)
                 target = None
                 path = None
                 if dest is not None and extract_storage:

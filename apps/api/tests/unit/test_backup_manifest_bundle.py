@@ -91,3 +91,64 @@ def test_public_meta_carries_no_secret_and_no_per_table_counts():
     text = json.dumps(meta)
     assert meta["format"] == FORMAT and meta["rows_total"] == 8 and meta["key_fingerprints"] == ["abc"]
     assert "users" not in text and "orders" not in text and "row_counts" not in text
+
+
+def _tar_stream(members):
+    """An in-memory tar of ``(name, bytes)`` pairs, the shape ``bundle._consume`` reads from age's stdout."""
+    import io
+    import tarfile
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name, data in members:
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    buf.seek(0)
+    return buf
+
+
+def _bundle_members(storage, keys=None):
+    import hashlib
+
+    dump = b"dump"
+    entries = [(n, len(d), hashlib.sha256(d).hexdigest()) for n, d in storage]
+    manifest = _manifest(
+        dump_sha256=hashlib.sha256(dump).hexdigest(),
+        dump_size=len(dump),
+        storage_files=len(entries),
+        storage_bytes=sum(s for _, s, _ in entries),
+        storage_digest=storage_digest(entries),
+        keys_included=keys is not None,
+    )
+    members = [("manifest.json", manifest.to_json()), ("db/melorin.dump", dump)]
+    members += [("storage/" + n, d) for n, d in storage]
+    if keys is not None:
+        members.append(("keys/encryption.json", keys))
+    return members
+
+
+def test_a_consistent_bundle_is_read():
+    from melorin.backup.bundle import _consume
+
+    out = _consume(_tar_stream(_bundle_members([("a/one", b"1"), ("b/two", b"22")])), None, False)
+    assert [e[0] for e in out.storage_entries] == ["a/one", "b/two"]
+
+
+def test_an_uploaded_file_listed_twice_is_refused():
+    """Both copies would be counted by the manifest, but the extraction would keep only the last one."""
+    from melorin.backup.bundle import _consume
+
+    stream = _tar_stream(_bundle_members([("a/one", b"1"), ("a/one", b"1")]))
+    with pytest.raises(BackupError) as exc:
+        _consume(stream, None, False)
+    assert exc.value.code == "unsafe_bundle"
+
+
+def test_two_key_files_are_refused():
+    from melorin.backup.bundle import _consume
+
+    members = _bundle_members([], keys=b"{}") + [("keys/encryption.json", b"{}")]
+    with pytest.raises(BackupError) as exc:
+        _consume(_tar_stream(members), None, False)
+    assert exc.value.code == "unsafe_bundle"
