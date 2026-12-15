@@ -58,7 +58,7 @@ fi
 
 # ---- 3. compose services (api, worker, telegram-main, reseller bots, db, redis, ...) -----------------------------------
 if command -v docker >/dev/null 2>&1; then
-  while read -r svc state health since; do
+  while read -r svc state health _since; do
     [ -n "$svc" ] || continue
     case "$svc" in migrate|secrets_init|backup) continue ;; esac   # one-shot / scheduled jobs: a clean exit is normal
     bad=""

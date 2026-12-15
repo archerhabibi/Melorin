@@ -210,7 +210,7 @@ bk_import() { # bk_import IDENTITY FILE -> prints the catalog name of the import
   [ "$rc" = 0 ] && [ -n "$name" ] && printf '%s\n' "$name"
 }
 
-do_restore() {
+_do_restore() {
   installed || { err "Not installed yet. Install first (melorin install), then restore."; return 1; }
   local ref="latest" idf="" from="" yes="${ASSUME_YES:-0}" keep_prev=0 action="apply" flags=()
   while [ $# -gt 0 ]; do
@@ -335,6 +335,15 @@ do_restore() {
   fi
   err "The restored system did not become healthy - rolling back."
   bk_roll_back_restore
+}
+
+# `trap '' HUP` (set while a restore runs, so a dropped SSH session cannot strand it) must not outlive the restore: in the interactive menu
+# this function returns to the same shell, which would keep ignoring HUP for the rest of the session.
+do_restore() {
+  local rc=0
+  _do_restore "$@" || rc=$?
+  trap - HUP
+  return "$rc"
 }
 
 # Undo a swapped restore: stop everything, put the previous data (and .env) back, start again.
