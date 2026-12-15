@@ -106,8 +106,11 @@ def _cmd_import(args: argparse.Namespace, cfg: BackupConfig) -> int:
 
 
 def _cmd_prune(args: argparse.Namespace, cfg: BackupConfig) -> int:
-    for e in catalog.prune(cfg, dry_run=args.dry_run):
+    entries = catalog.prune(cfg, dry_run=args.dry_run)
+    for e in entries:
         _err(("would remove " if args.dry_run else "removed ") + e.name)
+    if not entries:
+        _err("nothing to remove: every backup is within the retention policy or pinned")
     return EXIT_OK
 
 
