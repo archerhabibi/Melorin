@@ -14,7 +14,7 @@ LOG="$T/calls.log"
 info() { :; }; ok() { echo "$*" >> "$T/ok.log"; }; warn() { echo "$*" >> "$T/warn.log"; }; err() { echo "ERR: $*" >> "$T/err.log"; }; pause() { :; }
 installed() { true; }
 env_set() { sed -i "s|^$1=.*|$1=$2|" .env; grep -q "^$1=" .env || echo "$1=$2" >> .env; }
-export BK_POLL=0 BK_READY_TIMEOUT=1
+export BK_POLL=0 BK_READY_TIMEOUT=1 BK_JOBS_TIMEOUT=1
 # shellcheck source=lib/backup_cli.sh
 . "$SRC/scripts/lib/backup_cli.sh"
 
@@ -45,7 +45,11 @@ compose() { # fake: logs every call, behaviour chosen by scenario variables
     *"restore verify-live"*) return "${VERIFY_RC:-0}" ;;
     *"restore commit"*) return "${COMMIT_RC:-0}" ;;
     *"restore rollback"*) return "${ROLLBACK_RC:-0}" ;;
-    *"exec -T api python"*) cat >/dev/null; return "${READY_RC:-0}" ;;
+    *"exec -T api python"*)
+      # as in the real stack: the full /health/ready wants a worker heartbeat, so it cannot pass before the worker was started;
+      # the core check (database + Redis) is what can pass before that
+      if cat | grep -q "health/ready"; then grep -q "up -d --remove-orphans worker" "$LOG" || return 1; return "${JOBS_RC:-0}"; fi
+      return "${READY_RC:-0}" ;;
     *) return 0 ;;
   esac
 }
@@ -55,7 +59,7 @@ order() { # order A B -> A appears before B in the log
   local a b; a="$(grep -n -- "$1" "$LOG" | head -n1 | cut -d: -f1)"; b="$(grep -n -- "$2" "$LOG" | head -n1 | cut -d: -f1)"
   [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
 }
-reset() { unset PLAN_RC APPLY_RC VERIFY_RC ROLLBACK_RC READY_RC PHASE STATUS_EMPTY APPLY_ENV COMMIT_RC; cp "$T/env.orig" .env 2>/dev/null || true; rm -f var/env.before-restore; }
+reset() { unset PLAN_RC APPLY_RC VERIFY_RC ROLLBACK_RC READY_RC JOBS_RC PHASE STATUS_EMPTY APPLY_ENV COMMIT_RC; cp "$T/env.orig" .env 2>/dev/null || true; rm -f var/env.before-restore; }
 
 # 1 a refused plan changes nothing: the services are never stopped
 PLAN_RC=2 run do_restore latest --yes
@@ -216,5 +220,14 @@ echo "ok 19 jobs never run on unverified restored data"; reset
 
 # 20 a refused or failed apply leaves no .env copy behind (there is nothing to undo)
 for rc in 2 4; do APPLY_RC=$rc run do_restore latest --yes; [ ! -f var/env.before-restore ] || fail "apply exit $rc left a copy of .env"; reset; done
-echo "ok 20 failed applies leave no .env copy"
+echo "ok 20 failed applies leave no .env copy"; reset
+
+# 21 the data is good but the job services never report healthy: keep the way back open, do not commit, do not roll back on our own
+JOBS_RC=1 run do_restore latest --yes
+[ "$RC" = 3 ] || fail "unhealthy job services must be reported (rc=$RC): $(cat "$T/err.log")"
+! called "restore commit" && ! called "restore rollback" || fail "must neither commit nor roll back: $(cat "$LOG")"
+grep -q "restore --rollback" "$T/warn.log" || fail "the operator is not told how to undo: $(cat "$T/warn.log")"
+[ -f var/env.before-restore ] || fail "the .env copy needed for --rollback was dropped"
+grep -q "Restore complete" "$T/ok.log" && fail "said 'Restore complete' although the job services are not healthy"
+echo "ok 21 unhealthy job services leave the restore pending"; reset
 echo "backup CLI tests passed"

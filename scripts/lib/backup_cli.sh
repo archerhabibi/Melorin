@@ -78,7 +78,29 @@ raise SystemExit(0 if code == 200 else 1)
 PY
 }
 
-bk_wait_ready() { # bk_wait_ready SECONDS
+# /health/ready also demands a fresh worker heartbeat, and the worker is exactly what a restore keeps down until the data is verified, so
+# right after the swap that check can never pass. Before the jobs start we ask only what can be true then: PostgreSQL answers, Redis answers.
+bk_ready_core() { # exit 0 when the API container can reach PostgreSQL and Redis
+  compose exec -T api python - >/dev/null 2>&1 <<'PY'
+import asyncio, sys
+from melorin.core.health import probe_database, probe_worker
+
+async def main() -> int:
+    db = await probe_database()
+    redis = await probe_worker()
+    return 0 if db.ok and redis.redis_ok else 1
+
+sys.exit(asyncio.run(main()))
+PY
+}
+
+bk_wait_core_ready() { # bk_wait_core_ready SECONDS
+  local deadline=$((SECONDS + ${1:-150}))
+  while [ "$SECONDS" -lt "$deadline" ]; do bk_ready_core && return 0; sleep "${BK_POLL:-5}"; done
+  return 1
+}
+
+bk_wait_ready() { # bk_wait_ready SECONDS  (the full /health/ready: needs the worker's heartbeat)
   local deadline=$((SECONDS + ${1:-150}))
   while [ "$SECONDS" -lt "$deadline" ]; do bk_ready && return 0; sleep "${BK_POLL:-5}"; done
   return 1
@@ -289,8 +311,15 @@ do_restore() {
   done <<<"$out"
 
   info "Starting the services (the background jobs wait until the restored data is verified)..."
-  if bk_front_start && bk_wait_ready "${BK_READY_TIMEOUT:-180}" && bk_engine restore verify-live >/dev/null; then
+  if bk_front_start && bk_wait_core_ready "${BK_READY_TIMEOUT:-180}" && bk_engine restore verify-live >/dev/null; then
     bk_jobs_start || warn "Some background services did not start; check: melorin status"
+    # The data is verified. Now that the jobs run, the full readiness (worker heartbeat included) must follow. If it does not, the data is not
+    # at fault: keep the way back open and let the operator decide, instead of undoing a good restore or declaring it finished.
+    if ! bk_wait_ready "${BK_JOBS_TIMEOUT:-120}"; then
+      warn "The restored data was verified, but the background services did not report healthy (see: melorin status)."
+      warn "The restore is still pending. Accept it with 'melorin restore --commit' once the services are healthy, or undo it with 'melorin restore --rollback'."
+      return 3
+    fi
     if [ "$keep_prev" = 1 ]; then
       ok "Restored. The previous data is kept; accept with 'melorin restore --commit' or undo with 'melorin restore --rollback'."
     elif bk_engine restore commit >/dev/null; then
