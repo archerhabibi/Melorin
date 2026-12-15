@@ -11,7 +11,9 @@
 #   4. runs `melorin restore latest --yes`
 #   5. checks that the row, the file and the schema are exactly as in step 1 and that no temporary copies are left
 # E2E_FULL=1 continues with the paths that keep the previous data: `restore --keep-previous` then `--commit`, and `--keep-previous`
-# then `--rollback` (the system must come back exactly as it was damaged). About 10 more minutes: every restore restarts the whole front.
+# then `--rollback` (the system must come back exactly as it was damaged), a corrupted bundle (refused, nothing changed) and the
+# new-server case: empty backup folder, another MELORIN_ENCRYPTION_KEY / MELORIN_JWT_SECRET, bundle given with --from (the backup's key must
+# land in MELORIN_ENCRYPTION_KEY_PREVIOUS, the signing secret must come back). About 15 more minutes: every restore restarts the whole front.
 # Needs docker + docker compose + openssl + age-keygen + rsync + python3 (cryptography) on the host, free ports 80/443 (the restore
 # starts the whole front, caddy included) and about 4 GB of RAM / 10 minutes for the image builds. Nothing outside the temp directory
 # and its own compose project is touched.
@@ -115,8 +117,8 @@ echo "E2E OK: backup -> damage -> restore brought the data back"
 
 [ "${E2E_FULL:-0}" = 1 ] || { echo "(E2E_FULL=1 also runs the --keep-previous, --commit and --rollback paths)"; exit 0; }
 
-damage() { # damage NAME: change the row, add a table and a file, delete the uploaded file
-  psql -c "update e2e_marker set v='$1'; create table e2e_junk2(x int);" >/dev/null
+damage() { # damage NAME: change the row, add a table and a file, delete the uploaded file (idempotent: a --rollback leaves the previous damage in place)
+  psql -c "update e2e_marker set v='$1'; create table if not exists e2e_junk2(x int);" >/dev/null
   api 'rm -f /app/var/storage/m/marker.txt; echo junk > /app/var/storage/junk2.txt'
 }
 
@@ -142,4 +144,35 @@ wait_api
 api 'test ! -e /app/var/storage/m/marker.txt && test -e /app/var/storage/junk2.txt' || fail "--rollback: the uploads of the previous state did not come back"
 expect_no_leftovers "restore --rollback"
 
-echo "E2E FULL OK: --keep-previous, --commit and --rollback behave on the real stack"
+step "a damaged bundle is refused and changes nothing"
+OFFSITE="$WORK/offsite"; mkdir -p "$OFFSITE"
+mel backup download "$BK1" "$OFFSITE"
+[ -s "$OFFSITE/$BK1" ] || fail "melorin backup download did not copy the bundle out"
+cp "$OFFSITE/$BK1" "$OFFSITE/corrupt.mbk.age"
+python3 - "$OFFSITE/corrupt.mbk.age" <<'FLIP'
+import sys
+path = sys.argv[1]
+data = bytearray(open(path, "rb").read())
+data[len(data) // 2] ^= 0xFF  # one flipped byte in the middle: age's authentication must notice
+open(path, "wb").write(data)
+FLIP
+if mel restore --from "$OFFSITE/corrupt.mbk.age" --yes >/dev/null; then fail "a corrupted bundle was accepted"; fi
+[ "$(psql -c 'select v from e2e_marker')" = "DAMAGE-B" ] || fail "a refused restore changed the data"
+api 'test ! -e /app/var/backups/.incoming.part' || fail "the refused import left its temporary copy behind"
+expect_no_leftovers "refused restore"
+
+step "restore on a 'new server': empty backup folder, other encryption key and signing secret, the bundle given with --from"
+api 'rm -f /app/var/backups/melorin-*'
+OLD_JWT="$(sed -n 's/^MELORIN_JWT_SECRET=//p' .env)"
+NEWKEY="$(python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
+sed -i -e "s|^MELORIN_ENCRYPTION_KEY=.*|MELORIN_ENCRYPTION_KEY=$NEWKEY|" -e "s|^MELORIN_JWT_SECRET=.*|MELORIN_JWT_SECRET=$(openssl rand -hex 32)|" .env
+damage DAMAGE-C
+mel restore --from "$OFFSITE/$BK1" --yes
+wait_api
+expect_restored "restore --from on a new server"
+expect_no_leftovers "restore --from on a new server"
+[ "$(sed -n 's/^MELORIN_ENCRYPTION_KEY=//p' .env)" = "$NEWKEY" ] || fail "the server's own encryption key was changed"
+[ "$(sed -n 's/^MELORIN_ENCRYPTION_KEY_PREVIOUS=//p' .env)" = "$FERNET" ] || fail "the backup's key was not added to MELORIN_ENCRYPTION_KEY_PREVIOUS"
+[ "$(sed -n 's/^MELORIN_JWT_SECRET=//p' .env)" = "$OLD_JWT" ] || fail "the signing secret of the backup was not put back"
+
+echo "E2E FULL OK: --keep-previous, --commit, --rollback, a refused bundle and a restore on a new server behave on the real stack"
