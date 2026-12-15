@@ -1,4 +1,4 @@
-.PHONY: docs restore-drill-latest deploy-test evidence guards up down logs migrate migration-smoke integration-smoke restore-drill test-matrix revision test lint api worker install-verify quality-gate web-lint web-format api-client
+.PHONY: e2e-restore docs restore-drill-latest deploy-test evidence guards up down logs migrate migration-smoke integration-smoke restore-drill test-matrix revision test lint api worker install-verify quality-gate web-lint web-format api-client
 install-verify:
 	@bash scripts/install_verify.sh
 guards:
@@ -15,6 +15,8 @@ evidence:
 	@python scripts/runtime_evidence.py --allow-mutation
 restore-drill:
 	@bash scripts/backup_restore_drill.sh
+e2e-restore:
+	@bash scripts/e2e_backup_restore.sh
 restore-drill-latest:
 	@bash scripts/restore_drill_latest.sh
 deploy-test:
