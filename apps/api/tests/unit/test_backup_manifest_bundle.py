@@ -57,7 +57,7 @@ def test_manifest_rejects_foreign_new_or_incomplete_input(mutate, code):
 
 
 def test_manifest_rejects_garbage():
-    for raw in (b"", b"not json", b"[]", b"\xff\xfe"):
+    for raw in (b"", b"not json", b"[]", b"\xff\xfe", b"[" * 100_000 + b"]" * 100_000):  # the last one raises RecursionError in json
         with pytest.raises(BackupError):
             Manifest.from_json(raw)
 
@@ -152,3 +152,12 @@ def test_two_key_files_are_refused():
     with pytest.raises(BackupError) as exc:
         _consume(_tar_stream(members), None, False)
     assert exc.value.code == "unsafe_bundle"
+
+
+def test_a_deeply_nested_key_file_is_refused_cleanly():
+    from melorin.backup.bundle import _consume
+
+    members = _bundle_members([], keys=b"[" * 100_000 + b"]" * 100_000)
+    with pytest.raises(BackupError) as exc:
+        _consume(_tar_stream(members), None, False)
+    assert exc.value.code == "bad_keys"

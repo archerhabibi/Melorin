@@ -60,7 +60,10 @@ class Manifest:
     def from_json(cls, raw: bytes) -> Manifest:
         try:
             data = json.loads(raw)
-        except (ValueError, UnicodeDecodeError) as exc:
+        except (
+            ValueError,
+            RecursionError,
+        ) as exc:  # UnicodeDecodeError is a ValueError; deep nesting raises RecursionError, not ValueError
             raise BackupError("manifest.json is not valid JSON", code="bad_manifest") from exc
         if not isinstance(data, dict) or data.get("format") != FORMAT:
             raise BackupError("this file is not a Melorin backup bundle", code="bad_manifest")

@@ -26,7 +26,7 @@ def _read_policy_file(backup_dir: Path) -> dict[str, int]:
     try:
         data = json.loads((backup_dir / POLICY_FILE).read_text(encoding="utf-8"))
         return {k: v for k, v in data.items() if k in ("retention_days", "keep_min") and type(v) is int and v >= 1}
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, RecursionError):
         return {}
 
 

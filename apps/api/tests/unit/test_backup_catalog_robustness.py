@@ -52,3 +52,19 @@ def test_a_sidecar_with_an_unreadable_timestamp_is_skipped_not_fatal(tmp_path):
     _sidecar(tmp_path, "20261202T000000Z", "last tuesday")
 
     assert [e.name for e in catalog.list_backups(tmp_path)] == [good]
+
+
+def test_a_deeply_nested_sidecar_is_skipped_not_fatal(tmp_path):
+    """``json.loads`` raises RecursionError (not ValueError) on a few hundred nested brackets: it escaped and hid every backup."""
+    good = _sidecar(tmp_path, "20261201T000000Z", "2026-12-01T00:00:00+00:00")
+    (tmp_path / ("melorin-20261202T000000Z.mbk.age" + catalog.META_SUFFIX)).write_bytes(b"[" * 100_000 + b"]" * 100_000)
+
+    assert [e.name for e in catalog.list_backups(tmp_path)] == [good]
+
+
+def test_a_deeply_nested_policy_file_is_ignored(tmp_path):
+    from melorin.backup import config
+
+    (tmp_path / config.POLICY_FILE).write_bytes(b"[" * 100_000 + b"]" * 100_000)
+
+    assert config._read_policy_file(tmp_path) == {}

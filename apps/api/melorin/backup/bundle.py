@@ -153,7 +153,7 @@ def _consume(stream, dest: Path | None, extract_storage: bool) -> BundleContents
                     raise BackupError("key file is implausibly large", code="unsafe_bundle")
                 try:
                     out.keys = json.loads(src.read())
-                except ValueError as exc:
+                except (ValueError, RecursionError) as exc:
                     raise BackupError("keys/encryption.json is not valid JSON", code="bad_keys") from exc
             elif member.name.startswith(STORAGE_PREFIX):
                 rel = safe_relative(member.name[len(STORAGE_PREFIX) :])

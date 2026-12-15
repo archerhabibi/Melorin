@@ -87,7 +87,7 @@ def list_backups(backup_dir: Path) -> list[BackupEntry]:
             if not isinstance(meta, dict) or meta.get("format") != FORMAT:
                 continue
             dt.datetime.fromisoformat(str(meta["created_at"]))
-        except (OSError, ValueError, KeyError):
+        except (OSError, ValueError, KeyError, RecursionError):  # RecursionError: a sidecar of 1000 nested brackets must not hide the rest
             continue
         name = meta_path.name[: -len(META_SUFFIX)]
         bundle = backup_dir / name
