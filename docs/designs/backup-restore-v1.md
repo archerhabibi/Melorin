@@ -82,3 +82,5 @@ keys/encryption.json   کلید(های) Fernet (اختیاری؛ پیش‌فرض
 - بک‌آپ پنل PasarGuard (`backup_panel.sh`) دست‌نخورده می‌ماند.
 - Point-in-time recovery (WAL). RPO مصوب ۲۴ ساعت با ۱–۴ بک‌آپ روزانه حفظ می‌شود.
 - احراز اصالت فرستنده‌ی bundle (age فقط محرمانگی می‌دهد؛ سرور آلوده می‌تواند بک‌آپ جعلی بسازد).
+  - پیامد عملی: `pg_restore` با نقش `melorin` اجرا می‌شود و این نقش در PostgreSQL کانتینر superuser است (`POSTGRES_USER`)، پس bundle جعلی که با کلید عمومی `recipients.txt` ساخته شده باشد هنگام restore SQL دلخواه با دسترسی superuser اجرا می‌کند. ورود bundle فقط از CLI میزبان ممکن است (API ادمین endpoint آپلود ندارد)، پس مرز اعتماد «اپراتوری که فایل را به `--from` می‌دهد» است.
+  - راه‌حل‌های آینده (هنوز اجرا نشده): امضای bundle با کلیدی که کنار `recipients.txt` نیست، یا نقش برنامهٔ بدون superuser.
