@@ -78,7 +78,10 @@ def test_editing_the_policy_does_not_cancel_the_retry_of_a_failed_run():
     assert is_due(at(10, 2, 16), policy, [ran(10, 2)])
 
 
-@pytest.mark.parametrize("bad", [[], ["24:00"], ["2:00"], ["01:00", "02:00", "03:00", "04:00", "05:00"], "02:00", [2]])
+@pytest.mark.parametrize(
+    "bad",
+    [[], ["24:00"], ["2:00"], ["01:00", "02:00", "03:00", "04:00", "05:00"], "02:00", [2], ["02:00\n"], ["02:00", "02:00\n"], ["02:00 "]],
+)
 def test_invalid_times_are_refused(bad):
     with pytest.raises(ValueError):
         normalise_times(bad)

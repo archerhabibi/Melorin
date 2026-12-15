@@ -56,7 +56,7 @@ from melorin.modules.admin.backup_schemas import (
 router = APIRouter(prefix="/admin", tags=["admin"])
 download_router = APIRouter(prefix="/downloads", tags=["downloads"], dependencies=[Depends(RateLimit("backup-download", 20, 60))])
 
-_NAME = re.compile(r"^melorin-\d{8}T\d{6}Z(-\d+)?\.mbk\.age$")
+_NAME = re.compile(r"melorin-\d{8}T\d{6}Z(-\d+)?\.mbk\.age")  # used with fullmatch (``$`` accepts a trailing newline)
 _PENDING = ("queued", "running")
 _STALE_PENDING = dt.timedelta(hours=1)
 _HEARTBEAT_MAX = 90.0  # seconds without a scheduler tick before the panel says the backup service is not running
@@ -71,7 +71,7 @@ def _folder() -> Path:
 
 def _entry(name: str) -> catalog.BackupEntry:
     """A catalog entry by its exact file name (never a path, never ``latest``)."""
-    if _NAME.match(name):
+    if _NAME.fullmatch(name):
         for entry in catalog.list_backups(_folder()):
             if entry.name == name:
                 return entry

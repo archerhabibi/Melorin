@@ -13,7 +13,7 @@ RETRY_FIRST = dt.timedelta(minutes=15)  # a failed scheduled backup is tried aga
 RETRY_MAX = dt.timedelta(hours=4)  # ... up to this, so a lasting fault neither loses a day nor floods the admin with notices
 RETENTION_DAYS = (1, 3650)
 KEEP_MIN = (1, 365)
-_TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+_TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")  # always used with fullmatch: ``$`` would also accept a trailing newline
 
 
 @dataclass(frozen=True)
@@ -41,7 +41,7 @@ def keeps_less(old: BackupPolicy, new: BackupPolicy) -> bool:
 
 def normalise_times(times: object) -> tuple[str, ...]:
     """Sorted, unique ``HH:MM`` values; ValueError when the list is empty, too long or holds anything else."""
-    if not isinstance(times, (list, tuple)) or not all(isinstance(t, str) and _TIME.match(t) for t in times):
+    if not isinstance(times, (list, tuple)) or not all(isinstance(t, str) and _TIME.fullmatch(t) for t in times):
         raise ValueError("times must be a list of HH:MM values")
     unique = tuple(sorted(set(times)))
     if not 1 <= len(unique) <= MAX_RUNS_PER_DAY:
