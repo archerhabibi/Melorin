@@ -42,6 +42,7 @@ compose() { # fake: logs every call, behaviour chosen by scenario variables
         echo 'RESULT {"status": "swapped", "safety_backup": "melorin-20261202T030000Z.mbk.age"}'
       fi
       return "${APPLY_RC:-0}" ;;
+    *"up -d --remove-orphans postgres"*) [ "${FRONT_RC:-0}" = 0 ] || { echo "dependency failed to start: container alertmanager is unhealthy" >&2; return "$FRONT_RC"; }; return 0 ;;
     *"restore verify-live"*) return "${VERIFY_RC:-0}" ;;
     *"restore commit"*) return "${COMMIT_RC:-0}" ;;
     *"restore rollback"*) return "${ROLLBACK_RC:-0}" ;;
@@ -59,7 +60,7 @@ order() { # order A B -> A appears before B in the log
   local a b; a="$(grep -n -- "$1" "$LOG" | head -n1 | cut -d: -f1)"; b="$(grep -n -- "$2" "$LOG" | head -n1 | cut -d: -f1)"
   [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
 }
-reset() { unset PLAN_RC APPLY_RC VERIFY_RC ROLLBACK_RC READY_RC JOBS_RC PHASE STATUS_EMPTY APPLY_ENV COMMIT_RC; cp "$T/env.orig" .env 2>/dev/null || true; rm -f var/env.before-restore; }
+reset() { unset FRONT_RC PLAN_RC APPLY_RC VERIFY_RC ROLLBACK_RC READY_RC JOBS_RC PHASE STATUS_EMPTY APPLY_ENV COMMIT_RC; cp "$T/env.orig" .env 2>/dev/null || true; rm -f var/env.before-restore; }
 
 # 1 a refused plan changes nothing: the services are never stopped
 PLAN_RC=2 run do_restore latest --yes
@@ -230,4 +231,10 @@ grep -q "restore --rollback" "$T/warn.log" || fail "the operator is not told how
 [ -f var/env.before-restore ] || fail "the .env copy needed for --rollback was dropped"
 grep -q "Restore complete" "$T/ok.log" && fail "said 'Restore complete' although the job services are not healthy"
 echo "ok 21 unhealthy job services leave the restore pending"; reset
+
+# 22 the services cannot start: the previous state is restored and the operator sees docker compose's own reason
+FRONT_RC=1 run do_restore latest --yes
+[ "$RC" = 1 ] && called "restore rollback" && ! called "restore commit" || fail "a failed start must roll back (rc=$RC): $(cat "$LOG")"
+grep -q "alertmanager is unhealthy" "$T/warn.log" || fail "the compose error was swallowed: $(cat "$T/warn.log")"
+echo "ok 22 a failed service start shows why it failed"; reset
 echo "backup CLI tests passed"

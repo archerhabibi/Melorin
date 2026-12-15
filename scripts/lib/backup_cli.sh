@@ -44,7 +44,13 @@ bk_front_start() {
     case " ${BK_JOBS[*]} " in *" $svc "*) ;; *) front+=("$svc") ;; esac
   done < <(compose config --services 2>/dev/null)
   [ "${#front[@]}" -gt 0 ] || return 1
-  compose up -d --remove-orphans "${front[@]}" >/dev/null 2>&1
+  # Not silenced: when a start fails (an unhealthy sidecar such as alertmanager is enough, the api waits for it) the restore is rolled back,
+  # and the operator must be able to see why instead of only "did not become healthy".
+  local out
+  out="$(compose up -d --remove-orphans "${front[@]}" 2>&1)" && return 0
+  warn "Starting the services failed; the last lines of docker compose:"
+  printf '%s\n' "$out" | tail -n 8 | while IFS= read -r svc; do warn "  $svc"; done
+  return 1
 }
 bk_jobs_start() { compose up -d --remove-orphans "${BK_JOBS[@]}" >/dev/null 2>&1; }
 
