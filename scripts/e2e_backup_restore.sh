@@ -10,6 +10,8 @@
 #   3. damages the data (changes the row, adds a table and a file, deletes the uploaded file)
 #   4. runs `melorin restore latest --yes`
 #   5. checks that the row, the file and the schema are exactly as in step 1 and that no temporary copies are left
+# E2E_FULL=1 continues with the paths that keep the previous data: `restore --keep-previous` then `--commit`, and `--keep-previous`
+# then `--rollback` (the system must come back exactly as it was damaged). About 10 more minutes: every restore restarts the whole front.
 # Needs docker + docker compose + openssl + age-keygen + rsync + python3 (cryptography) on the host, free ports 80/443 (the restore
 # starts the whole front, caddy included) and about 4 GB of RAM / 10 minutes for the image builds. Nothing outside the temp directory
 # and its own compose project is touched.
@@ -79,6 +81,8 @@ step "melorin backup now"
 out="$(bash ./melorin.sh backup now 2>&1)" || { echo "$out" >&2; fail "melorin backup now failed"; }
 echo "$out" | tail -n 3
 case "$out" in *"backup succeeded"*) ;; *) fail "the backup did not report success" ;; esac
+BK1="$(printf '%s\n' "$out" | sed -n 's/.*backup succeeded: \(melorin-[^ ]*\.mbk\.age\).*/\1/p' | head -n1)"
+[ -n "$BK1" ] || fail "could not read the name of the new backup from: $out"
 
 step "damaging the data"
 psql -c "update e2e_marker set v='AFTER-CORRUPTION'; create table e2e_junk(x int);" >/dev/null
@@ -87,15 +91,55 @@ api 'rm /app/var/storage/m/marker.txt; echo junk > /app/var/storage/junk.txt'
 step "melorin restore latest --yes"
 BK_READY_TIMEOUT="${BK_READY_TIMEOUT:-300}" bash ./melorin.sh restore latest --yes 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tail -n 15
 
-step "checking the result"
-[ "$(psql -c 'select v from e2e_marker')" = "before-backup" ] || fail "the seeded row did not come back"
-[ "$(psql -c "select count(*) from pg_tables where tablename='e2e_junk'")" = "0" ] || fail "a table created after the backup survived"
-[ "$(api 'cat /app/var/storage/m/marker.txt')" = "KEEP-ME" ] || fail "the uploaded file did not come back"
-api 'test ! -e /app/var/storage/junk.txt' || fail "a file created after the backup survived"
-[ "$(psql -c "select count(*) from pg_database where datname <> all(array['melorin','postgres','template0','template1'])")" = "0" ] \
-  || fail "a temporary database was left behind"
-api 'ls -d /app/var/storage.* /app/var/.restore-* /app/var/backups/.restore-state.json 2>/dev/null | wc -l' | grep -qx 0 \
-  || fail "a temporary storage directory or the restore state file was left behind"
-[ ! -e var/env.before-restore ] || fail "the .env copy of the restore was not removed"
+# --- assertions shared by the scenarios
+expect_restored() { # the data of backup BK1 is live
+  [ "$(psql -c 'select v from e2e_marker')" = "before-backup" ] || fail "$1: the seeded row did not come back"
+  [ "$(psql -c "select count(*) from pg_tables where tablename in ('e2e_junk','e2e_junk2')")" = "0" ] || fail "$1: a table created after the backup survived"
+  [ "$(api 'cat /app/var/storage/m/marker.txt')" = "KEEP-ME" ] || fail "$1: the uploaded file did not come back"
+  api 'test ! -e /app/var/storage/junk.txt && test ! -e /app/var/storage/junk2.txt' || fail "$1: a file created after the backup survived"
+}
+expect_no_leftovers() { # nothing of an unfinished or finished restore is lying around
+  [ "$(psql -c "select count(*) from pg_database where datname <> all(array['melorin','postgres','template0','template1'])")" = "0" ] \
+    || fail "$1: a temporary or previous database was left behind"
+  api 'ls -d /app/var/storage.* /app/var/.restore-* /app/var/backups/.restore-state.json 2>/dev/null | wc -l' | grep -qx 0 \
+    || fail "$1: a temporary storage directory or the restore state file was left behind"
+  [ ! -e var/env.before-restore ] || fail "$1: the .env copy of the restore was not removed"
+}
+wait_api() { for _ in $(seq 40); do api true >/dev/null 2>&1 && return 0; sleep 3; done; fail "the api container did not come back"; }
+mel() { BK_READY_TIMEOUT="${BK_READY_TIMEOUT:-300}" bash ./melorin.sh "$@" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tail -n 12; }
 
+step "checking the result"
+expect_restored "restore"
+expect_no_leftovers "restore"
 echo "E2E OK: backup -> damage -> restore brought the data back"
+
+[ "${E2E_FULL:-0}" = 1 ] || { echo "(E2E_FULL=1 also runs the --keep-previous, --commit and --rollback paths)"; exit 0; }
+
+damage() { # damage NAME: change the row, add a table and a file, delete the uploaded file
+  psql -c "update e2e_marker set v='$1'; create table e2e_junk2(x int);" >/dev/null
+  api 'rm -f /app/var/storage/m/marker.txt; echo junk > /app/var/storage/junk2.txt'
+}
+
+step "restore --keep-previous keeps the way back open; --commit then drops it"
+damage DAMAGE-A
+mel restore "$BK1" --yes --keep-previous
+expect_restored "restore --keep-previous"
+bash ./melorin.sh restore --status 2>&1 | grep -q '"phase": "swapped"' || fail "--keep-previous: the restore is not reported as pending (swapped)"
+[ "$(psql -c "select count(*) from pg_database where datname like 'melorin\_pre\_restore\_%'")" = "1" ] || fail "--keep-previous: the previous database was not kept"
+api 'ls -d /app/var/storage.pre-restore-* >/dev/null 2>&1' || fail "--keep-previous: the previous uploads were not kept"
+mel restore --commit
+expect_restored "restore --commit"
+expect_no_leftovers "restore --commit"
+
+step "restore --keep-previous, then --rollback puts the damaged system back exactly as it was"
+damage DAMAGE-B
+mel restore "$BK1" --yes --keep-previous
+expect_restored "restore --keep-previous (2)"
+mel restore --rollback
+wait_api
+[ "$(psql -c 'select v from e2e_marker')" = "DAMAGE-B" ] || fail "--rollback: the row of the previous state did not come back"
+[ "$(psql -c "select count(*) from pg_tables where tablename='e2e_junk2'")" = "1" ] || fail "--rollback: the table of the previous state did not come back"
+api 'test ! -e /app/var/storage/m/marker.txt && test -e /app/var/storage/junk2.txt' || fail "--rollback: the uploads of the previous state did not come back"
+expect_no_leftovers "restore --rollback"
+
+echo "E2E FULL OK: --keep-previous, --commit and --rollback behave on the real stack"
