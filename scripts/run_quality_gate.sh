@@ -15,6 +15,7 @@ python scripts/check_ops_p0.py
 python scripts/gen_api_client.py --check
 python scripts/gen_docs.py --check
 bash scripts/test_deploy.sh
+bash scripts/test_backup_cli.sh
 python -m compileall -q apps/api/melorin apps/api/tests apps/telegram-main apps/telegram-reseller
 (cd apps/api && lint-imports)
 ruff check apps/api/melorin --config apps/api/pyproject.toml
