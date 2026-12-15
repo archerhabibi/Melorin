@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import os
 import subprocess
 
 import pytest
@@ -154,3 +155,43 @@ async def test_adopt_refuses_a_bundle_the_identity_cannot_open(env: Env, tmp_pat
     with pytest.raises(BackupError) as exc:
         adopt_bundle(fresh_cfg, original.path, other)
     assert exc.value.code == "identity_mismatch" and catalog.list_backups(fresh_cfg.backup_dir) == []
+
+
+def _leftovers(env: Env) -> list[str]:
+    """Everything in the backup folder that is not a hidden lock file: a failed run must leave none of it."""
+    return sorted(p.name for p in env.cfg.backup_dir.iterdir() if not p.name.endswith(".lock"))
+
+
+async def test_a_backup_that_fails_while_the_bundle_is_written_leaves_no_partial_bundle(env: Env, monkeypatch):
+    """Review finding: age had already started its ``.part`` when an upload changed under the backup, and nothing removed it. The
+    scheduler retries 15 minutes later and counts the leftover as used space, which is the worst thing to do on a nearly full disk."""
+    big = env.cfg.storage_dir / "aa" / "big"
+    big.write_bytes(
+        os.urandom(300_000)
+    )  # age writes its output in 64 KiB chunks: it must have been handed more than one before the failure
+    real = create._tar_file
+
+    def changed_under_us(tar, name, path, expected_sha, mtime):
+        if name == "storage/cc/three":  # the last member: everything before it has already gone to age
+            path.write_bytes(b"X" * path.stat().st_size)  # a hard link: the live upload itself is rewritten in place, same size
+        return real(tar, name, path, expected_sha, mtime)
+
+    monkeypatch.setattr(create, "_tar_file", changed_under_us)
+    with pytest.raises(BackupError) as exc:
+        await create.create_backup(env.cfg)
+    assert exc.value.code == "source_changed"
+    assert _leftovers(env) == []
+
+
+async def test_a_backup_that_fails_after_the_bundle_exists_does_not_leave_it_invisible(env: Env, monkeypatch):
+    """The bundle is complete but its sidecar could not be written (the disk filled up at the very end): no catalog entry will ever
+    show it, no retention will ever remove it, and it still holds all the space."""
+
+    def disk_full(*_args, **_kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(catalog, "write_json_atomic", disk_full)
+    with pytest.raises(OSError):
+        await create.create_backup(env.cfg)
+    assert _leftovers(env) == []
+    assert catalog.list_backups(env.cfg.backup_dir) == []

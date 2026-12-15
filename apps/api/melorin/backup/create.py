@@ -259,6 +259,8 @@ async def _create_backup(cfg: BackupConfig, *, kind: str, note: str | None, now:
     work = cfg.backup_dir / f".work-{created:%Y%m%dT%H%M%SZ}-{secrets.token_hex(3)}"
     work.mkdir(mode=0o700)
     warnings: list[str] = []
+    made: list[Path] = []  # files this run created in the backup folder; all of them go again unless the sidecar made the backup visible
+    published = False
     try:
         try:
             conn = await asyncpg.connect(**target.connect_kwargs(), timeout=15)
@@ -301,6 +303,14 @@ async def _create_backup(cfg: BackupConfig, *, kind: str, note: str | None, now:
         )
         name = _unique_name(cfg.backup_dir, f"{created:%Y%m%dT%H%M%SZ}")
         part = cfg.backup_dir / (name + ".part")
+        final = cfg.backup_dir / name
+        sum_path = final.with_name(name + catalog.SUM_SUFFIX)
+        made += [
+            part,
+            final,
+            sum_path,
+            final.with_name(name + catalog.META_SUFFIX + ".part"),
+        ]  # the last one: ``write_json_atomic``'s temp file
         await asyncio.to_thread(
             _write_bundle,
             part,
@@ -314,16 +324,20 @@ async def _create_backup(cfg: BackupConfig, *, kind: str, note: str | None, now:
             created.timestamp(),
         )
         part.chmod(0o600)
-        final = cfg.backup_dir / name
         part.replace(final)
         bundle_sha = await asyncio.to_thread(catalog.sha256_file, final)
-        sum_path = final.with_name(name + catalog.SUM_SUFFIX)
         sum_path.write_text(f"{bundle_sha}  {name}\n", encoding="utf-8")
         meta = public_meta(manifest, file_name=name, bundle_sha256=bundle_sha, bundle_size=final.stat().st_size)
         catalog.write_json_atomic(final.with_name(name + catalog.META_SUFFIX), meta)  # LAST: its existence makes the backup visible
+        published = True
         entry = catalog.BackupEntry(name=name, path=final, meta=meta, bundle_present=True)
         return CreateResult(entry=entry, warnings=warnings)
     finally:
+        if not published:
+            # A half bundle (age had already started its output when the run failed) or a complete bundle without its sidecar is invisible
+            # to the catalog and to retention, yet holds the space: the retry would count it as used and fail on a nearly full disk.
+            for leftover in made:
+                leftover.unlink(missing_ok=True)
         shutil.rmtree(work, ignore_errors=True)
 
 
