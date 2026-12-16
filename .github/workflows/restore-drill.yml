@@ -3,7 +3,8 @@ name: Restore drill
 # production host, so the age private key never has to live on the server. Without the secrets it is skipped (green) with a notice.
 #   Secrets: BACKUP_OFFSITE_URI  (rclone remote:path where backup_secure.sh uploads, e.g. s3backup:melorin-backups)
 #            RCLONE_CONFIG       (complete rclone.conf content for that remote)
-#            BACKUP_AGE_IDENTITY (the age private key file content - keep a copy in a password manager too)
+#            BACKUP_AGE_IDENTITY (the age identity file content, INCLUDING its
+#                                  "# melorin-backup-verify-key:" line - keep a copy in a password manager too)
 on:
   schedule:
     - cron: '23 4 * * 1'
