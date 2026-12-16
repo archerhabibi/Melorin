@@ -308,7 +308,7 @@ _do_restore() {
   case "$rc" in
     0) ;;
     4) err "The restore failed after switching and the PREVIOUS state was put back."; bk_writers_start; return 1 ;;
-    5) err "The restore failed AND the automatic rollback failed. The services stay stopped."
+    5) err "The restore failed AND the previous state is not confirmed back (the automatic rollback failed, or PostgreSQL could not be asked). The services stay stopped."
        err "Look at: melorin restore --status ; then try: melorin restore --rollback"; return 2 ;;
     2) err "The restore was refused or failed before anything changed."; bk_writers_start; return 1 ;;
     *) bk_after_crash "$rc"; return $? ;;
