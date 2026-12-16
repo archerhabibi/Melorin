@@ -270,7 +270,12 @@ for cmd in "latest --yes" "--rollback" "--commit"; do
 done
 run do_restore --status
 called "restore status" || fail "--status must work while a restore runs"
+ran() { echo "compose ran $*" >> "$LOG"; return 7; }
+run bk_locked ran update
+[ "$RC" = 1 ] && ! called "compose ran" || fail "an update ran while a restore held the lock (rc=$RC)"
 exec 8>&-
+run bk_locked ran update
+[ "$RC" = 7 ] && called "compose ran update" || fail "bk_locked must run the command and pass its status on (rc=$RC)"
 run do_restore latest --yes
 [ "$RC" = 0 ] || fail "the lock was not released (rc=$RC): $(cat "$T/err.log")"
 echo "ok 25 concurrent restores are refused before anything happens"; reset

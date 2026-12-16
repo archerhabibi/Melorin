@@ -420,14 +420,6 @@ resolve_ref() {
   if git rev-parse --verify --quiet "origin/${REPO_REF}^{commit}" >/dev/null; then echo "origin/${REPO_REF}"; else echo "$REPO_REF"; fi
 }
 do_update() {
-  local lock_fd rc=0
-  installed || { err "Not installed yet."; return 1; }
-  bk_host_lock || return 1
-  _do_update || rc=$?
-  bk_host_unlock
-  return "$rc"
-}
-_do_update() {
   installed || { err "Not installed yet."; return 1; }
   if install_lock_held; then err "An installation is running right now; wait for it (tail -f $MELORIN_LOG_FILE)."; return 1; fi
   local before after
@@ -754,7 +746,7 @@ EOF
     read -r -p "Select: " c || exit 0
     case "$c" in
       1) do_install; pause ;;
-      2) do_update; pause ;;
+      2) bk_locked do_update; pause ;;
       3) edit_env ;;
       4) web_panel ;;
       5) service_menu ;;
@@ -779,7 +771,7 @@ case "$cmd" in
     fi
     main_menu ;;
   install) parse_install_args "$@" || exit $?; do_install; exit $? ;;
-  update)  do_update; exit $? ;;
+  update)  bk_locked do_update; exit $? ;;
   status)  do_status ;;
   doctor)  do_doctor; exit $? ;;
   backup)  do_backup "$@"; exit $? ;;

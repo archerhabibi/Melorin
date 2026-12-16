@@ -378,6 +378,13 @@ bk_host_lock() {
   return 1
 }
 bk_host_unlock() { exec {lock_fd}>&-; }
+bk_locked() { # bk_locked COMMAND... : run it while holding the host lock (update must not restart the services under a restore)
+  local lock_fd rc=0
+  bk_host_lock || return 1
+  "$@" || rc=$?
+  bk_host_unlock
+  return "$rc"
+}
 
 # Undo a swapped restore: stop everything, put the previous data (and .env) back, start again.
 bk_roll_back_restore() {
