@@ -259,6 +259,14 @@ _do_restore() {
 
   idf="$(bk_identity "$idf")" || return 1
   compose up -d --wait postgres redis >/dev/null 2>&1 || { err "PostgreSQL / Redis could not be started."; return 1; }
+  # A restore that was never accepted or undone still needs its way back (the previous database, uploads and the .env copy). Refuse here,
+  # before anything is stopped or that copy is touched: the engine would refuse too, but only after both had happened.
+  local pending; pending="$(bk_pending_phase)" || pending=""
+  case "$pending" in
+    none) ;;
+    "") err "Could not read the state of an earlier restore (melorin restore --status). Nothing was changed."; return 1 ;;
+    *) err "A previous restore is still pending. Keep it ('melorin restore --commit') or undo it ('melorin restore --rollback') first. Nothing was changed."; return 1 ;;
+  esac
   if [ -n "$from" ]; then
     [ -f "$from" ] || { err "file not found: $from"; return 1; }
     info "Importing $from ..."
@@ -351,11 +359,25 @@ _do_restore() {
 # `trap '' HUP` (set while a restore runs, so a dropped SSH session cannot strand it) must not outlive the restore: in the interactive menu
 # this function returns to the same shell, which would keep ignoring HUP for the rest of the session.
 do_restore() {
-  local rc=0
+  local rc=0 lock_fd
+  case " $* " in *" --status "*|*" --help "*|*" -h "*) _do_restore "$@"; return $? ;; esac   # read-only: allowed at any time
+  bk_host_lock || return 1
   _do_restore "$@" || rc=$?
   trap - HUP
+  bk_host_unlock
   return "$rc"
 }
+
+# One host command at a time may stop and start the services. The engine has its own lock, but a second `melorin restore` that is refused by
+# it would still run its own way back - starting the writers in the middle of the first one's database swap.
+bk_host_lock() {
+  if ! mkdir -p var || ! exec {lock_fd}>>var/.restore.lock; then err "Cannot create var/.restore.lock."; return 1; fi
+  flock -n "$lock_fd" && return 0
+  exec {lock_fd}>&-
+  err "Another restore (or update) is running on this server; wait for it to finish. Nothing was changed."
+  return 1
+}
+bk_host_unlock() { exec {lock_fd}>&-; }
 
 # Undo a swapped restore: stop everything, put the previous data (and .env) back, start again.
 bk_roll_back_restore() {

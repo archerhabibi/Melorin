@@ -34,7 +34,11 @@ compose() { # fake: logs every call, behaviour chosen by scenario variables
   case "$*" in *"--identity -"*) cat > "$T/identity.received" ;; esac
   case "$*" in
     *"config --services"*) printf 'postgres\nredis\napi\nworker\ntelegram_main\ntelegram_reseller\nbackup\ncaddy\n' ;;
-    *"restore status"*) [ "${STATUS_EMPTY:-0}" = 1 ] && return 1; printf '{\n  "phase": "%s"\n}\n' "${PHASE:-none}" ;;
+    *"restore status"*)
+      [ "${STATUS_EMPTY:-0}" = 1 ] && return 1
+      local ph="${PHASE:-none}"   # PHASE: what an interrupted apply left behind; PRE_PHASE: what was pending before this run
+      if grep -q "up -d --wait postgres redis" "$LOG" && ! grep -q "restore apply" "$LOG"; then ph="${PRE_PHASE:-none}"; fi
+      printf '{\n  "phase": "%s"\n}\n' "$ph" ;;
     *"restore plan"*) [ "${PLAN_RC:-0}" = 0 ] && printf '%s\n' "$PLAN"; return "${PLAN_RC:-0}" ;;
     *"restore apply"*)
       if [ "${APPLY_RC:-0}" = 0 ]; then
@@ -60,7 +64,7 @@ order() { # order A B -> A appears before B in the log
   local a b; a="$(grep -n -- "$1" "$LOG" | head -n1 | cut -d: -f1)"; b="$(grep -n -- "$2" "$LOG" | head -n1 | cut -d: -f1)"
   [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
 }
-reset() { unset FRONT_RC PLAN_RC APPLY_RC VERIFY_RC ROLLBACK_RC READY_RC JOBS_RC PHASE STATUS_EMPTY APPLY_ENV COMMIT_RC; cp "$T/env.orig" .env 2>/dev/null || true; rm -f var/env.before-restore; }
+reset() { unset FRONT_RC PLAN_RC APPLY_RC VERIFY_RC ROLLBACK_RC READY_RC JOBS_RC PHASE STATUS_EMPTY APPLY_ENV COMMIT_RC PRE_PHASE; cp "$T/env.orig" .env 2>/dev/null || true; rm -f var/env.before-restore; }
 
 # 1 a refused plan changes nothing: the services are never stopped
 PLAN_RC=2 run do_restore latest --yes
@@ -248,4 +252,26 @@ run do_restore latest --yes
 [ "$RC" = 1 ] && ! called "compose stop" && ! called "restore apply" || fail "a plan that names no backup must change nothing (rc=$RC)"
 PLAN="$PLAN_SAVED"
 echo "ok 23 exactly the confirmed backup is restored"; reset
+# 24 a restore that is still pending keeps its way back: a second one must not stop anything or delete the .env copy it needs to undo
+cp .env var/env.before-restore
+PRE_PHASE=swapped run do_restore latest --yes
+[ "$RC" = 1 ] && ! called "compose stop" && ! called "restore apply" || fail "a second restore ran over a pending one (rc=$RC): $(cat "$LOG")"
+[ -f var/env.before-restore ] || fail "the .env copy of the pending restore was destroyed"
+grep -q "still pending" "$T/err.log" || fail "no explanation: $(cat "$T/err.log")"
+STATUS_EMPTY=1 run do_restore latest --yes
+[ "$RC" = 1 ] && ! called "compose stop" || fail "an unreadable restore state must stop nothing (rc=$RC)"
+echo "ok 24 a pending restore is never overwritten"; reset
+
+# 25 only one restore at a time: the second one must not touch the services of the first
+exec 8>>var/.restore.lock; flock -n 8 || fail "test could not take the lock"
+for cmd in "latest --yes" "--rollback" "--commit"; do
+  PHASE=swapped run do_restore $cmd
+  [ "$RC" = 1 ] && ! called "compose" || fail "'restore $cmd' ran while another restore held the lock (rc=$RC): $(cat "$LOG")"
+done
+run do_restore --status
+called "restore status" || fail "--status must work while a restore runs"
+exec 8>&-
+run do_restore latest --yes
+[ "$RC" = 0 ] || fail "the lock was not released (rc=$RC): $(cat "$T/err.log")"
+echo "ok 25 concurrent restores are refused before anything happens"; reset
 echo "backup CLI tests passed"

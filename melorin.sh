@@ -420,6 +420,14 @@ resolve_ref() {
   if git rev-parse --verify --quiet "origin/${REPO_REF}^{commit}" >/dev/null; then echo "origin/${REPO_REF}"; else echo "$REPO_REF"; fi
 }
 do_update() {
+  local lock_fd rc=0
+  installed || { err "Not installed yet."; return 1; }
+  bk_host_lock || return 1
+  _do_update || rc=$?
+  bk_host_unlock
+  return "$rc"
+}
+_do_update() {
   installed || { err "Not installed yet."; return 1; }
   if install_lock_held; then err "An installation is running right now; wait for it (tail -f $MELORIN_LOG_FILE)."; return 1; fi
   local before after
