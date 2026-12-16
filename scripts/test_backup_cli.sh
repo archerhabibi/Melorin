@@ -279,4 +279,20 @@ run bk_locked ran update
 run do_restore latest --yes
 [ "$RC" = 0 ] || fail "the lock was not released (rc=$RC): $(cat "$T/err.log")"
 echo "ok 25 concurrent restores are refused before anything happens"; reset
+# 26 the signing key setup an installation runs: the container user owns the key, the identity names it, nothing is glued or lost
+# shellcheck source=lib/backup_keys.sh
+. "$SRC/scripts/lib/backup_keys.sh"
+K="$T/keys"; mkdir -p "$K"; printf 'AGE-SECRET-KEY-1TEST' >"$K/age-identity.txt" # no final newline, on purpose
+chown() { echo "chown $*" >>"$T/chown.log"; }
+BK_IDENTITY_CHANGED=0; bk_ensure_signing_key "$K" || fail "signing key setup failed"
+[ "$BK_IDENTITY_CHANGED" = 1 ] || fail "a new verify line was not reported"
+grep -q "chown 10001:10001 $K/signing-key.pem" "$T/chown.log" || fail "the signing key was not handed to the container user"
+[ "$(stat -c %a "$K/signing-key.pem")" = 400 ] || fail "the signing key is not 0400"
+[ "$(head -n1 "$K/age-identity.txt")" = "AGE-SECRET-KEY-1TEST" ] || fail "the private key line was damaged"
+BK_IDENTITY_CHANGED=0; bk_ensure_signing_key "$K" || fail "second run failed"
+[ "$BK_IDENTITY_CHANGED" = 0 ] && [ "$(grep -c '^# melorin-backup-verify-key: ' "$K/age-identity.txt")" = 1 ] || fail "not idempotent"
+rm -f "$K/signing-key.pem"; bk_ensure_signing_key "$K" || fail "a new key after a lost one failed"
+[ "$(grep -c '^# melorin-backup-verify-key: ' "$K/age-identity.txt")" = 2 ] || fail "the old verify line must be kept and the new one added"
+unset -f chown
+echo "ok 26 the signing key belongs to the container user and the identity names every key"
 echo "backup CLI tests passed"

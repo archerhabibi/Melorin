@@ -4,7 +4,8 @@ age gives confidentiality only. The public recipient (``recipients.txt``) is not
 holds it can build a bundle that the identity decrypts. Restoring such a bundle runs ``pg_restore`` as the database superuser, i.e. it
 runs arbitrary SQL. A restore therefore trusts a bundle only when it carries a signature made with the private signing key that stays on
 the server that makes the backups, and that is checked against a PUBLIC verify key the operator keeps next to the age identity (a
-``# melorin-backup-verify-key: <base64>`` comment line in the identity file, which age ignores) or passes explicitly.
+``# melorin-backup-verify-key: <base64>`` comment line in the identity file, which age ignores; one line per signing key ever used, so
+rotating the key keeps older backups restorable) or passes explicitly.
 
 The signature covers the manifest, and the manifest covers every other member (dump checksum, uploaded-files digest, key-file checksum),
 so one signature authenticates the whole bundle. It is checked as soon as the manifest has been read, before anything else is parsed
@@ -56,16 +57,14 @@ def parse_verify_key(text: str) -> bytes:
     return raw
 
 
-def verify_key_from_identity(identity: Path) -> bytes | None:
-    """The verify key kept as a comment line in the age identity file, or ``None`` when the file has none."""
+def verify_keys_from_identity(identity: Path) -> tuple[bytes, ...]:
+    """The verify keys kept as comment lines in the age identity file (one per signing key this installation ever had), maybe none."""
     try:
         text = identity.read_text(encoding="utf-8", errors="replace")
     except OSError:
-        return None  # age reports an unreadable identity itself
-    found: set[str] = {line[len(VERIFY_KEY_LINE) :].strip() for line in text.splitlines() if line.startswith(VERIFY_KEY_LINE)}
-    if len(found) > 1:
-        raise BackupError("the age identity file names more than one backup verify key; keep only the right one", code="bad_verify_key")
-    return parse_verify_key(found.pop()) if found else None
+        return ()  # age reports an unreadable identity itself
+    found = dict.fromkeys(line[len(VERIFY_KEY_LINE) :].strip() for line in text.splitlines() if line.startswith(VERIFY_KEY_LINE))
+    return tuple(parse_verify_key(value) for value in found)
 
 
 def load_signing_key(path: Path | None) -> Ed25519PrivateKey:
@@ -100,8 +99,8 @@ def sign_manifest(key: Ed25519PrivateKey, manifest: bytes) -> bytes:
     return (json.dumps(body, sort_keys=True, indent=2) + "\n").encode()
 
 
-def check_signature(member: bytes, manifest: bytes, verify_key: bytes) -> None:
-    """Raise ``bundle_unauthentic`` unless ``member`` is a valid signature of ``manifest`` made by the key behind ``verify_key``."""
+def check_signature(member: bytes, manifest: bytes, verify_keys: tuple[bytes, ...]) -> str:
+    """Return the id of the trusted key that signed ``manifest``; raise ``bundle_unauthentic`` unless ``member`` proves one did."""
     try:
         body = json.loads(member)
         algorithm, signer, signature = body["alg"], body["key_id"], base64.b64decode(body["signature"], validate=True)
@@ -111,15 +110,17 @@ def check_signature(member: bytes, manifest: bytes, verify_key: bytes) -> None:
         raise BackupError(
             f"this backup is not authentic: unsupported signature algorithm {str(algorithm)[:20]!r}", code="bundle_unauthentic"
         )
-    if signer != key_id(verify_key):
+    trusted = {key_id(public): public for public in verify_keys}
+    if not isinstance(signer, str) or signer not in trusted:
         raise BackupError(
-            f"this backup was signed by another key (id {str(signer)[:32]!r}) than the one this restore trusts (id {key_id(verify_key)}); "
-            "it was not made by this installation, or the identity file carries the wrong verify key",
+            f"this backup was signed by another key (id {str(signer)[:32]!r}) than the ones this restore trusts ({', '.join(trusted)}); "
+            "it was not made by this installation, or the identity file lacks its verify key",
             code="bundle_unauthentic",
         )
     try:
-        Ed25519PublicKey.from_public_bytes(verify_key).verify(signature, _CONTEXT + manifest)
+        Ed25519PublicKey.from_public_bytes(trusted[signer]).verify(signature, _CONTEXT + manifest)
     except (InvalidSignature, ValueError) as exc:
         raise BackupError(
             "this backup is not authentic: the signature does not match its manifest (forged or altered)", code="bundle_unauthentic"
         ) from exc
+    return signer

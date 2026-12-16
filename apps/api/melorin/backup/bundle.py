@@ -82,19 +82,17 @@ def read_bundle(
     """Decrypt and fully verify ``bundle``. With ``dest`` the dump and (optionally) the storage files are written under it;
     without ``dest`` everything is only hashed. Raises BackupError on any mismatch; never returns an unverified result.
 
-    ``verify_key`` is the public Ed25519 key the manifest's signature must match; without it the ``# melorin-backup-verify-key:`` line
-    of the identity file is used. A bundle is never read without one: age alone does not say who made the file."""
+    ``verify_key`` is the public Ed25519 key the manifest's signature must match; without it the ``# melorin-backup-verify-key:`` lines
+    of the identity file are used. A bundle is never read without one: age alone does not say who made the file."""
     age = require_tool("age")
     if not identity.is_file():
         raise BackupError(f"age identity file not found: {identity}", code="identity_missing")
-    if verify_key is None:
-        verify_key = signing.verify_key_from_identity(
-            identity
-        )  # may still be None: judged in ``_consume``, after age accepted the identity
+    # may still be empty: judged in ``_consume``, after age accepted the identity
+    verify_keys = (verify_key,) if verify_key else signing.verify_keys_from_identity(identity)
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen([age, "--decrypt", "--identity", str(identity), str(bundle)], stdout=subprocess.PIPE, stderr=err)  # noqa: S603
         try:
-            contents = _consume(proc.stdout, dest, extract_storage, verify_key)
+            contents = _consume(proc.stdout, dest, extract_storage, verify_keys)
         except (tarfile.TarError, EOFError, OSError) as exc:
             proc.kill()
             proc.wait()
@@ -121,7 +119,7 @@ def read_bundle(
     return contents
 
 
-def _consume(stream, dest: Path | None, extract_storage: bool, verify_key: bytes | None) -> BundleContents:  # noqa: ANN001, C901
+def _consume(stream, dest: Path | None, extract_storage: bool, verify_keys: tuple[bytes, ...]) -> BundleContents:  # noqa: ANN001, C901
     with tarfile.open(fileobj=stream, mode="r|") as tar:
         first = tar.next()
         if first is None or first.name != MANIFEST_NAME or not first.isreg():
@@ -131,7 +129,7 @@ def _consume(stream, dest: Path | None, extract_storage: bool, verify_key: bytes
         reader = tar.extractfile(first)
         manifest_raw = reader.read() if reader else b""
         # the signature comes second and is judged BEFORE the manifest is parsed or anything else is read or written
-        if verify_key is None:  # only now: a wrong age identity must still be reported as a wrong identity
+        if not verify_keys:  # only now: a wrong age identity must still be reported as a wrong identity
             raise BackupError(
                 f"cannot tell who made this backup: the age identity file has no '{signing.VERIFY_KEY_LINE} <base64>' line and no verify key was given "
                 "(MELORIN_BACKUP_VERIFY_KEY or --verify-key). `melorin backup key` prints the key; add that line to your copy of the identity file",
@@ -144,9 +142,9 @@ def _consume(stream, dest: Path | None, extract_storage: bool, verify_key: bytes
                 code="bundle_unauthentic",
             )
         sig_reader = tar.extractfile(signature)
-        signing.check_signature(sig_reader.read() if sig_reader else b"", manifest_raw, verify_key)
+        signed_by = signing.check_signature(sig_reader.read() if sig_reader else b"", manifest_raw, verify_keys)
         manifest = Manifest.from_json(manifest_raw)
-        out = BundleContents(manifest=manifest, signed_by=signing.key_id(verify_key))
+        out = BundleContents(manifest=manifest, signed_by=signed_by)
         seen_dump = False
         seen_paths: set[str] = set()  # one entry per path: a second one would silently overwrite the first while the manifest counts both
         for member in tar:

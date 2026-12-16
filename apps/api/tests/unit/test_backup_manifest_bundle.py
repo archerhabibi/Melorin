@@ -143,7 +143,7 @@ def _bundle_members(storage, keys=None):
 def test_a_consistent_bundle_is_read():
     from melorin.backup.bundle import _consume
 
-    out = _consume(_tar_stream(_bundle_members([("a/one", b"1"), ("b/two", b"22")])), None, False, VERIFY_KEY)
+    out = _consume(_tar_stream(_bundle_members([("a/one", b"1"), ("b/two", b"22")])), None, False, (VERIFY_KEY,))
     assert [e[0] for e in out.storage_entries] == ["a/one", "b/two"]
 
 
@@ -153,7 +153,7 @@ def test_an_uploaded_file_listed_twice_is_refused():
 
     stream = _tar_stream(_bundle_members([("a/one", b"1"), ("a/one", b"1")]))
     with pytest.raises(BackupError) as exc:
-        _consume(stream, None, False, VERIFY_KEY)
+        _consume(stream, None, False, (VERIFY_KEY,))
     assert exc.value.code == "unsafe_bundle"
 
 
@@ -162,7 +162,7 @@ def test_two_key_files_are_refused():
 
     members = _bundle_members([], keys=b"{}") + [("keys/encryption.json", b"{}")]
     with pytest.raises(BackupError) as exc:
-        _consume(_tar_stream(members), None, False, VERIFY_KEY)
+        _consume(_tar_stream(members), None, False, (VERIFY_KEY,))
     assert exc.value.code == "unsafe_bundle"
 
 
@@ -171,5 +171,5 @@ def test_a_deeply_nested_key_file_is_refused_cleanly():
 
     members = _bundle_members([], keys=b"[" * 100_000 + b"]" * 100_000)
     with pytest.raises(BackupError) as exc:
-        _consume(_tar_stream(members), None, False, VERIFY_KEY)
+        _consume(_tar_stream(members), None, False, (VERIFY_KEY,))
     assert exc.value.code == "bad_keys"

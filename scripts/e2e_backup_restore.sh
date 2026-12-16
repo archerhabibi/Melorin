@@ -64,6 +64,10 @@ mkdir -p secrets/backup
 age-keygen -o secrets/backup/age-identity.txt >/dev/null 2>&1
 sed -n 's/^# public key: //p' secrets/backup/age-identity.txt > secrets/backup/recipients.txt
 chmod 644 secrets/backup/recipients.txt
+# the same function an installation runs (needs root: the signing key must belong to the container user)
+# shellcheck source=lib/backup_keys.sh
+. ./scripts/lib/backup_keys.sh
+bk_ensure_signing_key secrets/backup || fail "could not set up the backup signing key (run this test as root)"
 docker compose config >/dev/null || fail "docker compose config is invalid"
 
 step "building the images (the restore starts the whole front, so every image it needs is built up front)"

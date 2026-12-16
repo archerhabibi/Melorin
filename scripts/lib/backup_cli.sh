@@ -199,6 +199,9 @@ bk_key() {
     ok "The private key is not on this server - good. Keep your copy safe; restore needs it: melorin restore --identity FILE"
   fi
   echo "Each backup also carries this installation's data-encryption key(s), so a restore on a NEW server can read bot tokens and other secrets."
+  echo
+  echo "Every backup is also SIGNED, and a restore refuses one that is not. Your copy of the private key file must contain this line:"
+  bk_engine key || { err "Could not read the backup signing key (secrets/backup/signing-key.pem). Re-run: melorin install"; return 1; }
 }
 
 # ---------------------------------------------------------------- restore

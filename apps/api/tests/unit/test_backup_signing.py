@@ -73,15 +73,15 @@ def _signed(manifest: Manifest | None = None, key: Ed25519PrivateKey = KEY, keys
     return members
 
 
-def _code(members, verify_key: bytes | None = PUBLIC) -> str:
+def _code(members, verify_keys: tuple[bytes, ...] = (PUBLIC,)) -> str:
     with pytest.raises(BackupError) as exc:
-        _consume(_stream(members), None, False, verify_key)
+        _consume(_stream(members), None, False, verify_keys)
     return exc.value.code
 
 
 # ---------------------------------------------------------------- the bundle reader
 def test_a_bundle_signed_by_the_trusted_key_is_read():
-    out = _consume(_stream(_signed()), None, False, PUBLIC)
+    out = _consume(_stream(_signed()), None, False, (PUBLIC,))
     assert out.signed_by == signing.key_id(PUBLIC) and out.manifest.format_version == FORMAT_VERSION
 
 
@@ -110,7 +110,7 @@ def test_a_manifest_changed_after_signing_is_refused():
 
 
 def test_no_verify_key_means_no_trust():
-    assert _code(_signed(), verify_key=None) == "no_verify_key"
+    assert _code(_signed(), verify_keys=()) == "no_verify_key"
 
 
 @pytest.mark.parametrize(
@@ -133,7 +133,7 @@ def test_a_signature_that_is_not_base64_is_refused():
 
 def test_the_key_file_is_covered_by_the_signature_through_the_manifest():
     keys = json.dumps({"current": "k"}).encode()
-    assert _consume(_stream(_signed(keys=keys)), None, False, PUBLIC).keys == {"current": "k"}
+    assert _consume(_stream(_signed(keys=keys)), None, False, (PUBLIC,)).keys == {"current": "k"}
     members = _signed(keys=keys)
     members[-1] = ("keys/encryption.json", json.dumps({"current": "swapped-for-the-attackers-key"}).encode())
     assert _code(members) == "checksum_mismatch"
@@ -159,22 +159,25 @@ def test_the_signing_key_round_trips_through_the_identity_comment(tmp_path: Path
     identity.write_text(
         f"# created: now\n# public key: age1x\nAGE-SECRET-KEY-1X\n{signing.VERIFY_KEY_LINE} {signing.encode_verify_key(PUBLIC)}\n"
     )
-    assert signing.verify_key_from_identity(identity) == PUBLIC
+    assert signing.verify_keys_from_identity(identity) == (PUBLIC,)
 
 
 def test_an_identity_without_the_line_has_no_verify_key(tmp_path: Path):
     identity = tmp_path / "identity.txt"
     identity.write_text("AGE-SECRET-KEY-1X\n")
-    assert signing.verify_key_from_identity(identity) is None
+    assert signing.verify_keys_from_identity(identity) == ()
 
 
-def test_an_identity_naming_two_different_verify_keys_is_refused(tmp_path: Path):
+def test_after_a_key_rotation_the_older_backups_are_still_trusted(tmp_path: Path):
     identity = tmp_path / "identity.txt"
-    other = signing.public_bytes(Ed25519PrivateKey.generate())
-    identity.write_text("".join(f"{signing.VERIFY_KEY_LINE} {signing.encode_verify_key(k)}\n" for k in (PUBLIC, other)))
-    with pytest.raises(BackupError) as exc:
-        signing.verify_key_from_identity(identity)
-    assert exc.value.code == "bad_verify_key"
+    new_key = Ed25519PrivateKey.generate()
+    keys = (PUBLIC, signing.public_bytes(new_key))
+    identity.write_text("".join(f"{signing.VERIFY_KEY_LINE} {signing.encode_verify_key(k)}\n" for k in (*keys, PUBLIC)))
+    trusted = signing.verify_keys_from_identity(identity)
+    assert trusted == keys  # a repeated line counts once
+    assert _consume(_stream(_signed()), None, False, trusted).signed_by == signing.key_id(PUBLIC)
+    assert _consume(_stream(_signed(key=new_key)), None, False, trusted).signed_by == signing.key_id(keys[1])
+    assert _code(_signed(key=Ed25519PrivateKey.generate()), verify_keys=trusted) == "bundle_unauthentic"
 
 
 @pytest.mark.parametrize("text", ["", "***", base64.b64encode(b"too short").decode(), base64.b64encode(bytes(64)).decode()])

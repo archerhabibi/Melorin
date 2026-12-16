@@ -695,6 +695,8 @@ do_doctor() {
     if [ "$mode" = 600 ]; then pf_ok ".env permissions 600"; else pf_warn ".env permissions are $mode (should be 600): chmod 600 $ENV_FILE_PATH"; fi
     [ -n "$(env_get MELORIN_TELEGRAM_TOKEN)" ] && pf_ok "Telegram bot token is set" || pf_warn "Telegram bot token is not set (menu 3 -> Bot token)"
     [ -s secrets/backup/age-identity.txt ] && pf_ok "Backup key present (keep a copy OFF this server)" || pf_warn "Backup key secrets/backup/age-identity.txt is missing"
+    if [ -s secrets/backup/signing-key.pem ] && [ "$(stat -c %u secrets/backup/signing-key.pem 2>/dev/null)" = 10001 ]; then pf_ok "Backup signing key present"
+    else pf_fail "Backup signing key is missing or not readable by the backup container: every backup will fail (run: melorin install)"; fi
     if [ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]; then pf_warn "Tracked files were edited on this server; updates will refuse until 'git stash'"; else pf_ok "Checkout is clean"; fi
     if [ "$EXTERNAL_PROXY" != true ]; then
       dom="$(env_get MELORIN_DOMAIN)"; adm="$(env_get MELORIN_ADMIN_DOMAIN)"; preflight_dns "$dom" "$adm"
