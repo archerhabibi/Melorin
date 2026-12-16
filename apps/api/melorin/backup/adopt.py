@@ -7,6 +7,7 @@ decrypted or does not match its manifest is never adopted.
 from __future__ import annotations
 
 import datetime as dt
+import errno
 import shutil
 from pathlib import Path
 
@@ -31,11 +32,26 @@ def adopt_bundle(cfg: BackupConfig, source: Path, identity: Path) -> catalog.Bac
     stamp = f"{dt.datetime.fromisoformat(manifest.created_at):%Y%m%dT%H%M%SZ}"
     name = _unique_name(cfg.backup_dir, stamp)
     part = cfg.backup_dir / (name + ".part")
-    shutil.copyfile(source, part)
-    part.chmod(0o600)
     final = cfg.backup_dir / name
-    part.replace(final)
-    (cfg.backup_dir / (name + catalog.SUM_SUFFIX)).write_text(f"{sha}  {name}\n", encoding="utf-8")
-    meta = public_meta(manifest, file_name=name, bundle_sha256=sha, bundle_size=final.stat().st_size)
-    catalog.write_json_atomic(cfg.backup_dir / (name + catalog.META_SUFFIX), meta)
+    sum_path = cfg.backup_dir / (name + catalog.SUM_SUFFIX)
+    meta_path = cfg.backup_dir / (name + catalog.META_SUFFIX)
+    meta = public_meta(manifest, file_name=name, bundle_sha256=sha, bundle_size=source.stat().st_size)
+    published = False
+    try:
+        shutil.copyfile(source, part)
+        part.chmod(0o600)
+        part.replace(final)
+        sum_path.write_text(f"{sha}  {name}\n", encoding="utf-8")
+        catalog.write_json_atomic(meta_path, meta)  # LAST, as in ``create``: its existence makes the backup visible
+        published = True
+    except OSError as exc:
+        if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+            raise BackupError(
+                "the disk is full while the bundle was being imported; free some space and run it again", code="disk_full"
+            ) from exc
+        raise
+    finally:
+        if not published:  # without its sidecar it is invisible to the catalog and to retention, yet holds the space
+            for leftover in (part, final, sum_path, meta_path.with_name(meta_path.name + ".part")):
+                leftover.unlink(missing_ok=True)
     return catalog.BackupEntry(name=name, path=final, meta=meta, bundle_present=True)

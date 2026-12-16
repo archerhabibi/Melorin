@@ -157,6 +157,22 @@ async def test_adopt_refuses_a_bundle_the_identity_cannot_open(env: Env, tmp_pat
     assert exc.value.code == "identity_mismatch" and catalog.list_backups(fresh_cfg.backup_dir) == []
 
 
+async def test_an_import_that_runs_out_of_disk_says_so_and_leaves_nothing_behind(env: Env, tmp_path, monkeypatch):
+    from melorin.backup.adopt import adopt_bundle
+
+    original = (await create.create_backup(env.cfg)).entry
+    fresh_cfg = dataclasses.replace(env.cfg, backup_dir=tmp_path / "full-server")
+
+    def disk_full(*_args, **_kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(catalog, "write_json_atomic", disk_full)
+    with pytest.raises(BackupError) as exc:
+        adopt_bundle(fresh_cfg, original.path, env.identity)
+    assert exc.value.code == "disk_full"
+    assert list(fresh_cfg.backup_dir.iterdir()) == []
+
+
 def _leftovers(env: Env) -> list[str]:
     """Everything in the backup folder that is not a hidden lock file: a failed run must leave none of it."""
     return sorted(p.name for p in env.cfg.backup_dir.iterdir() if not p.name.endswith(".lock"))
