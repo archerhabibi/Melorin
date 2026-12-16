@@ -143,9 +143,13 @@ def delete_backup(entry: BackupEntry) -> None:
 
 
 def _expired(entries: list[BackupEntry], *, days: int, keep_min: int, now: dt.datetime) -> list[BackupEntry]:
-    """Oldest-first expiry among ``entries`` (already newest-first): never touch pinned ones or the newest ``keep_min``."""
+    """Oldest-first expiry among ``entries`` (already newest-first): never touch pinned ones or the newest ``keep_min`` backups.
+
+    Only an entry whose bundle still exists is a backup: a sidecar left without its file must not take one of the ``keep_min`` places
+    and so let retention remove the last real copies."""
     cutoff = now - dt.timedelta(days=days)
-    return [e for i, e in enumerate(entries) if i >= keep_min and not e.pinned and e.created_at < cutoff]
+    protected = {e.name for e in [e for e in entries if e.bundle_present][:keep_min]}
+    return [e for e in entries if e.name not in protected and not e.pinned and e.created_at < cutoff]
 
 
 def plan_prune(cfg: BackupConfig, now: dt.datetime | None = None) -> list[BackupEntry]:

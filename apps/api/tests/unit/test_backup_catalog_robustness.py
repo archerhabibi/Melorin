@@ -68,3 +68,17 @@ def test_a_deeply_nested_policy_file_is_ignored(tmp_path):
     (tmp_path / config.POLICY_FILE).write_bytes(b"[" * 100_000 + b"]" * 100_000)
 
     assert config._read_policy_file(tmp_path) == {}
+
+
+def test_keep_min_counts_only_backups_whose_file_still_exists(tmp_path):
+    """A sidecar whose bundle is gone (deleted by hand, a half-finished copy) is not a copy: counting it let retention remove the
+    only real backups while "keeping" entries that can restore nothing."""
+    real = _sidecar(tmp_path, "20260101T000000Z", "2026-01-01T00:00:00+00:00")
+    (tmp_path / real).write_bytes(b"bundle")
+    ghost = _sidecar(tmp_path, "20260201T000000Z", "2026-02-01T00:00:00+00:00")
+    (tmp_path / ghost).unlink(missing_ok=True)
+    cfg = BackupConfig(database_url="", storage_dir=tmp_path, backup_dir=tmp_path, retention_days=1, keep_min=1)
+
+    doomed = [e.name for e in catalog.plan_prune(cfg, now=dt.datetime(2026, 6, 1, tzinfo=dt.timezone.utc))]
+
+    assert doomed == [ghost]
