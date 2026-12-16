@@ -210,7 +210,11 @@ def test_load_signing_key(tmp_path: Path):
     assert signing.public_bytes(signing.load_signing_key(path)) == PUBLIC
 
 
-@pytest.mark.parametrize("content", [None, b"", b"not a pem", _pem(rsa.generate_private_key(public_exponent=65537, key_size=2048))])
+@pytest.mark.parametrize(
+    "content",
+    [None, b"", b"not a pem", _pem(rsa.generate_private_key(public_exponent=65537, key_size=2048))],
+    ids=["missing", "empty", "not-a-pem", "rsa-key"],  # the RSA key is random: it must not become part of the test id (xdist)
+)
 def test_a_missing_empty_or_wrong_signing_key_is_refused(tmp_path: Path, content):
     path = tmp_path / "signing.key"
     if content is not None:
