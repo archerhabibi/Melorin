@@ -593,7 +593,17 @@ async def _apply_restore(
         return ApplyResult(entry.name, old_db, str(old_storage) if old_storage.exists() else None, safety_name, plan.env_updates, warnings)
     except BaseException as exc:
         if state_written and not swapped_db:
-            swapped_db = await _rename_took_effect(cfg, old_db)
+            took_effect = await _rename_took_effect(cfg, old_db)
+            if took_effect is None:
+                # Nobody can tell whether the live database still has its name: the state file is the only map back, so it stays and
+                # the caller is told the old state is NOT confirmed back (the shell layer stops the services and points at `rollback`).
+                raise RestoreFailed(
+                    f"restore failed while swapping the database and PostgreSQL could not be asked where the live data is: {exc}. "
+                    f"The pending-restore state was kept; once PostgreSQL answers, run `restore rollback` ({_state_path(cfg)})",
+                    rolled_back=False,
+                    code="restore_outcome_unknown",
+                ) from exc
+            swapped_db = took_effect
         if swapped_db or swapped_storage:
             rolled = await _rollback_swap(cfg, conn, live, old_db, scratch, storage, old_storage, swapped_db, swapped_storage)
             raise RestoreFailed(
@@ -613,20 +623,21 @@ async def _apply_restore(
         shutil.rmtree(stage_root, ignore_errors=True)
 
 
-async def _rename_took_effect(cfg: BackupConfig, old_db: str) -> bool:
+async def _rename_took_effect(cfg: BackupConfig, old_db: str) -> bool | None:
     """PostgreSQL may carry out the first rename (live -> pre-restore) and the answer still never reach us (dropped connection, kill).
 
     Then the live name is gone and only ``old_db`` holds the data, so the failure handler must roll back, not report "nothing changed".
-    A fresh connection answers it: the one that raised may be dead.
+    A fresh connection answers it: the one that raised may be dead. ``None`` means even that could not be asked: the caller must neither
+    assume "renamed" nor "not renamed" and must keep the state file for ``restore rollback``.
     """
     try:
         probe = await _admin(cfg)
     except BackupError:
-        return False
+        return None
     try:
         return bool(await probe.fetchval("select exists (select 1 from pg_database where datname = $1)", old_db))
-    except (OSError, asyncpg.PostgresError):  # cannot tell: treat as "not renamed"; the state file stays for a manual rollback
-        return False
+    except (OSError, asyncpg.PostgresError):
+        return None
     finally:
         await probe.close()
 
