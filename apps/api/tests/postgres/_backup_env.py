@@ -12,7 +12,10 @@ import asyncpg
 import pytest
 import pytest_asyncio
 from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from melorin.backup import signing
 from melorin.backup.config import BackupConfig
 from melorin.backup.pg import parse_database_url
 
@@ -47,6 +50,20 @@ def head_revision() -> str:
     return head
 
 
+def make_signing_key(path: Path) -> bytes:
+    """Write a fresh Ed25519 signing key (PEM, like ``openssl genpkey -algorithm ed25519``) and return its PUBLIC half."""
+    key = Ed25519PrivateKey.generate()
+    path.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    path.chmod(0o600)
+    return signing.public_bytes(key)
+
+
+def add_verify_key(identity: Path, public: bytes) -> None:
+    """What ``melorin install`` does: the verify key becomes a comment line of the age identity file, which age ignores."""
+    with identity.open("a", encoding="utf-8") as fh:
+        fh.write(f"{signing.VERIFY_KEY_LINE} {signing.encode_verify_key(public)}\n")
+
+
 @dataclass
 class Env:
     cfg: BackupConfig
@@ -54,6 +71,7 @@ class Env:
     admin_url: str
     identity: Path
     storage_files: dict[str, bytes]
+    public_key: bytes = b""
 
 
 def _plain(url: str) -> str:
@@ -88,6 +106,8 @@ async def env(tmp_path: Path):
     subprocess.run(["age-keygen", "-o", str(identity)], check=True, capture_output=True)
     recipients = tmp_path / "recipients.txt"
     recipients.write_text(subprocess.run(["age-keygen", "-y", str(identity)], check=True, capture_output=True, text=True).stdout)
+    public_key = make_signing_key(tmp_path / "signing.key")
+    add_verify_key(identity, public_key)
     storage = tmp_path / "var" / "storage"
     files = {"aa/one": b"receipt-one-bytes", "bb/two": b"\x89PNG\r\n" + os.urandom(2048), "cc/three": b"third"}
     for rel, data in files.items():
@@ -98,10 +118,11 @@ async def env(tmp_path: Path):
         storage_dir=storage,
         backup_dir=tmp_path / "var" / "backups",
         recipient_file=recipients,
+        signing_key_file=tmp_path / "signing.key",
         encryption_key=Fernet.generate_key().decode(),
         encryption_key_previous=(Fernet.generate_key().decode(),),
     )
-    yield Env(cfg=cfg, db_name=db, admin_url=ADMIN_URL, identity=identity, storage_files=files)
+    yield Env(cfg=cfg, db_name=db, admin_url=ADMIN_URL, identity=identity, storage_files=files, public_key=public_key)
     conn = await asyncpg.connect(**parse_database_url(_plain(ADMIN_URL)).connect_kwargs())  # type: ignore[arg-type]
     try:  # restore tests leave renamed copies (<db>_pre_restore_*, ...): drop everything that starts with this test's name
         for row in await conn.fetch("select datname from pg_database where datname like $1", db + "%"):

@@ -315,7 +315,7 @@ async def plan_restore(cfg: BackupConfig, ref: str | None, identity: Path, opts:
     opts = opts or RestoreOptions()
     entry = catalog.resolve(cfg.backup_dir, ref)
     catalog.verify_checksum(entry)
-    contents = await asyncio.to_thread(read_bundle, entry.path, identity, None, extract_storage=False)
+    contents = await asyncio.to_thread(read_bundle, entry.path, identity, None, extract_storage=False, verify_key=cfg.verify_key_bytes())
     plan = await _build_plan(cfg, entry, contents, opts)
     try:
         conn = await _admin(cfg)
@@ -527,7 +527,9 @@ async def _apply_restore(
     swapped_db = swapped_storage = state_written = False
     safety_name: str | None = None
     try:
-        contents = await asyncio.to_thread(read_bundle, entry.path, identity, stage_root, extract_storage=True)
+        contents = await asyncio.to_thread(
+            read_bundle, entry.path, identity, stage_root, extract_storage=True, verify_key=cfg.verify_key_bytes()
+        )
         plan = await _build_plan(cfg, entry, contents, opts)
         warnings += plan.warnings
         m = contents.manifest
@@ -703,7 +705,9 @@ async def drill(cfg: BackupConfig, ref: str | None, identity: Path, *, max_age_h
     scratch = f"melorin_restore_drill_{secrets.token_hex(6)}"
     conn: asyncpg.Connection | None = None
     try:
-        contents = await asyncio.to_thread(read_bundle, entry.path, identity, work, extract_storage=False)
+        contents = await asyncio.to_thread(
+            read_bundle, entry.path, identity, work, extract_storage=False, verify_key=cfg.verify_key_bytes()
+        )
         m = contents.manifest
         _alembic_state(cfg, m.alembic_revision)
         assert contents.dump_path is not None

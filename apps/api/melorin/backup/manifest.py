@@ -16,7 +16,7 @@ from typing import Any
 from melorin.backup.errors import BackupError
 
 FORMAT = "melorin-backup"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2  # 2: the manifest is signed (``manifest.sig``) and carries the checksum of the key file
 KINDS = ("scheduled", "manual", "pre-restore", "pre-update")
 MANIFEST_NAME = "manifest.json"
 DUMP_NAME = "db/melorin.dump"
@@ -49,6 +49,7 @@ class Manifest:
     keys_included: bool
     key_fingerprints: list[str] = field(default_factory=list)  # current key first, then the previous ones
     db_bytes: int = 0  # pg_database_size at backup time: what a restore needs on disk (the dump is compressed; 0 = a bundle without it)
+    keys_sha256: str = ""  # sha256 of keys/encryption.json (empty when the bundle carries none): the signature then covers the key file too
     note: str | None = None
     format_version: int = FORMAT_VERSION
 
@@ -75,6 +76,11 @@ class Manifest:
                 f"bundle format {version} is newer than this Melorin ({FORMAT_VERSION}); update Melorin before restoring it",
                 code="bundle_too_new",
             )
+        if version < FORMAT_VERSION:
+            raise BackupError(
+                f"bundle format {version} is not supported any more: backups are signed since format {FORMAT_VERSION}",
+                code="bundle_too_old",
+            )
         try:
             created_at = _aware_iso(str(data["created_at"]))
             kind = str(data["kind"])
@@ -95,6 +101,7 @@ class Manifest:
                 keys_included=bool(data["keys_included"]),
                 key_fingerprints=[str(x) for x in data.get("key_fingerprints", [])],
                 db_bytes=max(0, int(data.get("db_bytes", 0))),
+                keys_sha256=str(data.get("keys_sha256", "")),
                 note=None if data.get("note") is None else str(data["note"]),
                 format_version=version,
             )

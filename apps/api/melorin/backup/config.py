@@ -36,6 +36,8 @@ class BackupConfig:
     storage_dir: Path
     backup_dir: Path
     recipient_file: Path | None = None
+    signing_key_file: Path | None = None  # PRIVATE Ed25519 key that signs every bundle (stays on the backup server)
+    verify_key: str = ""  # base64 PUBLIC key a restore checks signatures against; default: the line in the age identity file
     encryption_key: str = ""
     encryption_key_previous: tuple[str, ...] = ()
     include_keys: bool = True
@@ -70,6 +72,7 @@ class BackupConfig:
 
         previous = tuple(k.strip() for k in get("ENCRYPTION_KEY_PREVIOUS").split(",") if k.strip())
         recipient = get("BACKUP_RECIPIENT_FILE")
+        signing_key = get("BACKUP_SIGNING_KEY_FILE")
         backup_dir = Path(get("BACKUP_DIR", "./var/backups"))
         policy = _read_policy_file(backup_dir)
         return cls(
@@ -77,6 +80,8 @@ class BackupConfig:
             storage_dir=Path(get("STORAGE_DIR", "./var/storage")),
             backup_dir=backup_dir,
             recipient_file=Path(recipient) if recipient else None,
+            signing_key_file=Path(signing_key) if signing_key else None,
+            verify_key=get("BACKUP_VERIFY_KEY"),
             encryption_key=get("ENCRYPTION_KEY"),
             encryption_key_previous=previous,
             jwt_secret=get("JWT_SECRET"),
@@ -86,6 +91,12 @@ class BackupConfig:
             offsite_uri=get("BACKUP_OFFSITE_URI"),
             redis_url=get("REDIS_URL", "redis://localhost:6379/0"),
         )
+
+    def verify_key_bytes(self) -> bytes | None:
+        """The explicitly configured verify key (``MELORIN_BACKUP_VERIFY_KEY``), or ``None``: the identity file is then asked."""
+        from melorin.backup.signing import parse_verify_key
+
+        return parse_verify_key(self.verify_key) if self.verify_key else None
 
     def require_recipients(self) -> Path:
         path = self.recipient_file

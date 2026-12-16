@@ -4,6 +4,9 @@ import json
 
 import pytest
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from melorin.backup import signing
 from melorin.backup.bundle import safe_relative
 from melorin.backup.errors import BackupError
 from melorin.backup.manifest import FORMAT, FORMAT_VERSION, Manifest, key_fingerprint, public_meta, storage_digest
@@ -108,6 +111,10 @@ def _tar_stream(members):
     return buf
 
 
+SIGNING_KEY = Ed25519PrivateKey.generate()
+VERIFY_KEY = signing.public_bytes(SIGNING_KEY)
+
+
 def _bundle_members(storage, keys=None):
     import hashlib
 
@@ -120,8 +127,13 @@ def _bundle_members(storage, keys=None):
         storage_bytes=sum(s for _, s, _ in entries),
         storage_digest=storage_digest(entries),
         keys_included=keys is not None,
+        keys_sha256=hashlib.sha256(keys).hexdigest() if keys is not None else "",
     )
-    members = [("manifest.json", manifest.to_json()), ("db/melorin.dump", dump)]
+    members = [
+        ("manifest.json", manifest.to_json()),
+        ("manifest.sig", signing.sign_manifest(SIGNING_KEY, manifest.to_json())),
+        ("db/melorin.dump", dump),
+    ]
     members += [("storage/" + n, d) for n, d in storage]
     if keys is not None:
         members.append(("keys/encryption.json", keys))
@@ -131,7 +143,7 @@ def _bundle_members(storage, keys=None):
 def test_a_consistent_bundle_is_read():
     from melorin.backup.bundle import _consume
 
-    out = _consume(_tar_stream(_bundle_members([("a/one", b"1"), ("b/two", b"22")])), None, False)
+    out = _consume(_tar_stream(_bundle_members([("a/one", b"1"), ("b/two", b"22")])), None, False, VERIFY_KEY)
     assert [e[0] for e in out.storage_entries] == ["a/one", "b/two"]
 
 
@@ -141,7 +153,7 @@ def test_an_uploaded_file_listed_twice_is_refused():
 
     stream = _tar_stream(_bundle_members([("a/one", b"1"), ("a/one", b"1")]))
     with pytest.raises(BackupError) as exc:
-        _consume(stream, None, False)
+        _consume(stream, None, False, VERIFY_KEY)
     assert exc.value.code == "unsafe_bundle"
 
 
@@ -150,7 +162,7 @@ def test_two_key_files_are_refused():
 
     members = _bundle_members([], keys=b"{}") + [("keys/encryption.json", b"{}")]
     with pytest.raises(BackupError) as exc:
-        _consume(_tar_stream(members), None, False)
+        _consume(_tar_stream(members), None, False, VERIFY_KEY)
     assert exc.value.code == "unsafe_bundle"
 
 
@@ -159,5 +171,5 @@ def test_a_deeply_nested_key_file_is_refused_cleanly():
 
     members = _bundle_members([], keys=b"[" * 100_000 + b"]" * 100_000)
     with pytest.raises(BackupError) as exc:
-        _consume(_tar_stream(members), None, False)
+        _consume(_tar_stream(members), None, False, VERIFY_KEY)
     assert exc.value.code == "bad_keys"

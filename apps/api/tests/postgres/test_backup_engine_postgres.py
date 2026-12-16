@@ -8,7 +8,7 @@ import os
 import subprocess
 
 import pytest
-from _backup_env import Env, needs_pg
+from _backup_env import Env, make_signing_key, needs_pg
 
 from melorin.backup import catalog, create
 from melorin.backup.bundle import read_bundle
@@ -211,3 +211,55 @@ async def test_a_backup_that_fails_after_the_bundle_exists_does_not_leave_it_inv
         await create.create_backup(env.cfg)
     assert _leftovers(env) == []
     assert catalog.list_backups(env.cfg.backup_dir) == []
+
+
+async def _forged(env: Env, tmp_path):
+    """What an attacker holding only the PUBLIC recipient (it is not a secret) can build: a bundle the identity decrypts, signed with their own key."""
+    attacker_key = tmp_path / "attacker-signing.key"
+    make_signing_key(attacker_key)
+    cfg = dataclasses.replace(env.cfg, signing_key_file=attacker_key, backup_dir=tmp_path / "forged")
+    return (await create.create_backup(cfg)).entry
+
+
+async def test_a_bundle_signed_by_another_key_is_refused_everywhere(env: Env, tmp_path):
+    from melorin.backup import restore
+    from melorin.backup.adopt import adopt_bundle
+
+    forged = await _forged(env, tmp_path)
+    with pytest.raises(BackupError) as exc:
+        read_bundle(forged.path, env.identity, None, extract_storage=False)
+    assert exc.value.code == "bundle_unauthentic"
+    fresh_cfg = dataclasses.replace(env.cfg, backup_dir=forged.path.parent)  # the forgery already sits in this server's catalog
+    with pytest.raises(BackupError) as exc2:
+        await restore.plan_restore(fresh_cfg, forged.name, env.identity)
+    assert exc2.value.code == "bundle_unauthentic"
+    with pytest.raises(BackupError) as exc3:
+        await restore.drill(fresh_cfg, forged.name, env.identity)
+    assert exc3.value.code == "bundle_unauthentic"
+    with pytest.raises(BackupError) as exc4:
+        adopt_bundle(dataclasses.replace(env.cfg, backup_dir=tmp_path / "nb"), forged.path, env.identity)
+    assert exc4.value.code == "bundle_unauthentic" and catalog.list_backups(tmp_path / "nb") == []
+
+
+async def test_a_genuine_bundle_needs_the_verify_key_from_somewhere(env: Env, tmp_path):
+    entry = (await create.create_backup(env.cfg)).entry
+    bare = tmp_path / "identity-without-the-line.txt"  # an operator who saved only the secret line of the identity file
+    bare.write_text("".join(line for line in env.identity.read_text().splitlines(keepends=True) if "verify-key" not in line))
+    with pytest.raises(BackupError) as exc:
+        read_bundle(entry.path, bare, None, extract_storage=False)
+    assert exc.value.code == "no_verify_key"
+    assert read_bundle(entry.path, bare, None, extract_storage=False, verify_key=env.public_key).signed_by  # given explicitly it works
+    # ...and a wrong age identity is still reported as a wrong identity, not as a missing verify key
+    other = tmp_path / "other.txt"
+    subprocess.run(["age-keygen", "-o", str(other)], check=True, capture_output=True)
+    with pytest.raises(BackupError) as exc2:
+        read_bundle(entry.path, other, None, extract_storage=False)
+    assert exc2.value.code == "identity_mismatch"
+
+
+async def test_a_backup_without_a_signing_key_fails_before_anything_is_dumped(env: Env):
+    for missing in (None, env.cfg.backup_dir / "nope.key"):
+        with pytest.raises(BackupError) as exc:
+            await create.create_backup(dataclasses.replace(env.cfg, signing_key_file=missing))
+        assert exc.value.code == "no_signing_key"
+    assert not list(env.cfg.backup_dir.glob(".work-*")) and not list(env.cfg.backup_dir.glob("melorin-*"))
