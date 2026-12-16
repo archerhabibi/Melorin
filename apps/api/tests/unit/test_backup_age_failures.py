@@ -29,7 +29,7 @@ def test_broken_pipe_reports_what_age_said(tmp_path: Path, monkeypatch: pytest.M
     dump.write_bytes(os.urandom(2_000_000))  # big enough that the pipe is certainly written to after age is gone
     sha = create.hashlib.sha256(dump.read_bytes()).hexdigest()
     with pytest.raises(BackupError) as exc:
-        create._write_bundle(tmp_path / "out.part", tmp_path / "recipients.txt", b"{}", dump, sha, tmp_path, [], None, 0.0)
+        create._write_bundle(tmp_path / "out.part", tmp_path / "recipients.txt", b"{}", b"{}", dump, sha, tmp_path, [], None, 0.0)
     assert exc.value.code == "encrypt_failed"
     assert "permission denied" in str(exc.value)
     assert "Broken pipe" not in str(exc.value)

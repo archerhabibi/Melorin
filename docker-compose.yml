@@ -117,7 +117,7 @@ services:
   secrets_init:
     image: postgres:16-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
     restart: "no"
-    command: ["sh", "-c", "mkdir -p /s/backup && for f in /s/backup/recipients.txt /s/metrics-token; do [ -f \"$$f\" ] || : > \"$$f\"; done"]
+    command: ["sh", "-c", "mkdir -p /s/backup && for f in /s/backup/recipients.txt /s/backup/signing-key.pem /s/metrics-token; do [ -f \"$$f\" ] || : > \"$$f\"; done"]
     volumes:
       - ./secrets:/s
     network_mode: none
@@ -137,6 +137,7 @@ services:
     volumes:
       - api_storage:/app/var
       - ./secrets/backup/recipients.txt:/run/melorin-backup/recipients.txt:ro
+      - ./secrets/backup/signing-key.pem:/run/melorin-backup/signing-key.pem:ro
     depends_on: {postgres: {condition: service_healthy}, redis: {condition: service_healthy}, migrate: {condition: service_completed_successfully}, secrets_init: {condition: service_completed_successfully}}
     networks: [backend]
     security_opt: [no-new-privileges:true]

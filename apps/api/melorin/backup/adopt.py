@@ -22,7 +22,9 @@ from melorin.backup.manifest import public_meta
 def adopt_bundle(cfg: BackupConfig, source: Path, identity: Path) -> catalog.BackupEntry:
     if not source.is_file():
         raise BackupError(f"bundle file not found: {source}", code="backup_not_found")
-    contents = read_bundle(source, identity, dest=None, extract_storage=False)  # raises on any damage or wrong key
+    contents = read_bundle(
+        source, identity, dest=None, extract_storage=False, verify_key=cfg.verify_key_bytes()
+    )  # raises on damage, wrong key, forgery
     manifest = contents.manifest
     sha = catalog.sha256_file(source)
     for entry in catalog.list_backups(cfg.backup_dir):

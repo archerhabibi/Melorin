@@ -1,4 +1,4 @@
-"""Reading a bundle: age-decrypt -> tar stream -> manifest first -> every component hashed against the manifest.
+"""Reading a bundle: age-decrypt -> tar stream -> manifest first -> its signature -> every component hashed against the manifest.
 
 The same reader serves ``verify`` (hash only, nothing written) and ``restore`` (components extracted into a work directory), so what
 ``verify`` proves is exactly what ``restore`` will consume.
@@ -16,6 +16,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from melorin.backup import signing
 from melorin.backup.errors import BackupError
 from melorin.backup.manifest import (
     DUMP_NAME,
@@ -40,6 +41,7 @@ class BundleContents:
     storage_dir: Path | None = None
     keys: dict[str, object] | None = None
     storage_entries: list[tuple[str, int, str]] = field(default_factory=list)
+    signed_by: str = ""  # id of the verify key the signature was checked against
 
 
 def safe_relative(name: str) -> str:
@@ -74,16 +76,25 @@ def _decrypt_error(returncode: int, stderr: str) -> BackupError:
     return BackupError(f"age could not decrypt the bundle (exit {returncode}): {text}", code="decrypt_failed")
 
 
-def read_bundle(bundle: Path, identity: Path, dest: Path | None = None, *, extract_storage: bool = True) -> BundleContents:
+def read_bundle(
+    bundle: Path, identity: Path, dest: Path | None = None, *, extract_storage: bool = True, verify_key: bytes | None = None
+) -> BundleContents:
     """Decrypt and fully verify ``bundle``. With ``dest`` the dump and (optionally) the storage files are written under it;
-    without ``dest`` everything is only hashed. Raises BackupError on any mismatch; never returns an unverified result."""
+    without ``dest`` everything is only hashed. Raises BackupError on any mismatch; never returns an unverified result.
+
+    ``verify_key`` is the public Ed25519 key the manifest's signature must match; without it the ``# melorin-backup-verify-key:`` line
+    of the identity file is used. A bundle is never read without one: age alone does not say who made the file."""
     age = require_tool("age")
     if not identity.is_file():
         raise BackupError(f"age identity file not found: {identity}", code="identity_missing")
+    if verify_key is None:
+        verify_key = signing.verify_key_from_identity(
+            identity
+        )  # may still be None: judged in ``_consume``, after age accepted the identity
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen([age, "--decrypt", "--identity", str(identity), str(bundle)], stdout=subprocess.PIPE, stderr=err)  # noqa: S603
         try:
-            contents = _consume(proc.stdout, dest, extract_storage)
+            contents = _consume(proc.stdout, dest, extract_storage, verify_key)
         except (tarfile.TarError, EOFError, OSError) as exc:
             proc.kill()
             proc.wait()
@@ -110,7 +121,7 @@ def read_bundle(bundle: Path, identity: Path, dest: Path | None = None, *, extra
     return contents
 
 
-def _consume(stream, dest: Path | None, extract_storage: bool) -> BundleContents:  # noqa: ANN001, C901
+def _consume(stream, dest: Path | None, extract_storage: bool, verify_key: bytes | None) -> BundleContents:  # noqa: ANN001, C901
     with tarfile.open(fileobj=stream, mode="r|") as tar:
         first = tar.next()
         if first is None or first.name != MANIFEST_NAME or not first.isreg():
@@ -118,12 +129,28 @@ def _consume(stream, dest: Path | None, extract_storage: bool) -> BundleContents
         if first.size > MAX_MANIFEST_BYTES:
             raise BackupError("manifest.json is implausibly large", code="bad_manifest")
         reader = tar.extractfile(first)
-        manifest = Manifest.from_json(reader.read() if reader else b"")
-        out = BundleContents(manifest=manifest)
+        manifest_raw = reader.read() if reader else b""
+        # the signature comes second and is judged BEFORE the manifest is parsed or anything else is read or written
+        if verify_key is None:  # only now: a wrong age identity must still be reported as a wrong identity
+            raise BackupError(
+                f"cannot tell who made this backup: the age identity file has no '{signing.VERIFY_KEY_LINE} <base64>' line and no verify key was given "
+                "(MELORIN_BACKUP_VERIFY_KEY or --verify-key). `melorin backup key` prints the key; add that line to your copy of the identity file",
+                code="no_verify_key",
+            )
+        signature = tar.next()
+        if signature is None or signature.name != signing.SIG_NAME or not signature.isreg() or signature.size > signing.MAX_SIG_BYTES:
+            raise BackupError(
+                "this backup is not signed (manifest.sig is not its second member): it was made by an older Melorin, or not by this installation",
+                code="bundle_unauthentic",
+            )
+        sig_reader = tar.extractfile(signature)
+        signing.check_signature(sig_reader.read() if sig_reader else b"", manifest_raw, verify_key)
+        manifest = Manifest.from_json(manifest_raw)
+        out = BundleContents(manifest=manifest, signed_by=signing.key_id(verify_key))
         seen_dump = False
         seen_paths: set[str] = set()  # one entry per path: a second one would silently overwrite the first while the manifest counts both
         for member in tar:
-            if member is first:  # TarFile.__iter__ replays the member already consumed by next()
+            if member is first or member is signature:  # TarFile.__iter__ replays the members already consumed by next()
                 continue
             if not member.isreg():
                 raise BackupError(f"unexpected non-file member in bundle: {member.name!r}", code="unsafe_bundle")
@@ -149,10 +176,15 @@ def _consume(stream, dest: Path | None, extract_storage: bool) -> BundleContents
             elif member.name == KEYS_NAME:
                 if out.keys is not None:
                     raise BackupError("bundle contains two key files", code="unsafe_bundle")
+                if not manifest.keys_included:
+                    raise BackupError("bundle carries encryption keys the manifest does not declare", code="unsafe_bundle")
                 if member.size > _MAX_KEYS_BYTES:
                     raise BackupError("key file is implausibly large", code="unsafe_bundle")
+                raw_keys = src.read()
+                if hashlib.sha256(raw_keys).hexdigest() != manifest.keys_sha256:
+                    raise BackupError("the key file does not match the manifest checksum", code="checksum_mismatch")
                 try:
-                    out.keys = json.loads(src.read())
+                    out.keys = json.loads(raw_keys)
                 except (ValueError, RecursionError) as exc:
                     raise BackupError("keys/encryption.json is not valid JSON", code="bad_keys") from exc
             elif member.name.startswith(STORAGE_PREFIX):

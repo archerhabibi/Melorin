@@ -279,6 +279,24 @@ if [ ! -s secrets/backup/recipients.txt ]; then
 fi
 chmod 755 secrets/backup
 set_kv MELORIN_BACKUP_RECIPIENT_FILE /run/melorin-backup/recipients.txt
+
+# The PRIVATE key that signs every bundle (design D10): without it a bundle forged with the public recipient above would decrypt and
+# restore like a real one. Kept apart from recipients.txt; only the 'backup' container (which creates bundles) ever sees it.
+if [ ! -s secrets/backup/signing-key.pem ]; then
+  openssl genpkey -algorithm ed25519 -out secrets/backup/signing-key.pem 2>/dev/null || fail "openssl genpkey failed; backups cannot be signed without a key."
+  NEW_BACKUP_KEY=1
+fi
+chmod 600 secrets/backup/signing-key.pem
+# The matching PUBLIC verify key goes on the host identity file as a comment line (age ignores '#' lines): a restore reads it from
+# there automatically. Skipped when the identity is not on this host (a careful operator moves it off); `melorin backup key` then
+# prints the same line for the operator's own copy.
+if [ -s secrets/backup/age-identity.txt ] && ! grep -q '^# melorin-backup-verify-key:' secrets/backup/age-identity.txt; then
+  VERIFY_KEY="$(openssl pkey -in secrets/backup/signing-key.pem -pubout -outform DER 2>/dev/null | tail -c 32 | base64 -w0)"
+  [ -n "$VERIFY_KEY" ] || fail "could not derive the backup verify key from the signing key."
+  printf '# melorin-backup-verify-key: %s\n' "$VERIFY_KEY" >> secrets/backup/age-identity.txt
+fi
+set_kv MELORIN_BACKUP_SIGNING_KEY_FILE /run/melorin-backup/signing-key.pem
+
 # Optional bootstrap value for operators who already have an off-site target.
 # It is intentionally not required: S3/rclone can be configured later in Admin.
 if [ -n "${BACKUP_OFFSITE_URI:-}" ]; then

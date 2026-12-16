@@ -27,7 +27,7 @@ from pathlib import Path
 import asyncpg
 
 from melorin._version import __version__
-from melorin.backup import catalog, lock
+from melorin.backup import catalog, lock, signing
 from melorin.backup.config import BackupConfig
 from melorin.backup.errors import BackupError
 from melorin.backup.manifest import (
@@ -162,6 +162,7 @@ def _write_bundle(
     part: Path,
     recipients: Path,
     manifest_bytes: bytes,
+    signature: bytes,
     dump: Path,
     dump_sha: str,
     storage_root: Path,
@@ -177,6 +178,7 @@ def _write_bundle(
         try:
             with tarfile.open(fileobj=proc.stdin, mode="w|", format=tarfile.PAX_FORMAT) as tar:
                 _tar_bytes(tar, MANIFEST_NAME, manifest_bytes, mtime)
+                _tar_bytes(tar, signing.SIG_NAME, signature, mtime)  # second: a reader judges it before anything else
                 _tar_file(tar, DUMP_NAME, dump, dump_sha, mtime)
                 for rel, _size, sha in sorted(entries):
                     _tar_file(tar, STORAGE_PREFIX + rel, storage_root / rel, sha, mtime)
@@ -251,6 +253,7 @@ async def _create_backup(cfg: BackupConfig, *, kind: str, note: str | None, now:
     if kind not in KINDS:
         raise BackupError(f"unknown backup kind {kind!r}", code="bad_kind")
     recipients = cfg.require_recipients()
+    signing_key = signing.load_signing_key(cfg.signing_key_file)  # before anything is dumped: a missing key fails the backup at once
     require_tool("age")
     target = parse_database_url(cfg.database_url)
     cfg.backup_dir.mkdir(parents=True, exist_ok=True)
@@ -297,6 +300,7 @@ async def _create_backup(cfg: BackupConfig, *, kind: str, note: str | None, now:
             storage_bytes=storage_bytes,
             storage_digest=storage_digest(storage_entries),
             db_bytes=facts.size_bytes,
+            keys_sha256=hashlib.sha256(keys_bytes).hexdigest() if keys_bytes is not None else "",
             keys_included=keys_bytes is not None,
             key_fingerprints=prints,
             note=note,
@@ -311,11 +315,13 @@ async def _create_backup(cfg: BackupConfig, *, kind: str, note: str | None, now:
             sum_path,
             final.with_name(name + catalog.META_SUFFIX + ".part"),
         ]  # the last one: ``write_json_atomic``'s temp file
+        manifest_bytes = manifest.to_json()
         await asyncio.to_thread(
             _write_bundle,
             part,
             recipients,
-            manifest.to_json(),
+            manifest_bytes,
+            signing.sign_manifest(signing_key, manifest_bytes),
             dump,
             dump_sha,
             work / "storage",

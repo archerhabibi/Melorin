@@ -16,7 +16,7 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-from melorin.backup import adopt, catalog, create, restore
+from melorin.backup import adopt, catalog, create, restore, signing
 from melorin.backup.config import BackupConfig
 from melorin.backup.errors import BackupError
 from melorin.backup.manifest import KINDS
@@ -91,9 +91,10 @@ def _cmd_verify(args: argparse.Namespace, cfg: BackupConfig) -> int:
     if args.identity:
         from melorin.backup.bundle import read_bundle
 
-        contents = read_bundle(entry.path, Path(args.identity), dest=None, extract_storage=False)
+        contents = read_bundle(entry.path, Path(args.identity), dest=None, extract_storage=False, verify_key=cfg.verify_key_bytes())
         _err(
-            f"{entry.name}: decrypted, manifest and all {contents.manifest.storage_files} files + dump match (rows: {contents.manifest.rows_total})"
+            f"{entry.name}: decrypted, signature {contents.signed_by} valid, manifest and all {contents.manifest.storage_files} files + dump match "
+            f"(rows: {contents.manifest.rows_total})"
         )
     return EXIT_OK
 
@@ -118,6 +119,18 @@ def _cmd_pin(args: argparse.Namespace, cfg: BackupConfig) -> int:
     entry = catalog.resolve(cfg.backup_dir, args.backup)
     catalog.set_pinned(entry, args.command == "pin")
     _err(f"{entry.name}: {'pinned' if args.command == 'pin' else 'unpinned'}")
+    return EXIT_OK
+
+
+def _cmd_key(args: argparse.Namespace, cfg: BackupConfig) -> int:
+    """The PUBLIC half of the signing key, ready to paste into an identity file (design D10). Needs no identity, no database."""
+    key = signing.load_signing_key(cfg.signing_key_file)
+    public = signing.public_bytes(key)
+    _err(
+        f"this installation signs every backup with key {signing.key_id(public)}; a restore trusts a bundle only when it carries that signature."
+    )
+    _err("add this line to the copy of the age identity file you use for restores (or set MELORIN_BACKUP_VERIFY_KEY to the same value):")
+    print(f"{signing.VERIFY_KEY_LINE} {signing.encode_verify_key(public)}", flush=True)
     return EXIT_OK
 
 
@@ -183,6 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("pin", "unpin"):
         pn = sub.add_parser(name, help=f"{name} a backup so retention never deletes it")
         pn.add_argument("backup")
+    sub.add_parser("key", help="print the verify key a restore needs to trust this installation's backups (design D10)")
     r = sub.add_parser("restore", help="restore a backup onto this installation (run by melorin.sh with the services stopped)")
     r.add_argument("action", choices=["plan", "apply", "verify-live", "rollback", "commit", "status"])
     r.add_argument("backup", nargs="?", default="latest")
@@ -200,6 +214,7 @@ _COMMANDS = {
     "prune": _cmd_prune,
     "pin": _cmd_pin,
     "unpin": _cmd_pin,
+    "key": _cmd_key,
     "restore": _cmd_restore,
 }
 
