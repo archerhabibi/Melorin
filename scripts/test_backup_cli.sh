@@ -148,10 +148,12 @@ compose() {
   base_compose "$@"
 }
 mv "$T/id.txt" secrets/backup/age-identity.txt
+PLAN_LATEST="$PLAN"; PLAN="${PLAN/20261202T020000Z/20261201T020000Z}"   # the plan of an imported file names that file
 run do_restore --from "$T/offsite.age" --yes
 [ "$RC" = 0 ] && cmp -s "$T/offsite.age" "$T/incoming" && order "cat > " "melorin.backup import" && order "melorin.backup import" "restore plan" \
   && grep -q "restore apply $fake_import_name" "$LOG" || fail "--from flow wrong: $(cat "$LOG")"
 echo "ok 12 --from copies, imports then restores"; reset
+PLAN="$PLAN_LATEST"
 
 # 13 the engine is killed after it started switching -> rolled back; killed before -> just restarted
 APPLY_RC=137 PHASE=swapping run do_restore latest --yes
@@ -237,4 +239,13 @@ FRONT_RC=1 run do_restore latest --yes
 [ "$RC" = 1 ] && called "restore rollback" && ! called "restore commit" || fail "a failed start must roll back (rc=$RC): $(cat "$LOG")"
 grep -q "alertmanager is unhealthy" "$T/warn.log" || fail "the compose error was swallowed: $(cat "$T/warn.log")"
 echo "ok 22 a failed service start shows why it failed"; reset
+# 23 what was checked and confirmed is what gets restored: `latest` must not be resolved a second time (a backup may finish in between)
+run do_restore latest --yes
+called "restore apply melorin-20261202T020000Z.mbk.age " || fail "apply did not receive the backup the plan showed: $(grep 'restore apply' "$LOG")"
+! called "restore apply latest" || fail "apply resolved 'latest' again"
+PLAN_SAVED="$PLAN"; PLAN='{ "unexpected": true }'
+run do_restore latest --yes
+[ "$RC" = 1 ] && ! called "compose stop" && ! called "restore apply" || fail "a plan that names no backup must change nothing (rc=$RC)"
+PLAN="$PLAN_SAVED"
+echo "ok 23 exactly the confirmed backup is restored"; reset
 echo "backup CLI tests passed"

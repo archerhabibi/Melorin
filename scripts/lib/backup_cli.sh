@@ -268,6 +268,11 @@ _do_restore() {
   info "Checking the backup (decrypting and verifying everything; nothing is changed yet)..."
   local plan
   plan="$(bk_engine_id "$idf" restore plan "$ref" "${flags[@]}")" || { err "The backup was refused (reason above). Nothing was changed."; return 1; }
+  # From here on use the exact file that was just checked and is shown below. `latest` is resolved again by every engine call, and the
+  # services keep running while the operator reads the summary: a scheduled backup finishing meanwhile (of the very damage being undone)
+  # would otherwise be restored in its place.
+  ref="$(printf '%s' "$plan" | bk_json_get backup)"
+  [[ "$ref" =~ ^melorin-[0-9]{8}T[0-9]{6}Z(-[0-9]+)?\.mbk\.age$ ]] || { err "Could not read which backup was checked. Nothing was changed."; return 1; }
   echo
   echo "  Backup        $(printf '%s' "$plan" | bk_json_get backup)"
   echo "  Taken         $(printf '%s' "$plan" | bk_json_get created_at)  ($(printf '%s' "$plan" | bk_json_get age_hours) hours ago)"
