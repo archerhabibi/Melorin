@@ -129,6 +129,9 @@ LAST_BAD=""
 # ------------------------------------------------------------------ 1) lock
 exec 9>var/deploy.lock
 if ! flock -n 9; then fail "another deploy is running (var/deploy.lock)"; exit 1; fi
+# the same lock `melorin restore` / `update` hold: a deploy must not migrate or restart services in the middle of a database swap
+exec 8>>var/.restore.lock
+if ! flock -n 8; then fail "a restore or update is running on this server (var/.restore.lock); deploy again when it finished"; exit 1; fi
 
 # ------------------------------------------------------------------ 2) ref
 [ -f .env ] || { fail ".env is missing; run the installer first"; exit 1; }

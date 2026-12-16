@@ -477,7 +477,7 @@ do_update() {
 # ---------------------------------------------------------------- 3) Edit .env
 apply_env() {
   if confirm "Apply now (recreate containers)?" y; then
-    compose up -d --force-recreate && ok "Applied." || err "Apply failed; see: compose logs"
+    bk_locked compose up -d --force-recreate && ok "Applied." || err "Apply failed; see: compose logs"
   else
     warn "Not applied yet. Run menu 5 -> restart to apply."
   fi
@@ -602,13 +602,13 @@ EOF
     read -r -p "Select: " c || return 0
     case "$c" in
       1) compose ps; pause ;;
-      2) compose up -d && ok "Started."; pause ;;
+      2) bk_locked compose up -d && ok "Started."; pause ;;
       3) confirm "Stop all services (the store goes offline)?" n && compose stop && ok "Stopped."; pause ;;
-      4) compose restart && ok "Restarted."; pause ;;
+      4) bk_locked compose restart && ok "Restarted."; pause ;;
       5|6) local svc
          echo "Services: $(compose config --services 2>/dev/null | tr '\n' ' ')"
          read -r -p "Service name (Enter = all): " svc || svc=""
-         if [ "$c" = 5 ]; then compose restart ${svc:+"$svc"} && ok "Restarted."; pause
+         if [ "$c" = 5 ]; then bk_locked compose restart ${svc:+"$svc"} && ok "Restarted."; pause
          else compose logs --tail=150 -f ${svc:+"$svc"}; fi ;;
       0|"") return 0 ;;
       *) warn "Invalid choice." ;;
@@ -777,7 +777,7 @@ case "$cmd" in
   backup)  do_backup "$@"; exit $? ;;
   restore) do_restore "$@"; exit $? ;;
   panel)   web_panel ;;
-  restart) installed && compose restart ;;
+  restart) installed && bk_locked compose restart ;;
   logs)    installed && compose logs --tail=150 -f ${1:+"$1"} ;;
   help|-h|--help) usage ;;
   *) usage >&2; exit 2 ;;
