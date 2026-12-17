@@ -50,6 +50,17 @@ class BackupConfig:
     redis_url: str = ""
     project_root: Path | None = None  # where alembic.ini lives; default = parent of the melorin package
 
+    def __post_init__(self) -> None:
+        # An operator may read 0 as "no limit", and ``catalog.prune`` reads it as "nothing is protected": with ``keep_min`` 0 every backup older
+        # than the retention goes, including the last ones when the scheduler has stalled (that is the case ``keep_min`` exists for). The panel
+        # refuses these values (``domain.backup_policy``); the engine reads its own environment, so it has to refuse them itself.
+        for field_name, value in (("retention_days", self.retention_days), ("keep_min", self.keep_min)):
+            if value < 1:
+                raise BackupError(
+                    f"MELORIN_BACKUP_{field_name.upper()} must be at least 1 (it is {value}): 0 or less would let retention delete every backup",
+                    code="bad_config",
+                )
+
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> BackupConfig:
         """Read the engine's own ``MELORIN_*`` variables straight from the environment.
