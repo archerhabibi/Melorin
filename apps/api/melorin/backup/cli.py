@@ -100,7 +100,7 @@ def _cmd_verify(args: argparse.Namespace, cfg: BackupConfig) -> int:
 
 
 def _cmd_import(args: argparse.Namespace, cfg: BackupConfig) -> int:
-    entry = adopt.adopt_bundle(cfg, Path(args.file), Path(args.identity))
+    entry = asyncio.run(adopt.adopt_locked(cfg, Path(args.file), Path(args.identity)))
     _err(f"imported {entry.name} ({_human_size(entry.size)}, created {entry.created_at:%Y-%m-%d %H:%M}Z)")
     print(entry.name, flush=True)
     return EXIT_OK

@@ -11,7 +11,9 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import shutil
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -25,6 +27,7 @@ META_SUFFIX = ".meta.json"
 SUM_SUFFIX = ".sha256"
 _USER_KINDS = ("scheduled", "manual")
 _SAFETY_KINDS = ("pre-restore", "pre-update")
+_CREATE_WORK_RE = re.compile(r"\.work-\d{8}T\d{6}Z-")
 _LEFTOVER_AGE = dt.timedelta(hours=24)
 
 
@@ -171,17 +174,21 @@ def prune(cfg: BackupConfig, *, dry_run: bool = False, now: dt.datetime | None =
 
 
 def sweep_leftovers(backup_dir: Path, now: float | None = None) -> int:
-    """Delete ``.part`` files and ``.work-*`` directories a crashed run left behind (older than a day, so a live run is never touched)."""
-    import time
+    """Delete what a killed run left behind. The caller MUST hold the ``create`` lock.
 
+    ``melorin-*.part`` files and ``.work-<stamp>`` directories are only ever written under that lock (by ``create`` and ``import``), so
+    whoever holds it knows their owner is dead: they go at once (a work directory holds an unencrypted copy of the whole database).
+    A ``.work-drill-*`` directory belongs to a restore drill, which does not take the lock: it goes after a day.
+    """
     if not backup_dir.is_dir():
         return 0
     limit = (now if now is not None else time.time()) - _LEFTOVER_AGE.total_seconds()
     removed = 0
     for p in backup_dir.iterdir():
-        stale = p.name.endswith(".part") or p.name.startswith(".work-")
+        owned = (p.name.startswith("melorin-") and p.name.endswith(".part")) or _CREATE_WORK_RE.match(p.name) is not None
+        aged = p.name.startswith(".work-") or p.name.endswith(".part")
         try:
-            if stale and p.stat().st_mtime < limit:
+            if owned or (aged and p.stat().st_mtime < limit):
                 shutil.rmtree(p) if p.is_dir() else p.unlink()
                 removed += 1
         except OSError:

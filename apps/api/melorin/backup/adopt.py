@@ -6,17 +6,24 @@ decrypted or does not match its manifest is never adopted.
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import errno
 import shutil
 from pathlib import Path
 
-from melorin.backup import catalog
+from melorin.backup import catalog, lock
 from melorin.backup.bundle import read_bundle
 from melorin.backup.config import BackupConfig
 from melorin.backup.create import _unique_name
 from melorin.backup.errors import BackupError
 from melorin.backup.manifest import public_meta
+
+
+async def adopt_locked(cfg: BackupConfig, source: Path, identity: Path) -> catalog.BackupEntry:
+    """``adopt_bundle`` under the ``create`` lock: its ``.part`` file must not be swept as the leftover of a dead run."""
+    async with lock.hold(cfg.backup_dir, "create"):
+        return await asyncio.to_thread(adopt_bundle, cfg, source, identity)
 
 
 def adopt_bundle(cfg: BackupConfig, source: Path, identity: Path) -> catalog.BackupEntry:
