@@ -215,8 +215,6 @@ def _consume(stream, dest: Path | None, extract_storage: bool, verify_keys: tupl
         raise BackupError("uploaded files do not match the manifest (missing, extra or altered files)", code="checksum_mismatch")
     if manifest.keys_included and out.keys is None:
         raise BackupError("manifest promises encryption keys but the bundle has none", code="bundle_damaged")
-    if not manifest.keys_included and out.keys is not None:
-        raise BackupError("bundle carries encryption keys the manifest does not declare", code="unsafe_bundle")
     if extract_storage and dest is not None and out.storage_dir is None:
         out.storage_dir = dest / "storage"
         out.storage_dir.mkdir(parents=True, exist_ok=True)
