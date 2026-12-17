@@ -399,6 +399,16 @@ describe('backups screen', () => {
     expect(screen.queryByRole('dialog', { name: /دانلود پشتیبان/ })).toBeNull();
   });
 
+  it('says the download link lasts about a minute, as long as the server keeps the ticket valid (F-011)', async () => {
+    const name = 'melorin-20261203T020000Z.mbk.age';
+    setup();
+    await userEvent.click(await screen.findByRole('button', { name: `دانلود ${name}` }));
+    const drawer = await screen.findByRole('dialog', { name: /دانلود پشتیبان/ });
+    // The ticket lives 60 s (_TICKET_TTL in modules/admin/backups.py); "a few minutes" would send the admin to an expired link.
+    expect(drawer).toHaveTextContent('حدود یک دقیقه');
+    expect(drawer).not.toHaveTextContent('چند دقیقه');
+  });
+
   it('offers a retry when the overview cannot be loaded', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json({ error: { code: 'X', message: 'x' } }, 500));
     render(<BackupsView api={{ base: 'http://core.test' }} toast={vi.fn()} />);
