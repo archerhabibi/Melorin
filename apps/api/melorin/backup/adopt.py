@@ -43,8 +43,7 @@ def _copy_verified(source: Path, part: Path, sha: str) -> None:
         os.fsync(dst.fileno())
     if catalog.sha256_file(part) != sha:
         raise BackupError(
-            "the imported copy does not match the bundle that was verified (the file changed or the disk is damaged); "
-            "nothing was imported",
+            "the imported copy does not match the bundle that was verified (the file changed or the disk is damaged); nothing was imported",
             code="bundle_damaged",
         )
 
