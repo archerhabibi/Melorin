@@ -1,7 +1,7 @@
 # Backup/Restore Review — Progress
 
 - Workdir (server): /root/melorin-py   (path also in ~/.melorin-review/WORKDIR)
-- Branch: review/backup-restore-complete-2026-12-14   Everything up to 9075fa9e is pushed (17 Dec 2026). Later commits are local until pushed: pushing needs a GitHub token, passed for that one command only as `GITHUB_TOKEN` with `GIT_ASKPASS=~/.melorin-review/askpass.sh` (never in the remote URL, a file or a commit)
+- Branch: review/backup-restore-complete-2026-12-14   Everything up to 964836c0 is pushed (17 Dec 2026). Commits made after that stay local until pushed: pushing needs a GitHub token, passed for that one command only as `GITHUB_TOKEN` with `GIT_ASKPASS=~/.melorin-review/askpass.sh` (never in the remote URL, a file or a commit)
 - Python venv for tests: ~/.melorin-review/venv   Test logs: ~/.melorin-review/logs/   PG/Redis test runner: ~/.melorin-review/run_pg_tests.sh (add `TEST_REDIS_URL=redis://127.0.0.1:6399/0`)
 - Long commands (> ~60 s) must run detached (`setsid nohup … &`) and be polled: the MCP connection drops on long synchronous calls and kills the command.
 
@@ -11,7 +11,7 @@
 | ۱ نقشه‌برداری | تمام (stack: compose + PostgreSQL 16 + age + Ed25519؛ موتور `melorin.backup`، CLI در `melorin.sh`، API/worker/پنل ادمین؛ طراحی در `docs/designs/backup-restore-v1.md`) |
 | ۲ بازبینی ایستا | تمام برای موتور و CLI: `bundle.py`، `lock.py`، `restore.py`، `create.py`، `signing.py`، `pg.py`، `catalog.py`، `config.py`، `cli.py`، `scripts/lib/backup_cli.sh` (ارکستراسیون `melorin restore`)، `modules/admin/backups.py`، منطق پنل (`backups.ts`) و تطبیق مستندات (نام متغیرهای محیطی و پرچم‌ها با کد یکی است). `adopt.py` و `manifest.py` هم کامل خوانده شدند (F-008، F-009، F-010)؛ مانده: `BackupsView.tsx` فقط برای الگوهای خطرناک جست‌وجو شد (تست‌های وب روی سرور اجرا نمی‌شوند: Node نصب نیست) |
 | ۳ اعتبارسنجی Docker | تمام: PG/Redis واقعی ✔، e2e پایه ✔، e2e کامل ✔، و شکست‌های عمدی زنده ✔ (kill -9، دیسک پر، دو restore هم‌زمان؛ جزئیات پایین) |
-| ۴ اصلاح | F-001، F-002، F-004، F-005، F-006، F-007، F-008 رفع شد؛ F-003، F-009، F-010 (همه P3) باز (F-003 تصمیمش با صاحب پروژه) |
+| ۴ اصلاح | F-001، F-002، F-004 تا F-010 رفع شد؛ فقط F-003 (P3) باز است و تصمیمش با صاحب پروژه |
 
 ## یافته‌ها
 | id | شدت | فایل:خط | شرح | وضعیت |
@@ -24,8 +24,8 @@
 | F-006 | P3 | apps/api/melorin/backup/create.py (`_write_bundle`, `_dump`) | وقتی دیسک درست بعد از بررسی فضای آزاد پر می‌شد (روی سرور دیده شد)، backup تمیز شکست می‌خورد ولی با کد `encrypt_failed`/`dump_failed` که اپراتور را سراغ کلید و recipient می‌فرستد نه دیسک. | رفع شد: «no space left on device» در خروجی age/pg_dump ← `disk_full` (5 تست؛ commit 6fcd880c) |
 | F-007 | P3 | apps/api/melorin/backup/catalog.py (`resolve`) | docstring می‌گفت «یا مسیر بندل» ولی فقط نام فایل (آخرین جزء مسیر) داخل پوشهٔ backup جست‌وجو می‌شود؛ بندلِ بیرون از پوشه باید با `import` اضافه شود (رفتار درست است). | docstring اصلاح شد (6fcd880c) |
 | F-008 | P3 | apps/api/melorin/backup/manifest.py (`from_json`) | اعداد manifest با `int()` پذیرفته می‌شدند: `Infinity`/`1e999` (که `json.loads` می‌پذیرد) `OverflowError` می‌داد و از مسیر `BackupError` بیرون می‌زد؛ همچنین منفی، `true`، `1.9` و `"keys_included": "false"` بی‌صدا قبول می‌شدند. **روی سرور بازتولید شد.** (امضا پیش از parse بررسی می‌شود، پس فقط امضاکننده می‌تواند چنین manifestی بسازد؛ شدت پایین.) | رفع شد: `_count`/`_flag` سخت‌گیر (عدد صحیح غیرمنفی، boolean واقعی)؛ 52 تست جدید در `test_backup_manifest_numbers.py`؛ commit 9075fa9e |
-| F-009 | P3 | apps/api/melorin/backup/adopt.py:50-52 | `adopt_bundle` بندل را با `read_bundle` تأیید و sha256 را حساب می‌کند، ولی بعد با `shutil.copyfile` کپی می‌کند و کپی را دوباره با آن sha نمی‌سنجد (فایل مبدأ بین تأیید و کپی عوض شود یا کپی روی دیسک خراب شود، sidecar sha غلطی دارد). همچنین فایل با umask پیش‌فرض ساخته و بعد `chmod 0600` می‌شود (بندل age-رمزنگاری‌شده است، پس نشت راز نیست). رفع پیشنهادی: بعد از کپی `sha256_file(part)` با `sha` مقایسه شود (`bundle_damaged`) و فایل با `os.open(..., 0o600)` ساخته شود. | باز |
-| F-010 | P3 | apps/api/melorin/backup/adopt.py:41 | نام فایل از `created_at` با پسوند `Z` ساخته می‌شود ولی `created_at` به UTC تبدیل نمی‌شود؛ `_aware_iso` هر offsetی را می‌پذیرد. فقط نام ظاهری اشتباه می‌شود (بندل‌های خود Melorin همیشه UTC‌اند). رفع: `.astimezone(dt.timezone.utc)` پیش از قالب‌بندی. | باز |
+| F-009 | P3 | apps/api/melorin/backup/adopt.py:50-52 | `adopt_bundle` بندل را با `read_bundle` تأیید و sha256 را حساب می‌کند، ولی بعد با `shutil.copyfile` کپی می‌کند و کپی را دوباره با آن sha نمی‌سنجد (فایل مبدأ بین تأیید و کپی عوض شود یا کپی روی دیسک خراب شود، sidecar sha غلطی دارد). همچنین فایل با umask پیش‌فرض ساخته و بعد `chmod 0600` می‌شود (بندل age-رمزنگاری‌شده است، پس نشت راز نیست). رفع پیشنهادی: بعد از کپی `sha256_file(part)` با `sha` مقایسه شود (`bundle_damaged`) و فایل با `os.open(..., 0o600)` ساخته شود. | رفع شد: `_copy_verified` (فایل با `O_EXCL` و mode 0600 از اولین بایت، `fsync`، سپس `sha256_file(part)` با sha تأییدشده مقایسه می‌شود؛ ناهمخوانی ← `bundle_damaged` و هیچ فایلی نمی‌ماند؛ `tests/unit/test_backup_adopt_copy.py`؛ commit 964836c0) |
+| F-010 | P3 | apps/api/melorin/backup/adopt.py:41 | نام فایل از `created_at` با پسوند `Z` ساخته می‌شود ولی `created_at` به UTC تبدیل نمی‌شود؛ `_aware_iso` هر offsetی را می‌پذیرد. فقط نام ظاهری اشتباه می‌شود (بندل‌های خود Melorin همیشه UTC‌اند). رفع: `.astimezone(dt.timezone.utc)` پیش از قالب‌بندی. | رفع شد: نام از زمان UTC ساخته می‌شود (sidecar همان `created_at` خود manifest را نگه می‌دارد؛ تست با `+03:30` ← `…T070000Z`؛ commit 964836c0) |
 
 ### بررسی‌شده و مشکلی نیست (برای اینکه دوباره کاوش نشود)
 - `create.py:279` شرط فضای آزاد: بعد از کپی uploads اجرا می‌شود، پس باقی‌ماندهٔ دیسک را برابر dump + بندل می‌سنجد؛ کران درست است. (روی سرور: پوشهٔ ۱۰۰MB با ۳۰MB آپلود و ۱۹MB دیتابیس ← رد تمیز با `disk_full`.)
@@ -55,6 +55,8 @@
 | زنده: دو `restore apply` هم‌زمان (tmpfs ۶۰۰MB، دیتابیس ۴۰هزار از ۱۰۰هزار ردیف خراب‌شده) | دومی ۲ ثانیه بعد از اولی | قبول: دومی در ۰٫۴ ثانیه با `busy` و exit 2 رد شد؛ اولی `swapped` شد و ۴۰٬۰۰۰ ← ۱۰۰٬۰۰۰ ردیف؛ نسخهٔ قبلی (`…_pre_restore_…`) تا `commit` ماند و با commit پاک شد. (در tmpfs ۱۹۰MB خود restore هم با «فضای کافی نیست: ۱۷۶MiB لازم، ۱۵۹MiB موجود» تمیز رد شد.) |
 | اعداد manifest (F-008) | `pytest tests/unit/test_backup_manifest_numbers.py tests/unit/test_backup_manifest_bundle.py` | قبول: 79 passed (قبل از رفع `Infinity` قرمز بود: OverflowError) |
 | بازگشت‌پذیری بعد از F-008 | واحد/قرارداد/HTTP/service مرتبط + PG/Redis واقعی | قبول: 503 passed و 52 passed (126 ثانیه) |
+| adopt: کپی خصوصی، sha کپی، نام UTC (F-009/F-010) | `pytest tests/unit/test_backup_adopt_copy.py` | قبول: 4 passed (2 تا قبل از رفع قرمز بودند: «DID NOT RAISE BackupError»؛ نام +03:30) |
+| بازگشت‌پذیری بعد از F-009/F-010 | واحد/قرارداد/HTTP/service مرتبط (`-k adopt` هم) + PG/Redis واقعی | قبول: 509 passed (49 ثانیه) و 52 passed (127 ثانیه) |
 
 ## تغییرات سرور
 - clone یک‌باره‌ی ریپو در /root/melorin-py (هیچ کپی قبلی روی سرور نبود).
@@ -64,7 +66,7 @@
 - کانتینرها/volumeهای `melorin-e2e-*` را خود اسکریپت e2e پاک می‌کند (بعد از اجرا: صفر).
 
 ## گام بعدی
-1. push انجام شد (۱۷ دسامبر)؛ PR به main باز است یا باید باز شود (merge با صاحب پروژه). توکنِ پیست‌شده در چت باید revoke شود.
+1. PR به main باز است یا باید باز شود؛ merge با صاحب پروژه (پیشنهاد، نه اجرا). توکنِ پیست‌شده در چت باید revoke شود.
 2. تصمیم دربارهٔ F-003 (ایندکس یکتای جزئی + 409، یا advisory lock؛ هر دو باید با کار worker هم‌خوان شوند).
-3. F-009 و F-010 (adopt.py، هر دو P3) را با تست PG رفع کن؛ اگر وقت شد: اجرای تست‌های وب (`apps/admin-web`) روی ماشینی که Node دارد.
-4. پاک‌سازی سرور در پایان: کانتینرهای `melorin-review-*`، swap، و (فقط با اجازهٔ صریح) شاخه‌های اضافهٔ backup/restore که در گزارش ۱۲-۰۳ خواسته شده پاک شوند.
+3. اگر وقت شد: اجرای تست‌های وب (`apps/admin-web`) روی ماشینی که Node دارد (`BackupsView.tsx` فقط با جست‌وجو بازبینی شد).
+4. پاک‌سازی سرور در پایان: کانتینرهای `melorin-review-*`، swap (`/swapfile-melorin-review`) و (فقط با اجازهٔ صریح) شاخه‌های اضافهٔ backup/restore که در گزارش ۱۲-۰۳ خواسته شده پاک شوند.
