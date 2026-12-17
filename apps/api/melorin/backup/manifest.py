@@ -33,6 +33,20 @@ def _aware_iso(value: str) -> str:
     return value
 
 
+def _count(value: object, name: str) -> int:
+    """``value`` as a non-negative integer, strictly: a float (``Infinity`` raised OverflowError in ``int``), a boolean, a string or a
+    negative number is refused, because sizes and counts feed the disk check and the checksum comparison."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{name} must be a non-negative integer, got {value!r}")
+    return value
+
+
+def _flag(value: object, name: str) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError(f"{name} must be true or false, got {value!r}")
+    return value
+
+
 @dataclass(frozen=True)
 class Manifest:
     created_at: str  # ISO-8601 UTC, second precision
@@ -93,14 +107,14 @@ class Manifest:
                 alembic_revision=str(data["alembic_revision"]),
                 pg_server_version=str(data["pg_server_version"]),
                 dump_sha256=str(data["dump_sha256"]),
-                dump_size=int(data["dump_size"]),
-                row_counts={str(k): int(v) for k, v in dict(data["row_counts"]).items()},
-                storage_files=int(data["storage_files"]),
-                storage_bytes=int(data["storage_bytes"]),
+                dump_size=_count(data["dump_size"], "dump_size"),
+                row_counts={str(k): _count(v, f"row_counts.{k}") for k, v in dict(data["row_counts"]).items()},
+                storage_files=_count(data["storage_files"], "storage_files"),
+                storage_bytes=_count(data["storage_bytes"], "storage_bytes"),
                 storage_digest=str(data["storage_digest"]),
-                keys_included=bool(data["keys_included"]),
+                keys_included=_flag(data["keys_included"], "keys_included"),
                 key_fingerprints=[str(x) for x in data.get("key_fingerprints", [])],
-                db_bytes=max(0, int(data.get("db_bytes", 0))),
+                db_bytes=_count(data.get("db_bytes", 0), "db_bytes"),
                 keys_sha256=str(data.get("keys_sha256", "")),
                 note=None if data.get("note") is None else str(data["note"]),
                 format_version=version,
