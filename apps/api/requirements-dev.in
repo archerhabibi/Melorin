@@ -1,12 +1,12 @@
 # Developer and CI tooling on top of the runtime set (never installed in the production image). Re-lock with
 #   scripts/lock_requirements.sh
 -r requirements.in
-pytest==9.1.1
-pytest-asyncio==1.4.0
+pytest==9.2.0
+pytest-asyncio==1.5.0
 pytest-cov==7.1.0
-hypothesis==6.170.17  # PostgreSQL property tests for ledger invariants
+hypothesis==6.173.3  # PostgreSQL property tests for ledger invariants
 ruff==0.9.2
-import-linter==2.15
+import-linter==2.17
 jinja2==3.1.6  # renders infra/sub-template in tests/test_sub_template.py (T-W04)
-pytest-xdist==3.8.0  # parallel test lane (T-R03): CI runs `pytest -n auto`
+pytest-xdist==3.9.0  # parallel test lane (T-R03): CI runs `pytest -n auto`
 mypy==2.4.1  # hash-locked here instead of an ad-hoc `pip install` in CI (T-R09)
