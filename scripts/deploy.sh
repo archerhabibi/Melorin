@@ -195,6 +195,15 @@ rollback() {
 
 git -c advice.detachedHead=false checkout --quiet --detach "$TARGET"
 
+# backups are signed (design D10): a server without a signing key gets one now, or every backup after this deploy would fail
+if [ -f scripts/lib/backup_keys.sh ] && [ -d secrets/backup ]; then
+  # shellcheck source=lib/backup_keys.sh
+  . scripts/lib/backup_keys.sh
+  BK_IDENTITY_CHANGED=0
+  bk_ensure_signing_key secrets/backup || warn "could not set up the backup signing key (needs root): run 'melorin install' on this server"
+  if [ "$BK_IDENTITY_CHANGED" = 1 ]; then warn "copy secrets/backup/age-identity.txt off this server again: it now names the backup signing key"; fi
+fi
+
 # ------------------------------------------------------------------ 4-6) build, migrate, up
 # Local builds happen on the production host while the old stack is still serving: build two images at a time, not all at once,
 # so a 4 GB host keeps headroom (override with COMPOSE_PARALLEL_LIMIT). Registry mode skips the build entirely.

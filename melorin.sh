@@ -35,6 +35,8 @@ fi
 . "$APP_DIR/scripts/lib/common.sh"
 # shellcheck source=scripts/lib/backup_cli.sh
 . "$APP_DIR/scripts/lib/backup_cli.sh"
+# shellcheck source=scripts/lib/backup_keys.sh
+. "$APP_DIR/scripts/lib/backup_keys.sh"
 REPO_URL="${MELORIN_REPO_URL:-https://github.com/archerhabibi/melorin-py.git}"
 LINK="/usr/local/bin/melorin"
 trap ':' INT   # Ctrl-C stops a running child (e.g. logs) but keeps the menu alive
@@ -457,6 +459,11 @@ do_update() {
   done
   # A manual update builds on this host: stop pointing the stack at registry images of an older commit (see scripts/deploy.sh).
   if [ -n "$(env_get MELORIN_IMAGE_TAG)" ]; then env_set MELORIN_IMAGE_TAG local; fi
+  # backups are signed (design D10): the key must exist BEFORE the pre-update backup below, or docker would put a directory in its place
+  local BK_IDENTITY_CHANGED=0
+  mkdir -p secrets/backup && bk_ensure_signing_key secrets/backup \
+    || { err "Could not set up the backup signing key in $APP_DIR/secrets/backup - nothing was migrated."; return 1; }
+  if [ "$BK_IDENTITY_CHANGED" = 1 ]; then warn "Copy secrets/backup/age-identity.txt off this server again: it now names the backup signing key."; fi
   compose build                          || { err "Build failed."; return 1; }
   # Never migrate without a restore point (audit V-020): take an encrypted backup with the CURRENT stack first (--no-deps: the new
   # migrate service must not run before it). Set MELORIN_SKIP_PRE_UPDATE_BACKUP=1 only if you have a fresh backup elsewhere.

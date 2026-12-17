@@ -293,6 +293,11 @@ BK_IDENTITY_CHANGED=0; bk_ensure_signing_key "$K" || fail "second run failed"
 [ "$BK_IDENTITY_CHANGED" = 0 ] && [ "$(grep -c '^# melorin-backup-verify-key: ' "$K/age-identity.txt")" = 1 ] || fail "not idempotent"
 rm -f "$K/signing-key.pem"; bk_ensure_signing_key "$K" || fail "a new key after a lost one failed"
 [ "$(grep -c '^# melorin-backup-verify-key: ' "$K/age-identity.txt")" = 2 ] || fail "the old verify line must be kept and the new one added"
-unset -f chown
 echo "ok 26 the signing key belongs to the container user and the identity names every key"
+# 27 `docker compose run` without the key file leaves an empty directory in its place: the setup must repair that, not trust it
+rm -f "$K/signing-key.pem"; mkdir "$K/signing-key.pem"
+bk_ensure_signing_key "$K" || fail "a directory in place of the key was not repaired"
+[ -f "$K/signing-key.pem" ] && [ -s "$K/signing-key.pem" ] || fail "no key file after the repair"
+unset -f chown
+echo "ok 27 a directory docker left in place of the key is replaced by a key"
 echo "backup CLI tests passed"

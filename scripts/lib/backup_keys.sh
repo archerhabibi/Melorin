@@ -10,6 +10,8 @@ BK_CONTAINER_UID=10001 # apps/api/Dockerfile: `useradd --uid 10001 appuser`
 # Sets BK_IDENTITY_CHANGED=1 when the identity file got a new line (the operator's off-server copy is then out of date).
 bk_ensure_signing_key() {
   local key="$1/signing-key.pem" id="$1/age-identity.txt" pub line
+  # `docker compose run/up` without the file puts an empty DIRECTORY at the mount source, and `-s` calls a directory non-empty
+  if [ -d "$key" ]; then rmdir "$key" || return 1; fi
   if [ ! -s "$key" ]; then
     openssl genpkey -algorithm ed25519 -out "$key" 2>/dev/null || return 1
   fi
@@ -23,5 +25,6 @@ bk_ensure_signing_key() {
   # never glue the comment onto the private key line of a file that lost its final newline
   [ -z "$(tail -c1 "$id")" ] || printf '\n' >>"$id" || return 1
   printf '%s\n' "$line" >>"$id" || return 1
+  # shellcheck disable=SC2034  # read by the callers
   BK_IDENTITY_CHANGED=1
 }
