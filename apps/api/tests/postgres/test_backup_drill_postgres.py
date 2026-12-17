@@ -103,3 +103,23 @@ def test_latest_drill_script_picks_the_newest_bundle_from_a_directory(env: Env, 
     )
     assert out.returncode == 0, out.stdout + out.stderr
     assert "RESTORE DRILL OK" in (tmp_path / "drill.log").read_text() and newest.name in out.stdout
+
+
+async def test_drill_removes_scratch_databases_that_a_killed_drill_left_behind(env: Env):
+    """A drill killed with SIGKILL never reaches its ``finally``: its scratch database, a full copy of the data, used to stay forever."""
+    from _backup_env import _admin_exec
+
+    now = dt.datetime.now(dt.timezone.utc)
+    stale = f"melorin_restore_drill_{now - dt.timedelta(days=3):%Y%m%dT%H%M%SZ}_aaaaaaaaaaaa"
+    running = f"melorin_restore_drill_{now - dt.timedelta(minutes=5):%Y%m%dT%H%M%SZ}_bbbbbbbbbbbb"  # another drill, still working
+    by_hand = "melorin_restore_drill_made_by_hand"  # not ours to judge
+    names = (stale, running, by_hand)
+    try:
+        for name in names:
+            await _admin_exec(env.admin_url, f'create database "{name}"')
+        entry = (await create.create_backup(env.cfg)).entry
+        await restore.drill(env.cfg, entry.name, env.identity)
+        assert await _drill_dbs(env) == {running, by_hand}
+    finally:
+        for name in names:
+            await _admin_exec(env.admin_url, f'drop database if exists "{name}" with (force)')

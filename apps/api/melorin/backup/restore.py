@@ -43,6 +43,8 @@ from melorin.backup.pg import DbTarget, parse_database_url, pg_client, pg_enviro
 STATE_NAME = ".restore-state.json"
 _FREE_MARGIN = 128 * 1024 * 1024
 _LEFTOVER_RE = re.compile(r"_(pre_restore|restore_failed|restore_tmp)_\d{8}T\d{6}Z$")
+_DRILL_DB_RE = re.compile(r"^melorin_restore_drill_(\d{8}T\d{6}Z)_[0-9a-f]{12}$")  # the stamp says when the drill started
+_DRILL_DB_STALE = dt.timedelta(hours=24)  # same as the ``.work-drill-*`` folders (catalog.sweep_leftovers): no drill takes that long
 _OLD_DB_RE = re.compile(r"_pre_restore_\d{8}T\d{6}Z$")
 _SCRATCH_DB_RE = re.compile(r"_restore_tmp_\d{8}T\d{6}Z$")
 _STAGE_RE = re.compile(r"\.restore-\d{8}T\d{6}Z")  # the staging folder of one apply, named after ``_stamp()``
@@ -397,6 +399,23 @@ async def _purge_leftovers(conn: asyncpg.Connection, live: str) -> list[str]:
     return dropped
 
 
+async def _sweep_old_drill_databases(conn: asyncpg.Connection, now: dt.datetime) -> list[str]:
+    """Drop scratch databases of drills that died without cleaning up (SIGKILL, OOM, power cut): each is a full copy of the data.
+
+    Only names this module generates are judged, and only when their own start stamp is a day old, so a drill that is running right now,
+    or a database somebody made by hand under a similar name, is never touched."""
+    dropped = []
+    for row in await conn.fetch("select datname from pg_database where datname like $1", r"melorin\_restore\_drill\_%"):
+        match = _DRILL_DB_RE.match(row["datname"])
+        if match is None:
+            continue
+        started = dt.datetime.strptime(match.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=dt.timezone.utc)
+        if now - started > _DRILL_DB_STALE:
+            await _drop(conn, row["datname"])
+            dropped.append(row["datname"])
+    return dropped
+
+
 async def _pg_restore(cfg: BackupConfig, scratch: str, dump: Path, server_major: int) -> None:
     target = parse_database_url(cfg.database_url)
     client = pg_client("pg_restore", server_major)
@@ -702,7 +721,8 @@ async def drill(cfg: BackupConfig, ref: str | None, identity: Path, *, max_age_h
     # in the backup folder, not /tmp: the containers mount a small tmpfs there and a real dump would not fit
     cfg.backup_dir.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=".work-drill-", dir=cfg.backup_dir))
-    scratch = f"melorin_restore_drill_{secrets.token_hex(6)}"
+    started_at = dt.datetime.now(dt.timezone.utc)
+    scratch = f"melorin_restore_drill_{started_at:%Y%m%dT%H%M%SZ}_{secrets.token_hex(6)}"
     conn: asyncpg.Connection | None = None
     try:
         contents = await asyncio.to_thread(
@@ -712,6 +732,8 @@ async def drill(cfg: BackupConfig, ref: str | None, identity: Path, *, max_age_h
         _alembic_state(cfg, m.alembic_revision)
         assert contents.dump_path is not None
         conn = await _admin(cfg)
+        with contextlib.suppress(Exception):  # housekeeping must never fail the drill it precedes
+            await _sweep_old_drill_databases(conn, started_at)
         major = int(await conn.fetchval("show server_version_num")) // 10000
         await _create_scratch(conn, parse_database_url(cfg.database_url).dbname, scratch, strict=False)
         await _pg_restore(cfg, scratch, contents.dump_path, major)
