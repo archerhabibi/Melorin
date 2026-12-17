@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import io
 import shutil
@@ -29,7 +30,8 @@ async def test_import_with_identity_on_stdin(env: Env, tmp_path, monkeypatch, ca
     catalog.delete_backup(made)
     monkeypatch.setattr(cli.BackupConfig, "from_env", classmethod(lambda cls: env.cfg))
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(env.identity.read_bytes())))
-    assert cli.main(["import", str(outside), "--identity", "-"]) == cli.EXIT_OK
+    # cli.main() runs its own asyncio.run(): from inside this test's running loop it needs a thread of its own
+    assert await asyncio.to_thread(cli.main, ["import", str(outside), "--identity", "-"]) == cli.EXIT_OK
     assert capsys.readouterr().out.strip() == catalog.list_backups(env.cfg.backup_dir)[0].name
 
 
