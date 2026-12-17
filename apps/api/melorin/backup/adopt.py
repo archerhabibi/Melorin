@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import errno
+import os
 import shutil
 from pathlib import Path
 
@@ -26,6 +27,28 @@ async def adopt_locked(cfg: BackupConfig, source: Path, identity: Path) -> catal
         return await asyncio.to_thread(adopt_bundle, cfg, source, identity)
 
 
+def _copy_verified(source: Path, part: Path, sha: str) -> None:
+    """Copy ``source`` to ``part`` (private from its first byte) and prove the copy equals the bundle that was verified.
+
+    ``source`` may have changed after ``read_bundle`` looked at it, or the copy may be damaged on the way to the disk;
+    either way the sidecar would carry a checksum that does not match the file next to it.
+    """
+    part.unlink(missing_ok=True)  # a stale .part of a dead run (we hold the create lock)
+    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as dst:
+        os.fchmod(dst.fileno(), 0o600)  # a restrictive umask must not make it stricter than the rest of the catalog
+        with source.open("rb") as src:
+            shutil.copyfileobj(src, dst)
+        dst.flush()
+        os.fsync(dst.fileno())
+    if catalog.sha256_file(part) != sha:
+        raise BackupError(
+            "the imported copy does not match the bundle that was verified (the file changed or the disk is damaged); "
+            "nothing was imported",
+            code="bundle_damaged",
+        )
+
+
 def adopt_bundle(cfg: BackupConfig, source: Path, identity: Path) -> catalog.BackupEntry:
     if not source.is_file():
         raise BackupError(f"bundle file not found: {source}", code="backup_not_found")
@@ -38,7 +61,8 @@ def adopt_bundle(cfg: BackupConfig, source: Path, identity: Path) -> catalog.Bac
         if entry.meta.get("bundle_sha256") == sha and entry.bundle_present:
             return entry  # already in the catalog: importing twice is a no-op
     cfg.backup_dir.mkdir(parents=True, exist_ok=True)
-    stamp = f"{dt.datetime.fromisoformat(manifest.created_at):%Y%m%dT%H%M%SZ}"
+    created = dt.datetime.fromisoformat(manifest.created_at).astimezone(dt.timezone.utc)  # the 'Z' in the name means UTC
+    stamp = f"{created:%Y%m%dT%H%M%SZ}"
     name = _unique_name(cfg.backup_dir, stamp)
     part = cfg.backup_dir / (name + ".part")
     final = cfg.backup_dir / name
@@ -47,8 +71,7 @@ def adopt_bundle(cfg: BackupConfig, source: Path, identity: Path) -> catalog.Bac
     meta = public_meta(manifest, file_name=name, bundle_sha256=sha, bundle_size=source.stat().st_size)
     published = False
     try:
-        shutil.copyfile(source, part)
-        part.chmod(0o600)
+        _copy_verified(source, part, sha)
         part.replace(final)
         sum_path.write_text(f"{sha}  {name}\n", encoding="utf-8")
         catalog.write_json_atomic(meta_path, meta)  # LAST, as in ``create``: its existence makes the backup visible
