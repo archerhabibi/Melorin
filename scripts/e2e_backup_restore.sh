@@ -11,9 +11,10 @@
 #   4. runs `melorin restore latest --yes`
 #   5. checks that the row, the file and the schema are exactly as in step 1 and that no temporary copies are left
 # E2E_FULL=1 continues with the paths that keep the previous data: `restore --keep-previous` then `--commit`, and `--keep-previous`
-# then `--rollback` (the system must come back exactly as it was damaged), a corrupted bundle (refused, nothing changed) and the
-# new-server case: empty backup folder, another MELORIN_ENCRYPTION_KEY / MELORIN_JWT_SECRET, bundle given with --from (the backup's key must
-# land in MELORIN_ENCRYPTION_KEY_PREVIOUS, the signing secret must come back). About 15 more minutes: every restore restarts the whole front.
+# then `--rollback` (the system must come back exactly as it was damaged), a corrupted bundle and a bundle signed by a key this
+# installation does not trust (both refused, nothing changed) and the new-server case: its own age and signing keys, empty backup folder,
+# another MELORIN_ENCRYPTION_KEY / MELORIN_JWT_SECRET, bundle given with --from and the operator's old identity (the backup's key must
+# land in MELORIN_ENCRYPTION_KEY_PREVIOUS, the signing secret must come back, the undo point must open with the new identity). About 15 more minutes: every restore restarts the whole front.
 # Needs docker + docker compose + openssl + age-keygen + rsync + python3 (cryptography) on the host, free ports 80/443 (the restore
 # starts the whole front, caddy included) and about 4 GB of RAM / 10 minutes for the image builds. Nothing outside the temp directory
 # and its own compose project is touched.
@@ -165,13 +166,31 @@ if mel restore --from "$OFFSITE/corrupt.mbk.age" --yes >/dev/null; then fail "a 
 api 'test ! -e /app/var/backups/.incoming.part' || fail "the refused import left its temporary copy behind"
 expect_no_leftovers "refused restore"
 
-step "restore on a 'new server': empty backup folder, other encryption key and signing secret, the bundle given with --from"
+step "a backup signed with a key this installation does not trust is refused and changes nothing (design D10)"
+mv secrets/backup/signing-key.pem "$OFFSITE/real-signing-key.pem"
+openssl genpkey -algorithm ed25519 -out secrets/backup/signing-key.pem 2>/dev/null
+chown 10001:10001 secrets/backup/signing-key.pem
+out="$(bash ./melorin.sh backup now 2>&1)" || { echo "$out" >&2; fail "could not make the foreign-signed backup"; }
+FORGED="$(printf '%s\n' "$out" | sed -n 's/.*backup succeeded: \(melorin-[^ ]*\.mbk\.age\).*/\1/p' | head -n1)"
+[ -n "$FORGED" ] || fail "could not read the name of the foreign-signed backup from: $out"
+mv -f "$OFFSITE/real-signing-key.pem" secrets/backup/signing-key.pem
+if out="$(mel restore "$FORGED" --yes)"; then fail "a backup signed by an unknown key was accepted"; fi
+case "$out" in *"signed by another key"*) ;; *) fail "refused for the wrong reason: $out" ;; esac
+[ "$(psql -c 'select v from e2e_marker')" = "DAMAGE-B" ] || fail "a refused restore changed the data"
+expect_no_leftovers "refused foreign-signed restore"
+
+step "restore on a 'new server': its own age and signing keys, empty backup folder, other encryption key and signing secret"
+cp secrets/backup/age-identity.txt "$OFFSITE/old-identity.txt" # the operator's off-server copy
+rm -f secrets/backup/signing-key.pem secrets/backup/age-identity.txt
+age-keygen -o secrets/backup/age-identity.txt >/dev/null 2>&1
+sed -n 's/^# public key: //p' secrets/backup/age-identity.txt > secrets/backup/recipients.txt
+bk_ensure_signing_key secrets/backup || fail "could not set up the signing key of the new server"
 api 'rm -f /app/var/backups/melorin-*'
 OLD_JWT="$(sed -n 's/^MELORIN_JWT_SECRET=//p' .env)"
 NEWKEY="$(python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
 sed -i -e "s|^MELORIN_ENCRYPTION_KEY=.*|MELORIN_ENCRYPTION_KEY=$NEWKEY|" -e "s|^MELORIN_JWT_SECRET=.*|MELORIN_JWT_SECRET=$(openssl rand -hex 32)|" .env
 damage DAMAGE-C
-mel restore --from "$OFFSITE/$BK1" --yes
+mel restore --from "$OFFSITE/$BK1" --identity "$OFFSITE/old-identity.txt" --yes
 wait_api
 expect_restored "restore --from on a new server"
 expect_no_leftovers "restore --from on a new server"
@@ -179,4 +198,15 @@ expect_no_leftovers "restore --from on a new server"
 [ "$(sed -n 's/^MELORIN_ENCRYPTION_KEY_PREVIOUS=//p' .env)" = "$FERNET" ] || fail "the backup's key was not added to MELORIN_ENCRYPTION_KEY_PREVIOUS"
 [ "$(sed -n 's/^MELORIN_JWT_SECRET=//p' .env)" = "$OLD_JWT" ] || fail "the signing secret of the backup was not put back"
 
-echo "E2E FULL OK: --keep-previous, --commit, --rollback, a refused bundle and a restore on a new server behave on the real stack"
+# Both checks go by NAME: `latest` skips undo points and is whatever else is newest - the imported bundle (made by the OLD server's key) or
+# a backup that the new server's own scheduler made meanwhile - and each of those opens with a different identity.
+listing() { bash ./melorin.sh backup list 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'; }
+echo ">> backups on the new server: $(listing | awk '{print $1 " (" $4 ")"}' | tr '\n' ' ')"
+# the undo point was made by the new server: it must open and verify with the new server's own identity
+UNDO="$(listing | awk '$4 == "pre-restore" { print $1; exit }')"
+[ -n "$UNDO" ] || fail "the new server did not keep the backup it made before the restore (backup list: $(listing | tr '\n' '|'))"
+mel backup verify "$UNDO" --deep >/dev/null || fail "the backup the new server made before the restore does not verify with its own identity"
+# the imported bundle (adopted under the name it was made with) opens with the operator's own copy of the OLD identity, signature included
+mel backup verify "$BK1" --deep --identity "$OFFSITE/old-identity.txt" >/dev/null || fail "the imported bundle does not verify with the old identity"
+
+echo "E2E FULL OK: --keep-previous, --commit, --rollback, refused bundles (damaged, foreign-signed) and a restore on a new server behave on the real stack"
