@@ -23,7 +23,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 from redis.exceptions import RedisError
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from melorin.backup import catalog
 from melorin.backup.errors import BackupError
@@ -58,6 +58,7 @@ download_router = APIRouter(prefix="/downloads", tags=["downloads"], dependencie
 
 _NAME = re.compile(r"melorin-\d{8}T\d{6}Z(-\d+)?\.mbk\.age")  # used with fullmatch (``$`` accepts a trailing newline)
 _PENDING = ("queued", "running")
+_RUN_NOW_LOCK = "melorin:backup:run-now"  # PostgreSQL advisory lock name, see run_now
 _STALE_PENDING = dt.timedelta(hours=1)
 _HEARTBEAT_MAX = 90.0  # seconds without a scheduler tick before the panel says the backup service is not running
 _TICKET_TTL = 60
@@ -175,6 +176,10 @@ async def update_policy(body: BackupPolicyIn, admin: AdminUser, session: Session
 
 @router.post("/backups/run", status_code=202, response_model=BackupRunOut)
 async def run_now(body: BackupNoteIn, admin: AdminUser, session: Session):
+    # "Is one already waiting?" and the insert must be one step, or two clicks both see nothing and both queue. Only this route
+    # creates ``queued`` rows, so nothing else takes the lock; it is released by the commit (or the rollback of the 409).
+    if session.get_bind().dialect.name == "postgresql":  # SQLite (the default test lane) has no advisory locks
+        await session.execute(select(func.pg_advisory_xact_lock(func.hashtext(_RUN_NOW_LOCK))))
     waiting = await session.scalar(
         select(BackupRun)
         .where(BackupRun.target == "melorin", BackupRun.status.in_(_PENDING), BackupRun.created_at > utcnow() - _STALE_PENDING)
