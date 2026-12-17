@@ -1,62 +1,58 @@
+# Monthly, grouped updates: patch + minor arrive as one PR per ecosystem, every major stays a separate PR.
 version: 2
 updates:
   - package-ecosystem: pip
-    directory: /apps/api
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 10
-  - package-ecosystem: npm
-    directory: /apps/store-web
-    schedule:
-      interval: weekly
+    directories: [/apps/api, /apps/telegram-main, /apps/telegram-reseller]
+    schedule: { interval: monthly }
     open-pull-requests-limit: 5
+    groups:
+      python-minor-patch:
+        patterns: ["*"]
+        # 0.x tools whose "minor" releases can break the build: keep them in their own PRs
+        exclude-patterns: [ruff, httpx]
+        update-types: [minor, patch]
+
   - package-ecosystem: npm
-    directory: /apps/admin-web
-    schedule:
-      interval: weekly
+    directories: [/apps/store-web, /apps/admin-web]
+    schedule: { interval: monthly }
     open-pull-requests-limit: 5
-  - package-ecosystem: pip
-    directory: /apps/telegram-main
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 3
-  - package-ecosystem: pip
-    directory: /apps/telegram-reseller
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 3
+    groups:
+      npm-minor-patch:
+        patterns: ["*"]
+        exclude-patterns: [lucide-react]
+        update-types: [minor, patch]
+
   - package-ecosystem: docker
-    directory: /apps/api
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 3
-  - package-ecosystem: docker
-    directory: /apps/store-web
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 3
-  - package-ecosystem: docker
-    directory: /apps/admin-web
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 3
-  - package-ecosystem: docker
-    directory: /apps/telegram-main
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 3
-  - package-ecosystem: docker
-    directory: /apps/telegram-reseller
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 3
+    directories: [/apps/api, /apps/store-web, /apps/admin-web, /apps/telegram-main, /apps/telegram-reseller]
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 5
+    ignore:
+      # a new Python line (3.12 -> 3.15) is a deliberate migration, not a routine bump
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    groups:
+      docker-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
   - package-ecosystem: docker-compose
     directory: /
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 3
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 5
+    ignore:
+      # a new PostgreSQL major cannot open the old data volume
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+    groups:
+      compose-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
   - package-ecosystem: github-actions
     directory: /
-    schedule:
-      interval: weekly
+    schedule: { interval: monthly }
     open-pull-requests-limit: 5
+    groups:
+      actions-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
