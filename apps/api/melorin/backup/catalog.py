@@ -100,7 +100,8 @@ def list_backups(backup_dir: Path) -> list[BackupEntry]:
 
 
 def resolve(backup_dir: Path, ref: str | None) -> BackupEntry:
-    """``None``/``latest`` = newest complete backup; otherwise a file name (with or without the suffix) or a path to a bundle."""
+    """``None``/``latest`` = newest complete backup; otherwise the name of a bundle in ``backup_dir`` (with or without the suffix). Only the
+    last path component is used: a bundle that is not in the folder has to be added with ``import`` first, so that it gets its sidecars."""
     entries = [e for e in list_backups(backup_dir) if e.bundle_present]
     if not entries:
         raise BackupError(f"no backups found in {backup_dir}", code="no_backups")

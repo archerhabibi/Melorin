@@ -158,6 +158,12 @@ def _age_stderr(err: typing.IO[bytes]) -> str:
     return err.read().decode(errors="replace")[-1500:].strip() or "(no message)"
 
 
+def _failure_code(tool_output: str, default: str) -> str:
+    """A tool that dies on a full disk says so in its own words (age: Go's fixed text, pg_dump: strerror). Report it like every other full-disk
+    path of the engine, not as a key or dump problem: another process can fill the disk right after the free-space check has passed."""
+    return "disk_full" if "no space left on device" in tool_output.lower() else default
+
+
 def _write_bundle(
     part: Path,
     recipients: Path,
@@ -191,8 +197,9 @@ def _write_bundle(
             except subprocess.TimeoutExpired:
                 proc.kill()
                 code = proc.wait()
+            said = _age_stderr(err)
             raise BackupError(
-                f"age stopped before the bundle was complete (exit {code}): {_age_stderr(err)}", code="encrypt_failed"
+                f"age stopped before the bundle was complete (exit {code}): {said}", code=_failure_code(said, "encrypt_failed")
             ) from None
         except BaseException:
             proc.kill()
@@ -205,7 +212,8 @@ def _write_bundle(
                 except OSError:
                     pass
         if proc.wait() != 0:
-            raise BackupError(f"age failed to encrypt the bundle: {_age_stderr(err)}", code="encrypt_failed")
+            said = _age_stderr(err)
+            raise BackupError(f"age failed to encrypt the bundle: {said}", code=_failure_code(said, "encrypt_failed"))
 
 
 async def _dump(target: DbTarget, snapshot: str, server_major: int, out: Path) -> None:
@@ -216,7 +224,8 @@ async def _dump(target: DbTarget, snapshot: str, server_major: int, out: Path) -
         )
         _, stderr = await proc.communicate()
     if proc.returncode != 0:
-        raise BackupError(f"pg_dump failed (exit {proc.returncode}): {stderr.decode(errors='replace')[-1500:]}", code="dump_failed")
+        said = stderr.decode(errors="replace")[-1500:]
+        raise BackupError(f"pg_dump failed (exit {proc.returncode}): {said}", code=_failure_code(said, "dump_failed"))
 
 
 def _keys_payload(cfg: BackupConfig) -> tuple[bytes | None, list[str]]:
