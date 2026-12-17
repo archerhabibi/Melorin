@@ -1,7 +1,7 @@
 # Backup/Restore Review — Progress
 
 - Workdir (server): /root/melorin-py   (path also in ~/.melorin-review/WORKDIR)
-- Branch: review/backup-restore-complete-2026-12-14   Last pushed commit: d0ce15e9 (the commits after it are local until `GITHUB_TOKEN` is set in the server environment; then `git push` them)
+- Branch: review/backup-restore-complete-2026-12-14   Everything up to 34fa2d6b is pushed (17 Dec 2026). Later commits are local until pushed: pushing needs a GitHub token, passed for that one command only as `GITHUB_TOKEN` with `GIT_ASKPASS=~/.melorin-review/askpass.sh` (never in the remote URL, a file or a commit)
 - Python venv for tests: ~/.melorin-review/venv   Test logs: ~/.melorin-review/logs/   PG/Redis test runner: ~/.melorin-review/run_pg_tests.sh (add `TEST_REDIS_URL=redis://127.0.0.1:6399/0`)
 - Long commands (> ~60 s) must run detached (`setsid nohup … &`) and be polled: the MCP connection drops on long synchronous calls and kills the command.
 
@@ -59,7 +59,7 @@
 - کانتینرها/volumeهای `melorin-e2e-*` را خود اسکریپت e2e پاک می‌کند (بعد از اجرا: صفر).
 
 ## گام بعدی
-1. push: وقتی `GITHUB_TOKEN` (توکن تازه، نه توکنی که در چت پیست شده) در محیط MCP/سرور هست: `GIT_ASKPASS=~/.melorin-review/askpass.sh git push origin HEAD`، سپس `git status -sb`؛ بعد PR به main (پیشنهاد، نه merge).
+1. push انجام شد (۱۷ دسامبر)؛ PR به main باز است یا باید باز شود (merge با صاحب پروژه). توکنِ پیست‌شده در چت باید revoke شود.
 2. تصمیم دربارهٔ F-003 (ایندکس یکتای جزئی + 409، یا advisory lock؛ هر دو باید با کار worker هم‌خوان شوند).
 3. اگر وقت شد: بازبینی عمیق‌تر `adopt.py`/`manifest.py` و اجرای تست‌های وب (`apps/admin-web`) روی ماشینی که Node دارد.
 4. پاک‌سازی سرور در پایان: کانتینرهای `melorin-review-*`، swap، و (فقط با اجازهٔ صریح) شاخه‌های اضافهٔ backup/restore که در گزارش ۱۲-۰۳ خواسته شده پاک شوند.
