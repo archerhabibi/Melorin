@@ -18,8 +18,6 @@ DEFAULTS: dict[str, object] = {
     "vpn.near_expiry_hours": 48,
     "terms.version": "1.0",
     "vpn.live_view": True,  # mediator rework: numbers come from the panel (there is no stored copy to fall back on; off = no numbers)
-    "backup.retention_days": 30,
-    "backup.runs_per_day": 1,
     "privacy.verification_code_retention_days": 7,
     "privacy.outbox_retention_days": 30,  # processed outbox events (T51)
     "privacy.webhook_delivery_retention_days": 30,  # delivered / finally failed webhook deliveries (T51)

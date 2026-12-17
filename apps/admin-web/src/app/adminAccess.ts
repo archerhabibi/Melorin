@@ -29,6 +29,7 @@ export const SECTION_AREA: Record<string, string> = {
   تنظیمات: 'system',
   'دکمه‌های تلگرام': 'system',
   'عضویت اجباری کانال': 'system',
+  پشتیبان‌گیری: 'system',
   ممیزی: 'audit',
   هویت: 'customers',
   'تیم مدیریت': 'admins',

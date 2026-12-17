@@ -134,3 +134,9 @@ name = "channels are adapters: they never import admin, reseller, reports, the w
 type = "forbidden"
 source_modules = ["melorin.channels"]
 forbidden_modules = ["melorin.modules.admin", "melorin.modules.reseller", "melorin.modules.reports", "melorin.worker", "melorin.app", "melorin.cli"]
+
+[[tool.importlinter.contracts]]
+name = "the backup engine is standalone: it never imports feature modules, the worker, channels or the entry points (it must run in a one-off recovery container)"
+type = "forbidden"
+source_modules = ["melorin.backup"]
+forbidden_modules = ["melorin.modules", "melorin.worker", "melorin.channels", "melorin.app", "melorin.cli", "melorin.domain", "melorin.core", "melorin.kernel"]

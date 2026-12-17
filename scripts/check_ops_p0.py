@@ -219,7 +219,7 @@ def run_checks(errors: list[str]) -> None:
             errors.append(f"scripts/deploy.sh: missing '{needle}'")
 
     ci = (ROOT / ".github/workflows/ci.yml").read_text()
-    for needle in ("test_deploy.sh", "test_restore_drill.sh", "check_ops_p0.py"):
+    for needle in ("test_deploy.sh", "check_ops_p0.py"):
         if needle not in ci:
             errors.append(f"ci.yml: {needle} must run in CI")
 

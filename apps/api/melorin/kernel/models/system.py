@@ -89,3 +89,9 @@ class BackupRun(IdMixin, CreatedMixin, Base):
     details: Mapped[str | None] = mapped_column(Text)
     # PG-16: what was backed up. ``melorin`` = Melorin's own database; ``panel`` = the PasarGuard panel's database + data directory.
     target: Mapped[str] = mapped_column(String(12), default="melorin", server_default="melorin", index=True)
+    # why it ran: scheduled | manual | pre-update | pre-restore (``status`` is queued | running | succeeded | partial | failed)
+    kind: Mapped[str] = mapped_column(String(16), default="scheduled", server_default="scheduled")
+    file_name: Mapped[str | None] = mapped_column(String(120))
+    note: Mapped[str | None] = mapped_column(String(200))
+    requested_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))

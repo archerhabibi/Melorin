@@ -236,8 +236,11 @@ def test_i40_currency_payment_contract_exists():
 
 
 def test_i41_restore_drill_is_real_and_isolated():
-    script = (ROOT.parent.parent / "scripts/backup_restore_drill.sh").read_text()
+    engine = (ROOT / "melorin/backup/restore.py").read_text()
+    wrapper = (ROOT.parent.parent / "scripts/backup_restore_drill.sh").read_text()
     doc = (ROOT.parent.parent / "docs/18-OPERATIONS-DEPLOYMENT-DR.md").read_text()
-    assert "createdb" in script and "pg_restore" in script and "dropdb" in script
-    assert "restore_drill" in script
+    assert (
+        "async def drill(" in engine and "melorin_restore_drill_" in engine and "pg_restore" in engine and "_drop(conn, scratch)" in engine
+    )
+    assert "--drill" in wrapper and "melorin.backup" in wrapper
     assert "RPO" in doc and "RTO" in doc

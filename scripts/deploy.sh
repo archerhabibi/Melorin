@@ -129,6 +129,9 @@ LAST_BAD=""
 # ------------------------------------------------------------------ 1) lock
 exec 9>var/deploy.lock
 if ! flock -n 9; then fail "another deploy is running (var/deploy.lock)"; exit 1; fi
+# the same lock `melorin restore` / `update` hold: a deploy must not migrate or restart services in the middle of a database swap
+exec 8>>var/.restore.lock
+if ! flock -n 8; then fail "a restore or update is running on this server (var/.restore.lock); deploy again when it finished"; exit 1; fi
 
 # ------------------------------------------------------------------ 2) ref
 [ -f .env ] || { fail ".env is missing; run the installer first"; exit 1; }
@@ -154,10 +157,10 @@ if [ "$SKIP_BACKUP" = 1 ]; then
   warn "pre-deploy backup skipped on request"
 elif compose ps --status running --services 2>/dev/null | grep -qx backup; then
   say "pre-deploy backup"
-  if out="$(compose exec -T backup /app/scripts/backup_secure.sh 2>&1)"; then
+  if out="$(compose exec -T -e MELORIN_BACKUP_KIND=pre-update backup /app/scripts/backup_secure.sh 2>&1)"; then
     BACKUP_PATH="$(printf '%s\n' "$out" | tail -n1)"; say "backup: $BACKUP_PATH"
   elif [ "$?" = 3 ]; then
-    BACKUP_PATH="$(printf '%s\n' "$out" | grep -E '\.age$' | tail -n1 || true)"; warn "local backup OK, off-site copy failed: $BACKUP_PATH"
+    BACKUP_PATH="$(printf '%s\n' "$out" | grep -E '\.mbk\.age$' | tail -n1 || true)"; warn "local backup OK, off-site copy failed: $BACKUP_PATH"
   else
     fail "pre-deploy backup failed; deploy aborted (use --skip-backup to override)"; printf '%s\n' "$out" >&2
     ops_log "aborted (backup failed)" "$TARGET_SHORT" "pre-deploy backup failed"; exit 1
@@ -191,6 +194,15 @@ rollback() {
 }
 
 git -c advice.detachedHead=false checkout --quiet --detach "$TARGET"
+
+# backups are signed (design D10): a server without a signing key gets one now, or every backup after this deploy would fail
+if [ -f scripts/lib/backup_keys.sh ] && [ -d secrets/backup ]; then
+  # shellcheck source=lib/backup_keys.sh
+  . scripts/lib/backup_keys.sh
+  BK_IDENTITY_CHANGED=0
+  bk_ensure_signing_key secrets/backup || warn "could not set up the backup signing key (needs root): run 'melorin install' on this server"
+  if [ "$BK_IDENTITY_CHANGED" = 1 ]; then warn "copy secrets/backup/age-identity.txt off this server again: it now names the backup signing key"; fi
+fi
 
 # ------------------------------------------------------------------ 4-6) build, migrate, up
 # Local builds happen on the production host while the old stack is still serving: build two images at a time, not all at once,

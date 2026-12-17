@@ -14,6 +14,7 @@ const ResellerOnboardingView = lazy(() => import('../features/stores/ResellerOnb
 const BroadcastView = lazy(() => import('../features/broadcast/BroadcastView.tsx'));
 const ButtonStylesView = lazy(() => import('../features/settings/ButtonStylesView.tsx'));
 const ChannelJoinView = lazy(() => import('../features/settings/ChannelJoinView.tsx'));
+const BackupsView = lazy(() => import('../features/backups/BackupsView.tsx'));
 const EventCenterView = lazy(() => import('../features/event-center/EventCenterView.tsx'));
 const AdminTeamView = lazy(() => import('../features/settings/AdminTeamView.tsx'));
 const MyAccountView = lazy(() => import('../features/settings/MyAccountView.tsx'));
@@ -47,6 +48,7 @@ export const extraRoutes = {
   'پیام همگانی': BroadcastView,
   'دکمه‌های تلگرام': ButtonStylesView,
   'عضویت اجباری کانال': ChannelJoinView,
+  پشتیبان‌گیری: BackupsView,
   'مرکز رویداد': EventCenterView,
   'پایش و سلامت': InfraHealthView,
   'عملیات مدیریتی': InfraOpsHubView,

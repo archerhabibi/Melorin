@@ -17,6 +17,7 @@ from melorin.core.middleware import CorrelationMiddleware, SecurityHeadersMiddle
 from melorin.core.metrics import render, set_alert, set_gauge
 from melorin.modules.eventcenter.routes import admin_router as event_center_admin_router, reseller_router as event_center_reseller_router
 from melorin.modules.admin.router import router as admin_router
+from melorin.modules.admin.backups import download_router as backup_download_router
 from melorin.modules.identity.account_linking.router import router as identity_link_router
 from melorin.modules.identity.account_linking.internal import router as identity_link_internal_router
 from melorin.modules.admin.button_styles import public as button_styles_public_router
@@ -86,6 +87,7 @@ app.include_router(referral_router, prefix="/api/v1")
 app.include_router(loyalty_router, prefix="/api/v1")
 app.include_router(tickets_router, prefix="/api/v1")
 app.include_router(admin_router, prefix="/api/v1")
+app.include_router(backup_download_router, prefix="/api/v1")
 app.include_router(button_styles_public_router, prefix="/api/v1")
 app.include_router(event_center_admin_router, prefix="/api/v1")
 app.include_router(event_center_reseller_router, prefix="/api/v1")

@@ -35,11 +35,18 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 
 <!-- BEGIN GENERATED ROUTES (scripts/gen_docs.py) -->
 
-### `admin` (196)
+### `admin` (203)
 
 | Method | Path | Operation |
 |---|---|---|
 | GET | `/api/v1/admin/audit` | Audit Log |
+| GET | `/api/v1/admin/backups` | Overview |
+| PUT | `/api/v1/admin/backups/policy` | Update Policy |
+| POST | `/api/v1/admin/backups/run` | Run Now |
+| POST | `/api/v1/admin/backups/{name}/delete` | Delete |
+| POST | `/api/v1/admin/backups/{name}/download-link` | Download Link |
+| POST | `/api/v1/admin/backups/{name}/pin` | Pin |
+| POST | `/api/v1/admin/backups/{name}/verify` | Verify |
 | GET | `/api/v1/admin/bot-store-bindings` | List Bot Store Bindings |
 | POST | `/api/v1/admin/bot-store-bindings` | Create Bot Store Binding |
 | GET | `/api/v1/admin/broadcasts` | History |
@@ -335,6 +342,12 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | GET | `/api/v1/stores/{store_id}/coupons/redemptions` | Coupon Redemptions |
 | POST | `/api/v1/stores/{store_id}/coupons/validate` | Validate Coupon |
 | PATCH | `/api/v1/stores/{store_id}/coupons/{coupon_id}` | Patch Coupon |
+
+### `downloads` (1)
+
+| Method | Path | Operation |
+|---|---|---|
+| GET | `/api/v1/downloads/backup` | Download |
 
 ### `health` (3)
 

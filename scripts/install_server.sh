@@ -19,6 +19,8 @@ set -euo pipefail
 trap '' HUP
 # shellcheck source=lib/common.sh
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/common.sh"
+# shellcheck source=lib/backup_keys.sh
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/backup_keys.sh"
 fail() { printf '!! %s\n' "$*" >&2; exit 1; }
 # Hosts hardened with umask 077 clone files as 0600/0700; containers running as non-root users (alertmanager,
 # prometheus = 'nobody') then cannot read their bind-mounted config. Secrets are chmod-ed explicitly later.
@@ -279,6 +281,12 @@ if [ ! -s secrets/backup/recipients.txt ]; then
 fi
 chmod 755 secrets/backup
 set_kv MELORIN_BACKUP_RECIPIENT_FILE /run/melorin-backup/recipients.txt
+
+# The PRIVATE key that signs every bundle (design D10): without it a bundle forged with the public recipient above would decrypt and
+# restore like a real one. Kept apart from recipients.txt; only the 'backup' container (which creates bundles) ever mounts it.
+bk_ensure_signing_key secrets/backup || fail "could not set up the backup signing key in ${APP_DIR}/secrets/backup; backups cannot be signed without it."
+set_kv MELORIN_BACKUP_SIGNING_KEY_FILE /run/melorin-backup/signing-key.pem
+
 # Optional bootstrap value for operators who already have an off-site target.
 # It is intentionally not required: S3/rclone can be configured later in Admin.
 if [ -n "${BACKUP_OFFSITE_URI:-}" ]; then
@@ -385,7 +393,7 @@ if ! grep -Eq '^ALERT_TELEGRAM_CHAT_ID=.+' .env 2>/dev/null && ! grep -Eq '^ALER
 fi
 echo "  Server log: changes made on this server are recorded automatically in ${APP_DIR}/var/ops-log.md (add reasons with scripts/ops_log.sh)."
 echo "  Reseller bots: the reseller runner always starts; it stays idle until a reseller registers a bot token in Core."
-if [ "${NEW_BACKUP_KEY:-0}" = 1 ]; then
+if [ "${NEW_BACKUP_KEY:-0}" = 1 ] || [ "${BK_IDENTITY_CHANGED:-0}" = 1 ]; then
   echo "  !! Copy ${APP_DIR}/secrets/backup/age-identity.txt to a safe place OFF this server."
-  echo "     Without it the encrypted backups cannot be restored."
+  echo "     Without it the encrypted backups cannot be restored. Copy it again if you already had a copy: it now names the signing key."
 fi

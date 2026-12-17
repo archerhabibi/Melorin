@@ -8,9 +8,10 @@
 #   5) Service    status / start / stop / restart / logs
 #   6) Status     health summary
 #   7) Uninstall  full removal
+#   9) Backups    back up now / list / verify / restore
 #   0) Exit
 #
-# Shortcuts:  melorin install|update|status|doctor|restart|logs|panel|help
+# Shortcuts:  melorin install|update|status|doctor|restart|logs|panel|backup|restore|help
 #
 # Unattended install (no questions; for automation, ssh without a terminal, cloud-init):
 #   melorin install --domain shop.example.com --admin-domain admin.example.com --email you@example.com --yes
@@ -32,6 +33,10 @@ if [ ! -f "$APP_DIR/docker-compose.yml" ] || [ ! -f "$APP_DIR/scripts/install_se
 fi
 # shellcheck source=scripts/lib/common.sh
 . "$APP_DIR/scripts/lib/common.sh"
+# shellcheck source=scripts/lib/backup_cli.sh
+. "$APP_DIR/scripts/lib/backup_cli.sh"
+# shellcheck source=scripts/lib/backup_keys.sh
+. "$APP_DIR/scripts/lib/backup_keys.sh"
 REPO_URL="${MELORIN_REPO_URL:-https://github.com/archerhabibi/melorin-py.git}"
 LINK="/usr/local/bin/melorin"
 trap ':' INT   # Ctrl-C stops a running child (e.g. logs) but keeps the menu alive
@@ -454,12 +459,19 @@ do_update() {
   done
   # A manual update builds on this host: stop pointing the stack at registry images of an older commit (see scripts/deploy.sh).
   if [ -n "$(env_get MELORIN_IMAGE_TAG)" ]; then env_set MELORIN_IMAGE_TAG local; fi
+  # backups are signed (design D10): the key must exist BEFORE the pre-update backup below, or docker would put a directory in its place
+  local BK_IDENTITY_CHANGED=0
+  mkdir -p secrets/backup && bk_ensure_signing_key secrets/backup \
+    || { err "Could not set up the backup signing key in $APP_DIR/secrets/backup - nothing was migrated."; return 1; }
+  if [ "$BK_IDENTITY_CHANGED" = 1 ]; then warn "Copy secrets/backup/age-identity.txt off this server again: it now names the backup signing key."; fi
   compose build                          || { err "Build failed."; return 1; }
   # Never migrate without a restore point (audit V-020): take an encrypted backup with the CURRENT stack first (--no-deps: the new
   # migrate service must not run before it). Set MELORIN_SKIP_PRE_UPDATE_BACKUP=1 only if you have a fresh backup elsewhere.
   if [ "${MELORIN_SKIP_PRE_UPDATE_BACKUP:-0}" != "1" ]; then
     info "Taking a pre-update backup..."
-    compose run -T --rm --no-deps backup python -c "import asyncio; from melorin.worker import jobs; print(asyncio.run(jobs.backup_job()))" </dev/null \
+    local brc=0
+    bk_backup_now pre-update || brc=$?   # 3 = the local backup is complete, only the off-site copy failed
+    [ "$brc" = 0 ] || [ "$brc" = 3 ] \
       || { err "Pre-update backup failed - nothing was migrated. Fix the backup (menu: status) or set MELORIN_SKIP_PRE_UPDATE_BACKUP=1."; return 1; }
   fi
   compose run -T --rm api alembic upgrade head </dev/null || { err "Migration failed - services were NOT restarted. Roll back the code with: git checkout --detach $before"; return 1; }
@@ -472,7 +484,7 @@ do_update() {
 # ---------------------------------------------------------------- 3) Edit .env
 apply_env() {
   if confirm "Apply now (recreate containers)?" y; then
-    compose up -d --force-recreate && ok "Applied." || err "Apply failed; see: compose logs"
+    bk_locked compose up -d --force-recreate && ok "Applied." || err "Apply failed; see: compose logs"
   else
     warn "Not applied yet. Run menu 5 -> restart to apply."
   fi
@@ -597,13 +609,13 @@ EOF
     read -r -p "Select: " c || return 0
     case "$c" in
       1) compose ps; pause ;;
-      2) compose up -d && ok "Started."; pause ;;
+      2) bk_locked compose up -d && ok "Started."; pause ;;
       3) confirm "Stop all services (the store goes offline)?" n && compose stop && ok "Stopped."; pause ;;
-      4) compose restart && ok "Restarted."; pause ;;
+      4) bk_locked compose restart && ok "Restarted."; pause ;;
       5|6) local svc
          echo "Services: $(compose config --services 2>/dev/null | tr '\n' ' ')"
          read -r -p "Service name (Enter = all): " svc || svc=""
-         if [ "$c" = 5 ]; then compose restart ${svc:+"$svc"} && ok "Restarted."; pause
+         if [ "$c" = 5 ]; then bk_locked compose restart ${svc:+"$svc"} && ok "Restarted."; pause
          else compose logs --tail=150 -f ${svc:+"$svc"}; fi ;;
       0|"") return 0 ;;
       *) warn "Invalid choice." ;;
@@ -690,6 +702,8 @@ do_doctor() {
     if [ "$mode" = 600 ]; then pf_ok ".env permissions 600"; else pf_warn ".env permissions are $mode (should be 600): chmod 600 $ENV_FILE_PATH"; fi
     [ -n "$(env_get MELORIN_TELEGRAM_TOKEN)" ] && pf_ok "Telegram bot token is set" || pf_warn "Telegram bot token is not set (menu 3 -> Bot token)"
     [ -s secrets/backup/age-identity.txt ] && pf_ok "Backup key present (keep a copy OFF this server)" || pf_warn "Backup key secrets/backup/age-identity.txt is missing"
+    if [ -s secrets/backup/signing-key.pem ] && [ "$(stat -c %u secrets/backup/signing-key.pem 2>/dev/null)" = 10001 ]; then pf_ok "Backup signing key present"
+    else pf_fail "Backup signing key is missing or not readable by the backup container: every backup will fail (run: melorin install)"; fi
     if [ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]; then pf_warn "Tracked files were edited on this server; updates will refuse until 'git stash'"; else pf_ok "Checkout is clean"; fi
     if [ "$EXTERNAL_PROXY" != true ]; then
       dom="$(env_get MELORIN_DOMAIN)"; adm="$(env_get MELORIN_ADMIN_DOMAIN)"; preflight_dns "$dom" "$adm"
@@ -716,6 +730,8 @@ melorin - manage this Melorin server
   melorin status                health summary
   melorin doctor                read-only check of this server and this installation
   melorin panel                 web panel URLs, health, admin password reset
+  melorin backup [now|list|verify|prune|pin|unpin|download|key]   encrypted backups (melorin backup help)
+  melorin restore [NAME|latest] [--from FILE] [--identity FILE] [--yes]   put a backup back (checks first, rolls back on failure)
   melorin restart | logs [service]
 EOF
 }
@@ -733,18 +749,20 @@ main_menu() {
    ${CB}6${C0}) Status       health summary
    ${CB}7${C0}) Uninstall    remove everything
    ${CB}8${C0}) Doctor       check this server / find problems
+   ${CB}9${C0}) Backups      back up now / list / verify / restore
    ${CB}0${C0}) Exit
 EOF
     read -r -p "Select: " c || exit 0
     case "$c" in
       1) do_install; pause ;;
-      2) do_update; pause ;;
+      2) bk_locked do_update; pause ;;
       3) edit_env ;;
       4) web_panel ;;
       5) service_menu ;;
       6) do_status; pause ;;
       7) do_uninstall; pause ;;
       8) do_doctor; pause ;;
+      9) backup_menu ;;
       0|q|"") exit 0 ;;
       *) warn "Invalid choice."; sleep 1 ;;
     esac
@@ -762,11 +780,13 @@ case "$cmd" in
     fi
     main_menu ;;
   install) parse_install_args "$@" || exit $?; do_install; exit $? ;;
-  update)  do_update; exit $? ;;
+  update)  bk_locked do_update; exit $? ;;
   status)  do_status ;;
   doctor)  do_doctor; exit $? ;;
+  backup)  do_backup "$@"; exit $? ;;
+  restore) do_restore "$@"; exit $? ;;
   panel)   web_panel ;;
-  restart) installed && compose restart ;;
+  restart) installed && bk_locked compose restart ;;
   logs)    installed && compose logs --tail=150 -f ${1:+"$1"} ;;
   help|-h|--help) usage ;;
   *) usage >&2; exit 2 ;;

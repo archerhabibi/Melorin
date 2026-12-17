@@ -5,7 +5,9 @@ on:
   workflow_dispatch:   # lets the Pin images workflow start CI for the pull request it opens
 jobs:
   quality-suite:
-    runs-on: ubuntu-latest
+    # pinned: the backup tests need the PostgreSQL 16 client (same major as the server below), and `ubuntu-latest` became 26.04, whose apt
+    # archive has no postgresql-client-16 (the job died with "Unable to locate package")
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16
@@ -40,8 +42,7 @@ jobs:
       - run: python ../../scripts/check_ops_p0.py
       - run: python ../../scripts/gen_docs.py --check
       - run: bash ../../scripts/test_deploy.sh
-      - run: bash ../../scripts/test_restore_drill.sh
-      - run: bash ../../scripts/test_backup_retention.sh
+      - run: bash ../../scripts/test_backup_cli.sh
       - run: bash ../../scripts/run_quality_gate.sh
       - run: lint-imports
       - run: ruff check melorin --config pyproject.toml
@@ -54,6 +55,12 @@ jobs:
       # V-40: the development default is SQLite, and the lane above runs on PostgreSQL only. Keep the SQLite path honest (order codes etc.).
       - run: pytest -q -n auto -m "not integration" tests/http tests/service
         env: {MELORIN_JWT_SECRET: ci-secret}  # no MELORIN_DATABASE_URL => the SQLite development default
+      # the backup/restore engine tests encrypt and decrypt real bundles; the runner image does not ship age (without it 35 tests error).
+      # They also dump and restore a real database: the runner's default pg_dump is newer than the postgres:16 service, and a dump from a
+      # newer major does not restore there (``unrecognized configuration parameter "transaction_timeout"``), so install the matching client.
+      - name: Install age and the PostgreSQL 16 client
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq age postgresql-client-16 && age-keygen --version && /usr/lib/postgresql/16/bin/pg_dump --version
+        working-directory: .
       - run: pytest -q -m integration
         env:
           MELORIN_DATABASE_URL: postgresql+asyncpg://melorin:test@localhost:5432/melorin

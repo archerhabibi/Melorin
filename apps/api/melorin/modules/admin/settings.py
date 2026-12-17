@@ -3,7 +3,7 @@
 import logging
 from fastapi import APIRouter, Query
 from sqlalchemy import func, select
-from melorin.core import audit, settings_store
+from melorin.core import audit, backup_policy, settings_store
 from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError
 from melorin.core.limits import MAX_OFFSET
@@ -51,13 +51,16 @@ async def update_flag(key: str, body: FeatureUpdate, admin: AdminUser, session: 
 
 @router.get("/settings")
 async def settings(_: AdminUser, session: Session):
-    return {k: v for k, v in (await settings_store.all_settings(session)).items() if not store_config.is_legacy_key(k)}
+    rows = await settings_store.all_settings(session)
+    return {k: v for k, v in rows.items() if not store_config.is_legacy_key(k) and k != backup_policy.SETTING_KEY}
 
 
 @router.put("/settings/{key:path}")
 async def update_setting(key: str, body: SettingUpdate, admin: AdminUser, session: Session):
     if key.startswith("integration."):
         raise AppError("SETTING_RESERVED", "این تنظیم فقط از بخش یکپارچه‌سازی‌ها قابل تغییر است.", 400)
+    if key == backup_policy.SETTING_KEY:
+        raise AppError("SETTING_RESERVED", "زمان‌بندی پشتیبان‌گیری از بخش پشتیبان‌گیری تنظیم می‌شود.", 400)
     if store_config.is_legacy_key(key):
         raise AppError("SETTING_RESERVED", "مقصد پرداخت فروشگاه اصلی از بخش پرداخت‌ها (مقصد پرداخت) تنظیم می‌شود.", 400)
     await settings_store.set_value(session, key, body.value)

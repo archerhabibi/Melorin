@@ -194,6 +194,8 @@ class Settings(BaseSettings):
     backup_recipient_file: str = ""
     backup_offsite_uri: str = ""
     backup_retention_days: int = 30
+    backup_keep_min: int = 7  # the newest N scheduled/manual backups survive retention, so a stalled scheduler never empties the folder
+    backup_include_keys: bool = True  # put the Fernet key(s) inside the age-encrypted bundle so a restore on a NEW server is readable
     default_currency: str = "IRT"
 
     email_backend: str = "console"  # console | smtp

@@ -135,4 +135,12 @@ set +e; out="$(run "$S" FAKE_FAIL=none)"; rc=$?; set -e
 [ "$rc" = 1 ] || fail "registry rollback: expected exit 1 ($rc: $out)"
 grep -qx "MELORIN_IMAGE_TAG=$prev" "$S/.env" || fail "registry rollback: tag not restored to previous commit ($(grep MELORIN_IMAGE_TAG "$S/.env"))"
 echo "ok 10 registry rollback restores the previous tag"
+# 11) a restore (or manual update) holds the host lock -> the deploy changes nothing
+S="$(new_env busy good)"; exec 7>>"$S/var/.restore.lock"; flock -n 7 || fail "test could not take the lock"
+set +e; out="$(run "$S" FAKE_FAIL=none)"; rc=$?; set -e
+exec 7>&-
+[ "$rc" = 1 ] && grep -q "restore or update is running" <<<"$out" || fail "deploy ran during a restore (rc=$rc: $out)"
+git -C "$S" log -1 --format=%s | grep -q one || fail "deploy moved the checkout during a restore"
+[ ! -f "$S/var/fake-docker.log" ] || fail "deploy called docker during a restore: $(cat "$S/var/fake-docker.log")"
+echo "ok 11 no deploy during a restore"
 echo "deploy.sh tests passed"

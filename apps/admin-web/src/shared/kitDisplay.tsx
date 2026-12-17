@@ -12,9 +12,12 @@ export function Stat({
   Icon,
   sub,
   ring,
+  text,
 }: {
   label?: Json;
   value?: Json;
+  /** A figure that is not a plain number («۵ ساعت پیش»): shown instead of `value`, never as a skeleton. */
+  text?: string;
   tone?: Json;
   active?: Json;
   onClick?: Json;
@@ -34,7 +37,9 @@ export function Stat({
         </span>
       )}
       <span className="min-w-0">
-        {value == null ? (
+        {text != null ? (
+          <span className="block text-base font-extrabold leading-tight">{text}</span>
+        ) : value == null ? (
           <span className="skel block h-6 w-12" role="status" aria-label="در حال بارگذاری" />
         ) : (
           <span className="num block text-2xl font-extrabold leading-none">{num(value)}</span>

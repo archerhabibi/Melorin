@@ -156,6 +156,8 @@ def _group(path: str) -> str:
         return "callbacks"
     if path.startswith("/api/v1/payments/bank-sms/"):
         return "bank-sms"
+    if path == "/api/v1/downloads/backup":  # one-time signed ticket (modules/admin/backups.py)
+        return "backup-ticket"
     if path.startswith("/api/v1/reseller-api/"):
         return "reseller-api"
     if path.startswith("/api/v1/internal/"):

@@ -3,10 +3,40 @@ import { CircleAlert, Database, Package, ShieldCheck, Ticket, WalletCards, Store
 import Trend from '../../shared/Trend.tsx';
 import { Badge, confirmDialog, label, sid, tone } from '../../shared/ui.tsx';
 import type { Json, Rec, Toast } from '../../shared/types.ts';
+import { STALE_HOURS, ageHours, ageText } from '../backups/backups.ts';
 
 export const money = (v: Json) => new Intl.NumberFormat('fa-IR').format(v || 0);
 export const moneyByCurrency = (rows: Json) =>
   (rows || []).map((x: Json) => `${money(x.amount)} ${x.currency}`).join(' · ') || '۰';
+
+/** The newest run that left a usable file (a `partial` one has its local copy; only the off-site copy failed). */
+interface BackupRunRow {
+  status: string;
+  created_at: string;
+}
+
+const lastGoodBackup = (runs: BackupRunRow[]) => runs.find((r) => r.status === 'succeeded' || r.status === 'partial');
+
+/** Newest run, how many runs there are, and a warning when no usable backup is recent. */
+function BackupRuns({ runs }: { runs: BackupRunRow[] }) {
+  const good = lastGoodBackup(runs);
+  return (
+    <div className="mt-4 space-y-2 text-sm">
+      <Badge s={runs[0].status} />
+      <div className="text-xs text-[var(--mu)]">{new Date(runs[0].created_at).toLocaleString('fa-IR')}</div>
+      <div className="text-xs text-[var(--mu)]">{money(runs.length)} اجرا ثبت شده</div>
+      {good === undefined ? (
+        <div className="text-xs font-bold text-[var(--bd)]">هنوز نسخهٔ سالمی ساخته نشده است.</div>
+      ) : (
+        ageHours(good.created_at) > STALE_HOURS && (
+          <div className="text-xs font-bold text-[var(--wn)]">
+            آخرین نسخهٔ سالم {ageText(good.created_at)} گرفته شده است.
+          </div>
+        )
+      )}
+    </div>
+  );
+}
 
 const Kpi = ({
   t,
@@ -278,13 +308,7 @@ export default function Dashboard({ api, toast }: { api?: Json; toast: Toast }) 
               <Database size={19} className="text-[var(--ac)]" />
             </div>
             {api.backups?.[0] ? (
-              <div className="mt-4 space-y-2 text-sm">
-                <Badge s={api.backups[0].status} />
-                <div className="text-xs text-[var(--mu)]">
-                  {new Date(api.backups[0].created_at).toLocaleString('fa-IR')}
-                </div>
-                <div className="text-xs text-[var(--mu)]">{money(api.backups.length)} اجرا ثبت شده</div>
-              </div>
+              <BackupRuns runs={api.backups} />
             ) : (
               <p className="mt-4 text-sm text-[var(--mu)]">{api.loading ? 'در حال دریافت…' : 'هنوز Backup ثبت نشده'}</p>
             )}

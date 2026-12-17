@@ -233,8 +233,9 @@ function Integrations({ api, toast, part }: { api?: Json; toast: Toast; part: 'i
               <b>بکاپ</b>
             </div>
             <p className="text-xs text-[var(--mu)]">
-              بکاپ محلی همیشه فعال است (رمزگذاری‌شده، روزانه ۰۲:۰۰ UTC، نگهداری {local?.retention_days} روز در{' '}
-              <code dir="ltr">{local?.dir}</code>). کپی خارج از سرور روی S3 اختیاری است.
+              بکاپ محلی همیشه رمزگذاری‌شده است و در <code dir="ltr">{local?.dir}</code> می‌ماند (نگهداری{' '}
+              {local?.retention_days} روز). ساعت اجرا، مدت نگهداری، دانلود و حذف را در صفحهٔ «پشتیبان‌گیری» تنظیم
+              می‌کنید. کپی خارج از سرور روی S3 اختیاری است.
             </p>
             <Toggle
               on={s3.enabled}

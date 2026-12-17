@@ -9,6 +9,7 @@ schemas are unchanged; this module only assembles them under ``/admin``.
 from fastapi import APIRouter
 
 from melorin.modules.admin.admins import router as admins_router
+from melorin.modules.admin.backups import router as backups_router
 from melorin.modules.admin.integrations import router as integrations_router
 from melorin.modules.admin.resellers import router as resellers_router
 from melorin.modules.admin.overview import router as overview_router
@@ -77,5 +78,6 @@ for _family in (
     identity_persons_router,
     button_styles_router,
     channel_join_router,
+    backups_router,
 ):
     router.routes.extend(_family.routes)

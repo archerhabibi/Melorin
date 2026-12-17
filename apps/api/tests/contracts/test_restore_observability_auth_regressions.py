@@ -14,11 +14,13 @@ def read(path):
 
 
 def test_restore_drill_and_postgres16_tools_are_real_paths():
-    drill = read("scripts/backup_restore_drill.sh")
+    restore = read("apps/api/melorin/backup/restore.py")
+    bundle = read("apps/api/melorin/backup/bundle.py")
     verify = read("scripts/backup_restore_verify.sh")
     docker = read("apps/api/Dockerfile")
-    assert "pg_restore --no-owner --exit-on-error" in drill
-    assert "pg_restore --list" in verify and "postgresql-client-16" in docker
+    assert '"--no-owner", "--exit-on-error"' in restore
+    assert "age" in bundle and "--decrypt" in bundle and "melorin.backup" in verify and "verify" in verify
+    assert "postgresql-client-16" in docker
 
 
 def test_telegram_healthcheck_checks_getme():

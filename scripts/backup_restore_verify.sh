@@ -1,15 +1,10 @@
 #!/usr/bin/env bash
+# F008 restore evidence gate, now on the bundle format: checksum + age decrypt + manifest + every component hash + pg_restore --list.
+#   BACKUP_ARCHIVE=<path to melorin-*.mbk.age>  BACKUP_IDENTITY_FILE=<age identity>  scripts/backup_restore_verify.sh
 set -euo pipefail
-
-# F008 restore evidence gate: decrypt one artifact and validate its pg_dump archive.
 : "${BACKUP_ARCHIVE:?BACKUP_ARCHIVE is required}"
 : "${BACKUP_IDENTITY_FILE:?BACKUP_IDENTITY_FILE is required}"
-: "${BACKUP_CHECKSUM_FILE:=${BACKUP_ARCHIVE}.sha256}"
-: "${RESTORE_VERIFY_DIR:=./var/restore-verify}"
-mkdir -p "$RESTORE_VERIFY_DIR"
-( cd "$(dirname "$BACKUP_ARCHIVE")" && sha256sum --check "$(realpath --relative-to="$(dirname "$BACKUP_ARCHIVE")" "$BACKUP_CHECKSUM_FILE" 2>/dev/null || echo "$BACKUP_CHECKSUM_FILE")" )
-raw="$RESTORE_VERIFY_DIR/$(basename "${BACKUP_ARCHIVE%.age}").dump"
-trap 'rm -f "$raw"' EXIT
-age --decrypt --identity "$BACKUP_IDENTITY_FILE" --output "$raw" "$BACKUP_ARCHIVE"
-pg_restore --list "$raw" >/dev/null
+MELORIN_BACKUP_DIR="$(dirname "$BACKUP_ARCHIVE")"
+export MELORIN_BACKUP_DIR
+"${MELORIN_PYTHON:-python}" -m melorin.backup verify "$(basename "$BACKUP_ARCHIVE")" --identity "$BACKUP_IDENTITY_FILE"
 echo "restore archive verification passed: $BACKUP_ARCHIVE"

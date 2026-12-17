@@ -1,4 +1,4 @@
-.PHONY: docs restore-drill-latest deploy-test evidence guards up down logs migrate migration-smoke integration-smoke restore-drill test-matrix revision test lint api worker install-verify quality-gate web-lint web-format api-client
+.PHONY: e2e-restore e2e-restore-full docs restore-drill-latest deploy-test evidence guards up down logs migrate migration-smoke integration-smoke restore-drill test-matrix revision test lint api worker install-verify quality-gate web-lint web-format api-client
 install-verify:
 	@bash scripts/install_verify.sh
 guards:
@@ -15,10 +15,14 @@ evidence:
 	@python scripts/runtime_evidence.py --allow-mutation
 restore-drill:
 	@bash scripts/backup_restore_drill.sh
+e2e-restore:
+	@bash scripts/e2e_backup_restore.sh
+e2e-restore-full:
+	@E2E_FULL=1 bash scripts/e2e_backup_restore.sh
 restore-drill-latest:
 	@bash scripts/restore_drill_latest.sh
 deploy-test:
-	@bash scripts/test_deploy.sh && bash scripts/test_restore_drill.sh && bash scripts/test_backup_retention.sh
+	@bash scripts/test_deploy.sh && bash scripts/test_backup_cli.sh
 test-matrix:
 	@python scripts/test_matrix.py all
 up:; cp -n .env.example .env || true; docker compose up -d --build

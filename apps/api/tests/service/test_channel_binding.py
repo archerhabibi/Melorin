@@ -408,6 +408,9 @@ PUBLIC_ROUTES = {
     # PasarGuard panel -> Melorin events (PG-03): authenticated by the per-panel shared secret (constant time, encrypted at rest),
     # unknown/unconnected panels answer like a wrong secret, per-IP + failed-secret rate limits, body cap; never a user session
     "/webhooks/pasarguard/{panel_id}",
+    # backup download: a browser download carries no bearer token; the credential is a signed, 60 s, one-time ticket that only a
+    # password-confirmed owner can mint, and the owner is re-checked when it is used (modules/admin/backups.py)
+    "/downloads/backup",
     # bot service -> Core: is this Telegram id attached to a person (X-Bot-Secret only, no names or balances)
     "/internal/identity/telegram/status",
     "/health/live",

@@ -56,4 +56,4 @@ def test_admin_routes_map_to_areas_and_owner_only_families_are_pinned():  # V-09
             if area == "system":
                 owner_only.add(path.split("/")[4])
     assert checked > 150, f"route walk found only {checked} admin operations: the test would be vacuous"
-    assert owner_only == {"feature-flags", "integrations", "settings", "telegram"}
+    assert owner_only == {"backups", "feature-flags", "integrations", "settings", "telegram"}

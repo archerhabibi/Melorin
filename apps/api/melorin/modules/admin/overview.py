@@ -70,6 +70,7 @@ async def backup_status(_: AdminUser, session: Session):
             "size": row.size,
             "details": row.details,
             "target": row.target,
+            "kind": row.kind,
             "created_at": row.created_at,
         }
         for row in rows

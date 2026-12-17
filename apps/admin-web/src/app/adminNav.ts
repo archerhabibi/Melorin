@@ -22,6 +22,7 @@ import {
   BellRing,
   Megaphone,
   UserCheck,
+  DatabaseBackup,
   UserPlus,
   Gift,
   Award,
@@ -93,6 +94,7 @@ export const groups: [string, [string, LucideIcon, string][], string?][] = [
       ['تنظیمات', Settings, 'settings'],
       ['دکمه‌های تلگرام', Paintbrush, 'button-styles'], // «system» permission (owner), so it lives with the owner-only settings
       ['عضویت اجباری کانال', UserCheck, 'channel-join'], // «system» permission, like the Telegram buttons
+      ['پشتیبان‌گیری', DatabaseBackup, 'backups'], // «system» permission (owner): backups, schedule, download; restore is a CLI command
       ['ممیزی', ScrollText, 'audit'],
       ['تیم مدیریت', UsersRound, 'admin-team'],
       ['حساب من', UserRound, 'my-account'],

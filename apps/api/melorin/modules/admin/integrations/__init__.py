@@ -8,7 +8,7 @@ directly (the overview route has an empty sub-path, which ``include_router`` wou
 import httpx  # noqa: F401  (tests patch ``admin_integrations.httpx.AsyncClient``)
 from fastapi import APIRouter
 
-from melorin.core import integrations
+from melorin.core import backup_policy, integrations
 from melorin.core.config import get_settings
 from melorin.core.context import client_ip
 from melorin.core.deps import AdminUser, Session
@@ -35,6 +35,7 @@ overview = APIRouter(prefix="/integrations", tags=["admin-integrations"])
 @overview.get("")
 async def get_integrations(_: AdminUser, session: Session):
     s = get_settings()
+    policy = await backup_policy.load(session)
     return {
         "google": await google_public(session, await integrations.get_google(session)),
         "telegram": await telegram_public(session, await integrations.get_telegram(session)),
@@ -42,7 +43,7 @@ async def get_integrations(_: AdminUser, session: Session):
         "receipt_ocr": receipt_ocr.receipt_ocr_public(await integrations.get_receipt_ocr(session)),
         "email": integrations.public_email(await integrations.get_email(session)),
         "backup": {
-            "local": {"enabled": True, "dir": s.backup_dir, "retention_days": s.backup_retention_days},
+            "local": {"enabled": True, "dir": s.backup_dir, "retention_days": policy.retention_days},
             "s3": integrations.public_backup_s3(await integrations.get_backup_s3(session)),
         },
     }
