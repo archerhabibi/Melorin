@@ -24,12 +24,11 @@ def tout(t):
     return service.ticket_out(t)
 
 
-async def _own_ticket(session, ticket_id: uuid.UUID, auth: AuthSession) -> Ticket:
+async def _own_ticket(session, ticket_id: uuid.UUID, auth: AuthSession, *, lock: bool = False) -> Ticket:
     """A customer reaches only HIS tickets of the store his session is bound to (anything else answers like "missing");
-    staff (admin-panel session) reach every ticket."""
-    t = await session.get(Ticket, ticket_id)
-    if not t:
-        raise NotFound("تیکت")
+    staff (admin-panel session) reach every ticket. ``lock`` takes the row lock a status change or a new message needs
+    (``service.get_ticket_for_update``)."""
+    t = await (service.get_ticket_for_update(session, ticket_id) if lock else service.get_ticket(session, ticket_id))
     if not auth.is_admin_session and (t.user_id != auth.user.id or t.store_id != auth.claims.store_id):
         raise NotFound("تیکت")
     return t
@@ -83,7 +82,7 @@ async def get_ticket(ticket_id: uuid.UUID, auth: CurrentAuth, session: Session):
 async def update_ticket(ticket_id: uuid.UUID, body: UpdateTicket, auth: CurrentAuth, session: Session):
     """Customer-side edit: rename, change priority or close the ticket. A closed ticket is final (409 ``TICKET_CLOSED``)."""
     user = auth.user
-    t = await _own_ticket(session, ticket_id, auth)
+    t = await _own_ticket(session, ticket_id, auth, lock=True)
     if t.status == "closed":
         # closing a closed ticket again is a harmless no-op; anything else (rename, priority) is refused
         if body.status == "closed" and body.subject is None and body.priority is None:
@@ -127,7 +126,7 @@ async def add_message(ticket_id: uuid.UUID, body: AddMessage, auth: CurrentAuth,
     user = auth.user
     if not body.body.strip() and not body.attachment_id:
         raise AppError("EMPTY_MESSAGE", "متن یا تصویر پیوست لازم است.", 422)
-    t = await _own_ticket(session, ticket_id, auth)
+    t = await _own_ticket(session, ticket_id, auth, lock=True)
     service.ensure_accepts_messages(t)  # a closed ticket takes no more messages, from anybody
     attachment_id = await service.claim_attachment(session, body.attachment_id, user_id=user.id)
     m = TicketMessage(
@@ -158,7 +157,7 @@ async def message_attachment(ticket_id: uuid.UUID, message_id: uuid.UUID, auth: 
 async def edit_message(ticket_id: uuid.UUID, message_id: uuid.UUID, body: EditMessage, auth: CurrentAuth, session: Session):
     """Authors may edit their own messages; the edit is flagged with ``edited_at`` so nothing changes silently."""
     user = auth.user
-    t = await _own_ticket(session, ticket_id, auth)
+    t = await _own_ticket(session, ticket_id, auth, lock=True)
     m = await session.get(TicketMessage, message_id)
     if not m or m.ticket_id != t.id or m.author_id != user.id or (m.is_internal and not auth.is_admin_session):
         raise NotFound("پیام")

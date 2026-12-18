@@ -36,7 +36,7 @@ def test_revisions_form_one_linear_chain_on_top_of_the_baseline():
     chain = [r.revision for r in script.walk_revisions()][::-1]  # base first
     assert chain[0] == "0001_initial_baseline"
     assert len(script.get_heads()) == 1, "two heads: the chain has branched"
-    assert chain == ["0001_initial_baseline", "0002_backup_runs_history"]
+    assert chain == ["0001_initial_baseline", "0002_backup_runs_history", "0003_tickets_closed_is_final"]
 
 
 def _alembic(url: str, *args: str) -> None:
@@ -111,6 +111,58 @@ def test_ledger_history_cannot_be_rewritten_and_a_transaction_is_reversed_once()
         asyncio.run(_admin(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
 
 
+async def _ticket_attacks(url: str) -> list[str]:
+    """Seed one closed and one open ticket, then try to re-open / corrupt them behind the application's back."""
+    closed, open_ = "00000000-0000-0000-0000-0000000000c1", "00000000-0000-0000-0000-0000000000a1"
+    insert = (
+        "INSERT INTO tickets (id, created_at, updated_at, user_id, store_id, number, subject, status, priority) "
+        "VALUES ('{}', now(), now(), '{}', '{}', '{}', 's', '{}', 'normal')"
+    )
+    parent = "00000000-0000-0000-0000-0000000000f0"
+    engine = create_async_engine(url)
+    async with engine.begin() as conn:
+        await conn.execute(text("SET LOCAL session_replication_role = replica"))  # the FK parents are not what is tested here
+        await conn.execute(text(insert.format(closed, parent, parent, "CLOSD1", "closed")))
+        await conn.execute(text(insert.format(open_, parent, parent, "OPEN01", "open")))
+    attacks = [
+        f"UPDATE tickets SET status = 'open' WHERE id = '{closed}'",
+        f"UPDATE tickets SET status = 'answered' WHERE id = '{closed}'",
+        f"UPDATE tickets SET status = 'bogus' WHERE id = '{open_}'",
+    ]
+    errors = []
+    for sql in attacks:
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(text(sql))
+            errors.append(f"NO ERROR: {sql}")
+        except DBAPIError as exc:
+            errors.append(str(exc.orig))
+    # What must stay possible: staying closed, and open -> answered -> closed. One transaction per statement: a second update of a
+    # row version this same transaction wrote would re-run the foreign-key check, and the parents are fake here.
+    for sql in (
+        f"UPDATE tickets SET status = 'closed', priority = 'high' WHERE id = '{closed}'",
+        f"UPDATE tickets SET status = 'answered' WHERE id = '{open_}'",
+        f"UPDATE tickets SET status = 'closed' WHERE id = '{open_}'",
+    ):
+        async with engine.begin() as conn:
+            await conn.execute(text(sql))
+    await engine.dispose()
+    return errors
+
+
+def test_closed_ticket_cannot_be_reopened_even_by_a_raw_update():
+    name = f"melorin_bl_{uuid.uuid4().hex[:8]}"
+    url = ADMIN_URL.rsplit("/", 1)[0] + "/" + name
+    asyncio.run(_admin(f"CREATE DATABASE {name}"))
+    try:
+        _alembic(url, "upgrade", "head")
+        errors = asyncio.run(_ticket_attacks(url))
+        assert all("closed and cannot be re-opened" in e for e in errors[:2]), errors
+        assert "ck_tickets_status_valid" in errors[2], errors
+    finally:
+        asyncio.run(_admin(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
+
+
 def test_baseline_upgrade_from_empty_matches_models_and_is_repeatable():
     name = f"melorin_bl_{uuid.uuid4().hex[:8]}"
     url = ADMIN_URL.rsplit("/", 1)[0] + "/" + name
@@ -120,7 +172,12 @@ def test_baseline_upgrade_from_empty_matches_models_and_is_repeatable():
         diffs, extras = asyncio.run(_diff(url))
         assert diffs == []
         assert {"order_number_seq", "ticket_number_seq"} <= extras["seq"]
-        assert {"account_link_audits_no_change", "ledger_entries_no_change", "ledger_transactions_no_change"} <= extras["trg"]
+        assert {
+            "account_link_audits_no_change",
+            "ledger_entries_no_change",
+            "ledger_transactions_no_change",
+            "tickets_closed_is_final",
+        } <= extras["trg"]
         assert {"provisioning.max_attempts", "provisioning.backoff_seconds"} <= extras["settings"]
         _alembic(url, "upgrade", "head")  # idempotent re-run
         _alembic(url, "downgrade", "base")

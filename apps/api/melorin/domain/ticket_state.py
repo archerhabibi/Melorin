@@ -11,6 +11,14 @@ CLOSED = "closed"
 STATUSES = (OPEN, ANSWERED, CLOSED)
 
 
+class ClosedTicketError(RuntimeError):
+    """A write tried to take a closed ticket out of ``closed``.
+
+    The service layer refuses such a request with a 409 before it gets this far, so this one is the backstop for a code path that
+    forgot to (the ORM guard in ``kernel/models/tickets.py``; the database trigger of migration 0003 answers the same way).
+    """
+
+
 def is_closed(status: str) -> bool:
     return status == CLOSED
 

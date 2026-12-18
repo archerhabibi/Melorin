@@ -198,6 +198,20 @@ async def get_ticket(session: AsyncSession, ticket_id: uuid.UUID) -> Ticket:
     return t
 
 
+async def get_ticket_for_update(session: AsyncSession, ticket_id: uuid.UUID) -> Ticket:
+    """Load the ticket AND lock its row (``SELECT ... FOR UPDATE``) until the request commits or rolls back.
+
+    Every path that can change a ticket's status or add a message to it starts here. The lock is what makes "closed is final"
+    race-free: a reply and a close that arrive together run one after the other, and whoever comes second reads the first one's
+    result (``populate_existing`` drops a copy loaded earlier in the request), so a reply can never overwrite ``closed`` with
+    ``open`` / ``answered``. SQLite (unit tests) has no row locks; the PostgreSQL lane covers the concurrency.
+    """
+    t = await session.get(Ticket, ticket_id, with_for_update=True, populate_existing=True)
+    if not t:
+        raise NotFound("تیکت")
+    return t
+
+
 async def staff_update(session: AsyncSession, t: Ticket, *, actor_id: uuid.UUID, raw: dict) -> bool:
     """Apply a staff edit (status/priority/subject/department ...). Returns True when something changed. Commits."""
     changes = {k: v for k, v in raw.items() if v is not None or k == "department"}

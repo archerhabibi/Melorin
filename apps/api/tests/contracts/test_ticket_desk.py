@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 from _chan import admin_auth, auth_for
 from _source import read_web_source
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 
 import melorin.models  # noqa: F401  (registers every table so FKs resolve)
 from melorin.kernel.models.person import Person
@@ -17,7 +18,9 @@ from melorin.modules.admin import tickets as admin_tickets
 from melorin.kernel.models.identity import Identity, User
 from melorin.kernel.models.stores import Store
 from melorin.kernel.models.system import AuditEvent, OutboxEvent
+from melorin.domain.ticket_state import ClosedTicketError
 from melorin.modules.tickets import router as customer
+from melorin.modules.tickets import service as ticket_service
 from melorin.kernel.models.tickets import Ticket, TicketMessage
 from melorin.modules.tickets.schemas import AddMessage, AdminAddMessage, AdminUpdateTicket, EditMessage, UpdateTicket
 
@@ -214,6 +217,55 @@ async def test_customer_reply_reopens_and_staff_reply_via_legacy_endpoint_notifi
     assert world.t.status == "open"
     await customer.add_message(world.t.id, AddMessage(body="جواب"), world.staff_auth, world.s)
     assert (await world.s.scalars(select(OutboxEvent).where(OutboxEvent.topic == events.NOTIFY))).first() is not None
+
+
+async def test_orm_guard_refuses_any_flush_that_takes_a_closed_ticket_out_of_closed(world):
+    """The backstop under the service layer: even a code path that skips ``set_status`` cannot re-open a closed ticket."""
+    await _closed(world)
+    world.t.status = "open"  # what a forgotten code path would do
+    with pytest.raises(ClosedTicketError):
+        await world.s.flush()
+    await world.s.rollback()
+    await world.s.refresh(world.t)
+    assert world.t.status == "closed"
+    # closed -> closed (touching the row) and open <-> answered are still fine
+    world.t.status = "closed"
+    world.t.priority = "high"
+    await world.s.flush()
+    await world.s.rollback()
+
+
+async def test_ticket_status_is_limited_to_the_three_known_values(world):
+    world.t.status = "reopened"
+    with pytest.raises(IntegrityError):
+        await world.s.flush()
+    await world.s.rollback()
+
+
+async def test_locked_loader_returns_the_current_row_not_a_stale_copy(world):
+    """A reply that raced a close must see ``closed``: the locked read refreshes a copy loaded earlier in the same request."""
+    assert world.t.status == "open"  # the session holds an "open" copy
+    async with db.engine().begin() as conn:  # another request closes the ticket meanwhile
+        await conn.execute(update(Ticket).where(Ticket.id == world.t.id).values(status="closed"))
+    fresh = await ticket_service.get_ticket_for_update(world.s, world.t.id)
+    assert fresh is world.t and fresh.status == "closed"
+    # and the customer endpoints, which use that loader, now refuse
+    await _refused(customer.add_message(world.t.id, AddMessage(body="دیر رسید"), world.cust_auth, world.s))
+    await _refused(admin_tickets.ticket_reply(world.t.id, AdminAddMessage(body="دیر رسید"), world.staff, world.s))
+    await world.s.refresh(world.t)
+    assert world.t.status == "closed"
+
+
+def test_every_status_changing_endpoint_takes_the_row_lock():
+    """No route may read the ticket without the lock when it can change the status or add a message."""
+    router_src = (ROOT / "melorin/modules/tickets/router.py").read_text()
+    admin_src = (ROOT / "melorin/modules/admin/tickets.py").read_text()
+    for fn in ("update_ticket", "add_message", "edit_message"):
+        body = router_src.split(f"async def {fn}(", 1)[1].split("\n@router.", 1)[0]
+        assert "lock=True" in body, f"customer {fn} reads the ticket without the row lock"
+    for fn in ("update_ticket", "ticket_reply", "ticket_edit_message"):
+        body = admin_src.split(f"async def {fn}(", 1)[1].split("\n@router.", 1)[0]
+        assert "get_ticket_for_update" in body, f"admin {fn} reads the ticket without the row lock"
 
 
 # ---------------------------------------------------------------- Telegram bot (Core + Telegram mocked)
