@@ -1,7 +1,7 @@
 # Backup/Restore Review — Progress
 
 - Workdir (server): /root/melorin-py   (path also in ~/.melorin-review/WORKDIR)
-- Branch: review/backup-restore-complete-2026-12-14   Everything up to 3a4a3379 is pushed (17 Dec 2026); PR #230 to main is open. Commits made after that stay local until pushed: pushing needs a GitHub token, passed for that one command only as `GITHUB_TOKEN` with `GIT_ASKPASS=~/.melorin-review/askpass.sh` (never in the remote URL, a file or a commit)
+- Branch: review/backup-restore-complete-2026-12-14   Merged to main by the owner via PR #230 (merge commit 0f3cbe0e, 17 Dec 2026; CI green on the last review commit de303519). Commits made after that stay local until pushed: pushing needs a GitHub token, passed for that one command only as `GITHUB_TOKEN` with `GIT_ASKPASS=~/.melorin-review/askpass.sh` (never in the remote URL, a file or a commit)
 - Python venv for tests: ~/.melorin-review/venv   Test logs: ~/.melorin-review/logs/   PG/Redis test runner: ~/.melorin-review/run_pg_tests.sh (add `TEST_REDIS_URL=redis://127.0.0.1:6399/0`)
 - Long commands (> ~60 s) must run detached (`setsid nohup … &`) and be polled: the MCP connection drops on long synchronous calls and kills the command.
 
@@ -72,8 +72,10 @@
 - آزمایش‌های زنده‌ی ۱۷ دسامبر tmpfs و پایگاه `bk_diskfull` را ساختند و در پایان پاک کردند (چیزی باقی نمانده).
 - کانتینرها/volumeهای `melorin-e2e-*` را خود اسکریپت e2e پاک می‌کند (بعد از اجرا: صفر).
 - نصب شد (۱۷ دسامبر): Node.js v22.24.0 (پوشهٔ /usr/local/lib/nodejs-22 با symlink در /usr/local/bin، نه با apt) و `npm ci` در `apps/admin-web` (پوشهٔ node_modules) برای اجرای تست‌های وب؛ اسکریپت `~/.melorin-review/run_web.sh`.
+- پاک‌سازی (۱۸ دسامبر، بعد از merge شدن PR #230 و سبز بودن CI): کانتینرهای `melorin-review-pg` و `melorin-review-redis` همراه volumeهای بی‌نام خودشان حذف شدند؛ swap ‏`/swapfile-melorin-review` با `swapoff` خاموش و حذف شد (در fstab نبود). دست‌نخورده ماند: imageهای Docker (از e2e)، venv در `~/.melorin-review/venv`، Node 22، اسکریپت‌های `~/.melorin-review/*` و کلون `/root/melorin-py`. برای اجرای دوبارهٔ لاین PG/Redis (`run_pg_tests.sh`) باید دو کانتینر دوباره ساخته شوند: PostgreSQL 16 روی 127.0.0.1:55432 (کاربر `melorin`، رمز `test`، پایگاه `melorin`) و Redis 7 روی 127.0.0.1:6399.
 
 ## گام بعدی
-1. PR #230 (`review/backup-restore-complete-2026-12-14` ← main) باز است؛ merge با صاحب پروژه (پیشنهاد، نه اجرا). توکن‌هایی که در چت پیست شده‌اند باید revoke شوند.
-2. هیچ یافتهٔ بازی نمانده. ایندکس یکتای جزئی برای F-003 فقط در صورت تمایل صاحب پروژه، به‌عنوان تکمیل (قفل advisory خود مسئله را رفع کرده).
-3. پاک‌سازی سرور فقط با تأیید صاحب پروژه: کانتینرهای `melorin-review-pg` و `melorin-review-redis`، swap (`/swapfile-melorin-review`: `swapoff` و حذف) و (فقط با اجازهٔ صریح) شاخه‌های اضافهٔ backup/restore که در گزارش ۱۲-۰۳ خواسته شده پاک شوند.
+1. کار ریویو بسته است: PR #230 را صاحب پروژه merge کرد (0f3cbe0e).
+2. توکن‌هایی که در چت پیست شده‌اند باید revoke شوند (کار صاحب پروژه).
+3. فقط با اجازهٔ صریح: حذف شاخه‌های اضافهٔ backup/restore که در گزارش ۱۲-۰۳ خواسته شده.
+4. بیرون از این ریویو: هنگام push، GitHub روی شاخهٔ پیش‌فرض ۶ هشدار Dependabot (۴ critical، ۲ low) گزارش کرد؛ بررسی نشده است.
