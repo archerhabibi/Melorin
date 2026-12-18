@@ -1,88 +1,113 @@
-// «درگاه‌ها» — where the main store receives money: card-to-card details and the Zarinpal merchant. The old screen kept
-// this behind an accordion at the bottom of the transactions list; it is its own tab now and owns its own data.
-import { useEffect, useState } from 'react';
+// «درگاه‌ها» — where the main store receives money. Every destination is editable: the tab loads them, saves a change with PATCH
+// (PUT the first time a destination is configured) and flips the on/off switch on its own. Secrets are write-only on the server,
+// so nothing secret is ever held here: the forms only know whether a merchant id / token is stored.
+import { useCallback, useEffect, useState } from 'react';
 import type { RequestBody } from '@melorin/api-client';
+import { errorMessage } from '../../api/api.ts';
 import type { typedClient } from '../../api/api.ts';
-import { errText } from '../../shared/kit.tsx';
-import { GatewaySettings } from './PaymentParts.tsx';
-import type { Json, Toast } from '../../shared/types.ts';
+import GatewayCards from './GatewayCards.tsx';
+import type { Destination, FieldErrors, SaveInput, SaveOutcome } from './GatewayCards.tsx';
+import type { Toast } from '../../shared/types.ts';
 
 type Client = ReturnType<typeof typedClient>;
-/** A row of GET /api/v1/admin/payment-destinations, as far as this tab reads it. */
-interface DestinationRow {
-  provider: string;
-  merchant_id?: string;
-  has_access_token?: boolean;
-  public_config?: { sandbox?: boolean } & Record<string, unknown>;
+const PATH = '/api/v1/admin/payment-destinations/{provider}' as const;
+type PutBody = RequestBody<typeof PATH, 'put'>;
+type PatchBody = RequestBody<typeof PATH, 'patch'>;
+
+/** `error.details.fields` of the API's 422 PAYMENT_CONFIG_INVALID: field name -> message. */
+function fieldErrorsOf(error: unknown): FieldErrors {
+  const fields = (error as { error?: { details?: { fields?: unknown } } } | undefined)?.error?.details?.fields;
+  if (!fields || typeof fields !== 'object') return {};
+  return Object.fromEntries(Object.entries(fields).filter(([, v]) => typeof v === 'string')) as FieldErrors;
 }
-type DestinationBody = RequestBody<'/api/v1/admin/payment-destinations/{provider}', 'put'>;
+
+const sortOf = (d: Destination) => {
+  const n = d.public_config?.sort_order;
+  return typeof n === 'number' ? n : 0;
+};
+/** Keep the server's display order (sort_order, then provider) after a local change. */
+const upsert = (rows: Destination[], next: Destination) =>
+  [...rows.filter((r) => r.provider !== next.provider), next].sort(
+    (a, b) => sortOf(a) - sortOf(b) || a.provider.localeCompare(b.provider),
+  );
 
 export default function GatewaysTab({ client, toast }: { client: Client; toast: Toast }) {
-  const [settings, setSettings] = useState<Record<string, unknown> | null>(null);
+  const [rows, setRows] = useState<Destination[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [rev, setRev] = useState<Record<string, number>>({});
 
-  useEffect(() => {
-    // main store destinations: the same per-store model resellers use (card number / holder / bank, Zarinpal merchant id + sandbox)
-    let alive = true;
-    client
-      .get('/api/v1/admin/payment-destinations')
-      .then((r) => (r.data as DestinationRow[] | undefined) ?? [])
-      .then((rows) => {
-        if (!alive) return;
-        const z = rows.find((x) => x.provider === 'zarinpal');
-        setSettings({
-          manual_card: rows.find((x) => x.provider === 'manual_card')?.public_config,
-          zarinpal: z && {
-            merchant_id: z.merchant_id || '',
-            sandbox: !!z.public_config?.sandbox,
-            has_access_token: !!z.has_access_token,
-          },
-        });
-      })
-      .catch(() => alive && setSettings({}));
-    return () => {
-      alive = false;
-    };
+  const load = useCallback(async () => {
+    try {
+      const r = await client.get('/api/v1/admin/payment-destinations');
+      if (!r.response.ok) throw new Error(String(r.response.status));
+      setRows((r.data as Destination[] | undefined) ?? []);
+      setFailed(false);
+    } catch {
+      // never show empty forms after a failed load: saving one would replace a destination the admin cannot see
+      setFailed(true);
+    }
   }, [client]);
 
-  const saveSetting = async (provider: string, value: Json) => {
-    const body =
-      provider === 'zarinpal'
-        ? {
-            is_enabled: true,
-            public_config: { sandbox: !!value.sandbox },
-            secret: {
-              merchant_id: value.merchant_id.trim(),
-              ...(value.access_token?.trim() ? { access_token: value.access_token.trim() } : {}),
-              ...(value.clear_access_token ? { clear_access_token: true } : {}),
-            },
-          }
-        : { is_enabled: true, public_config: value };
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount; the setters run after the awaited response
+    void load();
+  }, [load]);
+
+  const save = async (provider: string, input: SaveInput): Promise<SaveOutcome> => {
+    const exists = !!rows?.some((r) => r.provider === provider);
+    const params = { path: { provider } };
+    setBusy(provider);
     try {
-      const { response: r } = await client.put('/api/v1/admin/payment-destinations/{provider}', {
-        params: { path: { provider } },
-        // the OpenAPI schema renders free-form objects as Record<string, never>; the server validates the real shape
-        body: body as unknown as DestinationBody,
-      });
-      if (r.ok) {
+      // the OpenAPI schema renders free-form objects as Record<string, never>; the server validates the real shape
+      const res = exists
+        ? await client.patch(PATH, { params, body: input as unknown as PatchBody })
+        : await client.put(PATH, { params, body: { is_enabled: true, ...input } as unknown as PutBody });
+      if (res.response.ok && res.data) {
+        setRows((cur) => upsert(cur ?? [], res.data as Destination));
+        setRev((cur) => ({ ...cur, [provider]: (cur[provider] ?? 0) + 1 }));
         toast('تنظیمات ذخیره شد');
-        const saved =
-          provider === 'zarinpal'
-            ? {
-                ...value,
-                has_access_token: value.clear_access_token
-                  ? false
-                  : !!value.access_token?.trim() || !!value.has_access_token,
-                access_token: '',
-                clear_access_token: false,
-              }
-            : value;
-        setSettings((x) => ({ ...x, [provider]: saved }));
-      } else toast(await errText(r, 'ذخیره تنظیمات ناموفق بود'));
+        return { ok: true };
+      }
+      toast(errorMessage(res.error, 'ذخیره تنظیمات ناموفق بود'));
+      return { ok: false, fields: fieldErrorsOf(res.error) };
     } catch {
       toast('ارتباط با سرور برقرار نشد');
+      return { ok: false, fields: {} };
+    } finally {
+      setBusy(null);
     }
   };
 
-  if (!settings) return <div className="card skel h-48" />;
-  return <GatewaySettings obj={settings} save={saveSetting} />;
+  const toggle = async (provider: string, enabled: boolean) => {
+    setBusy(provider);
+    try {
+      const res = await client.patch(PATH, {
+        params: { path: { provider } },
+        body: { is_enabled: enabled } as PatchBody,
+      });
+      if (res.response.ok && res.data) {
+        setRows((cur) => upsert(cur ?? [], res.data as Destination));
+        toast(enabled ? 'روش پرداخت فعال شد' : 'روش پرداخت غیرفعال شد');
+      } else toast(errorMessage(res.error, 'تغییر وضعیت ناموفق بود'));
+    } catch {
+      toast('ارتباط با سرور برقرار نشد');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (failed)
+    return (
+      <div className="card flex flex-wrap items-center justify-between gap-3 p-4" role="alert">
+        <span className="text-sm">
+          بارگذاری روش‌های دریافت ناموفق بود؛ برای جلوگیری از بازنویسی تنظیمات، فرم‌ها نمایش داده نمی‌شوند.
+        </span>
+        <button className="btn" onClick={() => void load()}>
+          تلاش دوباره
+        </button>
+      </div>
+    );
+  if (!rows) return <div className="card skel h-48" />;
+  return <GatewayCards rows={rows} rev={rev} busy={busy} onSave={save} onToggle={toggle} />;
 }
