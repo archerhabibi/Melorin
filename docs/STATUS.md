@@ -6,12 +6,12 @@
 
 | Measurement | Value |
 |---|---|
-| Alembic head | `0002_backup_runs_history` |
-| Migrations | 2 |
+| Alembic head | `0003_tickets_closed_is_final` |
+| Migrations | 3 |
 | ORM tables | 83 |
-| API operations | 461 |
+| API operations | 462 |
 | API paths | 410 |
-| Test files / test functions (static count) | 338 / 2854 |
+| Test files / test functions (static count) | 350 / 2950 |
 | Coverage | not measured here (CI writes `apps/api/coverage.xml`; run `pytest --cov=melorin --cov-report=xml`) |
 | Documents: repo root / `docs/` / `docs/history/` (tests only) | 6 / 24 / 0 |
 
