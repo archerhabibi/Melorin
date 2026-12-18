@@ -160,8 +160,10 @@ class TicketsMixin:
         if t.get("priority") in ("high", "urgent"):
             head += f"  ·  اولویت: {PRIORITY_LABEL[t['priority']]}"
         closed = t["status"] == "closed"
+        if closed:  # closed is final: no reopen, no reply; a new question is a new ticket
+            head += "\n🔒 این تیکت بسته شده و دوباره باز نمی‌شود؛ برای ادامه یک تیکت جدید ثبت کنید."
         rows = (
-            [[("🔓 بازگشایی تیکت", f"treopen:{tid}")]]
+            [[("➕ تیکت جدید", "tnew:1")]]
             if closed
             else [
                 [("✍️ پاسخ", f"reply:{tid}"), ("✏️ ویرایش پیام من", f"tedit:{tid}")],
@@ -217,22 +219,26 @@ class TicketsMixin:
         await self.send(ctx.chat_id, "📝 موضوع جدید تیکت را بفرستید:")
 
     async def cb_ticket_close(self, ctx, tid):
-        await self.api(ctx, "PATCH", f"/api/v1/tickets/{tid}", json={"status": "closed"})
+        """Closing is final, so the button only asks; ``tclosey`` does it."""
         await self.send(
             ctx.chat_id,
-            "🔒 تیکت بسته شد. هر زمان خواستید می‌توانید آن را دوباره باز کنید.",
+            "🔒 تیکت بسته شود؟\nتیکت بسته‌شده دیگر باز نمی‌شود و نمی‌توان در آن پیام داد؛ برای ادامه باید تیکت جدید ثبت کنید.",
             [
-                [("📂 مشاهدهٔ تیکت", f"ticket:{tid}")],
-                [("🎫 همهٔ تیکت‌ها", "menu:tickets")],
+                [("🔒 بله، بسته شود", f"tclosey:{tid}")],
+                [("↩️ انصراف", f"ticket:{tid}")],
             ],
         )
 
-    async def cb_ticket_reopen(self, ctx, tid):
-        await self.api(ctx, "PATCH", f"/api/v1/tickets/{tid}", json={"status": "open"})
+    async def cb_ticket_close_confirm(self, ctx, tid):
+        await self.api(ctx, "PATCH", f"/api/v1/tickets/{tid}", json={"status": "closed"})
+        self._set_state(ctx.chat_id, None)  # a half-written reply to this ticket must not survive its closing
         await self.send(
             ctx.chat_id,
-            "🔓 تیکت دوباره باز شد.",
-            [[("📂 مشاهدهٔ تیکت", f"ticket:{tid}")]],
+            "🔒 تیکت بسته شد و دوباره باز نمی‌شود. اگر سؤال تازه‌ای داشتید، تیکت جدید ثبت کنید.",
+            [
+                [("➕ تیکت جدید", "tnew:1")],
+                [("🎫 همهٔ تیکت‌ها", "menu:tickets")],
+            ],
         )
 
     async def cmd_notifications(self, ctx, arg):

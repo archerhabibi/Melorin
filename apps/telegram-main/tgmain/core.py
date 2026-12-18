@@ -119,7 +119,7 @@ class TelegramRunner(
             "tedit": self.cb_ticket_edit_msg,
             "tsubj": self.cb_ticket_edit_subject,
             "tclose": self.cb_ticket_close,
-            "treopen": self.cb_ticket_reopen,
+            "tclosey": self.cb_ticket_close_confirm,
             "rsc": self.cb_reseller_cancel,
             "wla": self.cb_web_login,
             "wld": self.cb_web_login_deny,
