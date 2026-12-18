@@ -4,9 +4,9 @@
 
 | لایه  | فایل‌ها                                                                                                | نقش                                                         |
 | ----- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
-| محتوا | `content/*.ts`                                                                                         | دادهٔ تایپ‌شده (`types.ts`)؛ هیچ HTML/Markdown خامی ندارد   |
+| محتوا | `content/*.ts`                                                                                         | دادهٔ تایپ‌شده (`types.ts`)؛ هیچ HTML/Markdown خامی ندارد    |
 | موتور | `build.ts`، `registry.ts`، `search.ts`، `context.ts`، `helpStore.ts`، `roles.ts`                       | فهرست موضوع‌ها، جستجوی فارسی، وضعیت باز/بسته، ماتریس دسترسی |
-| رابط  | `HelpPanel.tsx`، `HelpCenter.tsx`، `HelpTopicView.tsx`، `blocks.tsx`، `RichText.tsx`، `HelpButton.tsx` | پنل کناری، صفحهٔ کامل راهنما، دکمه‌های راهنمای درون صفحه    |
+| رابط  | `HelpPanel.tsx`، `HelpCenter.tsx`، `HelpTopicView.tsx`، `blocks.tsx`، `RichText.tsx`، `HelpButton.tsx` | پنل کناری، صفحهٔ کامل راهنما، دکمه‌های راهنمای درون صفحه     |
 
 ## نقاط ورود کاربر
 

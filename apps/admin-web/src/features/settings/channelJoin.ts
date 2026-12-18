@@ -63,8 +63,7 @@ export function joinUrl(ch: ChannelDraft): string {
 export function channelProblem(ch: ChannelDraft): string {
   const raw = ch.chat.trim();
   if (!raw) return 'شناسهٔ کانال را وارد کنید.';
-  if (INVITE.test(raw))
-    return 'لینک دعوت شناسهٔ کانال نیست؛ شناسهٔ عددی (‎-100…‎) را بگذارید و لینک را در «لینک عضویت».';
+  if (INVITE.test(raw)) return 'لینک دعوت شناسهٔ کانال نیست؛ شناسهٔ عددی (‎-100…‎) را بگذارید و لینک را در «لینک عضویت».';
   const chat = parseChat(raw);
   if (!chat) return '‎@username‎ کانال عمومی یا شناسهٔ عددی ‎-100…‎ کانال خصوصی را وارد کنید.';
   const url = ch.url.trim();

@@ -336,11 +336,7 @@ function ChannelCard({
         </div>
       </div>
       <div className="grid gap-3 md:grid-cols-3">
-        <Field
-          label="شناسهٔ کانال"
-          hint="کانال عمومی: یوزرنیم یا لینک کانال · کانال خصوصی: شناسهٔ عددی"
-          error={problem}
-        >
+        <Field label="شناسهٔ کانال" hint="کانال عمومی: یوزرنیم یا لینک کانال · کانال خصوصی: شناسهٔ عددی" error={problem}>
           <input
             className="inp font-mono text-xs"
             dir="ltr"
