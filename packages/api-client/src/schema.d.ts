@@ -8189,7 +8189,10 @@ export interface components {
         };
         /** Body_set_product_image_api_v1_admin_products__product_id__image_put */
         Body_set_product_image_api_v1_admin_products__product_id__image_put: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Fit
@@ -8210,17 +8213,26 @@ export interface components {
         };
         /** Body_ticket_upload_attachment_api_v1_admin_tickets_attachments_post */
         Body_ticket_upload_attachment_api_v1_admin_tickets_attachments_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_attachment_api_v1_stores__store_id__tickets_attachments_post */
         Body_upload_attachment_api_v1_stores__store_id__tickets_attachments_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_receipt_api_v1_stores__store_id__payments__payment_id__receipt_post */
         Body_upload_receipt_api_v1_stores__store_id__payments__payment_id__receipt_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /** File Unique Id */
             file_unique_id?: string | null;
@@ -8261,7 +8273,9 @@ export interface components {
              */
             kind: "disable" | "enable" | "reset_usage" | "rotate_links" | "extend_days" | "add_traffic";
             /** Params */
-            params?: Record<string, never> | null;
+            params?: {
+                [key: string]: unknown;
+            } | null;
             /** Reason */
             reason: string;
             selection: components["schemas"]["SelectionIn"];
@@ -8322,7 +8336,9 @@ export interface components {
              */
             enabled: boolean;
             /** Rules */
-            rules?: Record<string, never>[];
+            rules?: {
+                [key: string]: unknown;
+            }[];
         };
         /** CatalogItem */
         CatalogItem: {
@@ -8673,7 +8689,9 @@ export interface components {
             /** Bot Username */
             bot_username?: string | null;
             /** Config */
-            config?: Record<string, never>;
+            config?: {
+                [key: string]: unknown;
+            };
             /**
              * Store Id
              * Format: uuid
@@ -8764,12 +8782,16 @@ export interface components {
              * Config
              * @default {}
              */
-            config: Record<string, never>;
+            config: {
+                [key: string]: unknown;
+            };
             /**
              * Credentials
              * @default {}
              */
-            credentials: Record<string, never>;
+            credentials: {
+                [key: string]: unknown;
+            };
             /** Kind */
             kind: string;
             /** Name */
@@ -8833,7 +8855,9 @@ export interface components {
              */
             panel_id: string;
             /** Target */
-            target?: Record<string, never> | null;
+            target?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** CreateTicket */
         CreateTicket: {
@@ -9219,7 +9243,9 @@ export interface components {
              */
             created_at: string;
             /** Details */
-            details?: Record<string, never> | null;
+            details?: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Id
              * Format: uuid
@@ -9498,7 +9524,9 @@ export interface components {
             /** Payment Id */
             payment_id?: string | null;
             /** Payment Instructions */
-            payment_instructions?: Record<string, never> | null;
+            payment_instructions?: {
+                [key: string]: unknown;
+            } | null;
             /** Payment Method */
             payment_method: string;
             /**
@@ -9507,7 +9535,9 @@ export interface components {
              */
             product_id: string;
             /** Product Snapshot */
-            product_snapshot: Record<string, never>;
+            product_snapshot: {
+                [key: string]: unknown;
+            };
             /**
              * Renewal Mode
              * @default replace
@@ -9806,7 +9836,9 @@ export interface components {
         /** PanelNodesOut */
         PanelNodesOut: {
             /** Detail */
-            detail?: Record<string, never> | null;
+            detail?: {
+                [key: string]: unknown;
+            } | null;
             /** Health Status */
             health_status: string;
             /** Last Health At */
@@ -9826,9 +9858,13 @@ export interface components {
             /** Base Url */
             base_url: string;
             /** Capabilities */
-            capabilities?: Record<string, never> | null;
+            capabilities?: {
+                [key: string]: unknown;
+            } | null;
             /** Config */
-            config?: Record<string, never> | null;
+            config?: {
+                [key: string]: unknown;
+            } | null;
             /** Created At */
             created_at?: string | null;
             /**
@@ -9837,7 +9873,9 @@ export interface components {
              */
             has_credentials: boolean;
             /** Health Detail */
-            health_detail?: Record<string, never> | null;
+            health_detail?: {
+                [key: string]: unknown;
+            } | null;
             /** Health Status */
             health_status: string;
             /**
@@ -9886,12 +9924,16 @@ export interface components {
              * Public Config
              * @description manual_card: card_number, holder, bank, min_amount, max_amount
              */
-            public_config?: Record<string, never>;
+            public_config?: {
+                [key: string]: unknown;
+            };
             /**
              * Secret
              * @description write-only gateway secrets. zarinpal: {merchant_id, access_token?, clear_access_token?}; access_token is only needed for refunds
              */
-            secret?: Record<string, never> | null;
+            secret?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** PaymentCreateReconcileIn */
         PaymentCreateReconcileIn: {
@@ -9924,7 +9966,9 @@ export interface components {
              */
             id: string;
             /** Instructions */
-            instructions: Record<string, never> | null;
+            instructions: {
+                [key: string]: unknown;
+            } | null;
             /** Order Id */
             order_id: string | null;
             /** Provider */
@@ -9932,7 +9976,9 @@ export interface components {
             /** Purpose */
             purpose: string;
             /** Receipt Read */
-            receipt_read?: Record<string, never> | null;
+            receipt_read?: {
+                [key: string]: unknown;
+            } | null;
             /** Status */
             status: string;
             /**
@@ -10134,7 +10180,9 @@ export interface components {
         /** ProfileChangeIn */
         ProfileChangeIn: {
             /** Changes */
-            changes?: Record<string, never>;
+            changes?: {
+                [key: string]: unknown;
+            };
             /** Message */
             message?: string | null;
         };
@@ -10143,7 +10191,9 @@ export interface components {
             /** Panel Id */
             panel_id?: string | null;
             /** Profile */
-            profile?: Record<string, never>;
+            profile?: {
+                [key: string]: unknown;
+            };
             /**
              * Store Id
              * Format: uuid
@@ -10415,7 +10465,9 @@ export interface components {
         /** ReviewIn */
         ReviewIn: {
             /** Changes */
-            changes?: Record<string, never> | null;
+            changes?: {
+                [key: string]: unknown;
+            } | null;
             /** Note */
             note?: string | null;
         };
@@ -10514,7 +10566,9 @@ export interface components {
             /** Capacity Checked At */
             capacity_checked_at?: string | null;
             /** Capacity Info */
-            capacity_info?: Record<string, never>;
+            capacity_info?: {
+                [key: string]: unknown;
+            };
             /**
              * Capacity Label
              * @default ظرفیت مقصد
@@ -10528,9 +10582,13 @@ export interface components {
             /** Created At */
             created_at?: string | null;
             /** Destination Health */
-            destination_health?: Record<string, never> | null;
+            destination_health?: {
+                [key: string]: unknown;
+            } | null;
             /** Effective Target */
-            effective_target?: Record<string, never>;
+            effective_target?: {
+                [key: string]: unknown;
+            };
             /**
              * Id
              * Format: uuid
@@ -10559,7 +10617,9 @@ export interface components {
             /** Sellable Reason */
             sellable_reason?: string | null;
             /** Target */
-            target?: Record<string, never> | null;
+            target?: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Total Accounts
              * @default 0
@@ -10623,18 +10683,26 @@ export interface components {
         /** StoreBrandingUpdate */
         StoreBrandingUpdate: {
             /** Bot Messages */
-            bot_messages?: Record<string, never> | null;
+            bot_messages?: {
+                [key: string]: unknown;
+            } | null;
             /** Branding */
-            branding?: Record<string, never> | null;
+            branding?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** StoreOut */
         StoreOut: {
             /** Bot Messages */
-            bot_messages?: Record<string, never> | null;
+            bot_messages?: {
+                [key: string]: unknown;
+            } | null;
             /** Bot Username */
             bot_username: string | null;
             /** Branding */
-            branding: Record<string, never> | null;
+            branding: {
+                [key: string]: unknown;
+            } | null;
             /** Currency */
             currency: string;
             /** Domain */
@@ -11287,7 +11355,9 @@ export interface components {
             /** Panel Id */
             panel_id?: string | null;
             /** Target */
-            target?: Record<string, never> | null;
+            target?: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * UpdateTicket
@@ -12555,7 +12625,9 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    [key: string]: unknown;
+                };
             };
         };
         responses: {
@@ -13813,7 +13885,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>[];
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
                 };
             };
         };
@@ -13836,7 +13910,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>[];
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
                 };
             };
             /** @description Validation Error */
@@ -15911,7 +15987,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>[];
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
                 };
             };
             /** @description Validation Error */
@@ -16230,7 +16308,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -16265,7 +16345,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -17078,7 +17160,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -17360,7 +17444,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>[];
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
                 };
             };
         };
@@ -17384,7 +17470,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -18324,7 +18412,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>[];
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
                 };
             };
             /** @description Validation Error */
@@ -18388,7 +18478,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -18423,7 +18515,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -18458,7 +18552,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -18494,7 +18590,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -18672,7 +18770,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>[];
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
                 };
             };
         };
@@ -18699,7 +18799,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>[];
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
                 };
             };
             /** @description Validation Error */
@@ -23715,7 +23817,9 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    [key: string]: unknown;
+                };
             };
         };
         responses: {

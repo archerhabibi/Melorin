@@ -2049,6 +2049,7 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -2086,6 +2087,7 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -2100,6 +2102,7 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -2114,6 +2117,7 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -2262,6 +2266,7 @@
           "params": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -2403,6 +2408,7 @@
           },
           "rules": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "maxItems": 120,
@@ -3501,6 +3507,7 @@
             "title": "Bot Username"
           },
           "config": {
+            "additionalProperties": true,
             "title": "Config",
             "type": "object"
           },
@@ -3696,11 +3703,13 @@
             "type": "string"
           },
           "config": {
+            "additionalProperties": true,
             "default": {},
             "title": "Config",
             "type": "object"
           },
           "credentials": {
+            "additionalProperties": true,
             "default": {},
             "title": "Credentials",
             "type": "object"
@@ -3887,6 +3896,7 @@
           "target": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -4927,6 +4937,7 @@
           "details": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -5709,6 +5720,7 @@
           "payment_instructions": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -5727,6 +5739,7 @@
             "type": "string"
           },
           "product_snapshot": {
+            "additionalProperties": true,
             "title": "Product Snapshot",
             "type": "object"
           },
@@ -6526,6 +6539,7 @@
           "detail": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -6592,6 +6606,7 @@
           "capabilities": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -6603,6 +6618,7 @@
           "config": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -6631,6 +6647,7 @@
           "health_detail": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -6761,6 +6778,7 @@
             "type": "boolean"
           },
           "public_config": {
+            "additionalProperties": true,
             "description": "manual_card: card_number, holder, bank, min_amount, max_amount",
             "title": "Public Config",
             "type": "object"
@@ -6768,6 +6786,7 @@
           "secret": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -6849,6 +6868,7 @@
           "instructions": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -6880,6 +6900,7 @@
           "receipt_read": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -7545,6 +7566,7 @@
       "ProfileChangeIn": {
         "properties": {
           "changes": {
+            "additionalProperties": true,
             "title": "Changes",
             "type": "object"
           },
@@ -7579,6 +7601,7 @@
             "title": "Panel Id"
           },
           "profile": {
+            "additionalProperties": true,
             "title": "Profile",
             "type": "object"
           },
@@ -8335,6 +8358,7 @@
           "changes": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -8638,6 +8662,7 @@
             "title": "Capacity Checked At"
           },
           "capacity_info": {
+            "additionalProperties": true,
             "title": "Capacity Info",
             "type": "object"
           },
@@ -8666,6 +8691,7 @@
           "destination_health": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -8675,6 +8701,7 @@
             "title": "Destination Health"
           },
           "effective_target": {
+            "additionalProperties": true,
             "title": "Effective Target",
             "type": "object"
           },
@@ -8742,6 +8769,7 @@
           "target": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -8923,6 +8951,7 @@
           "bot_messages": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -8934,6 +8963,7 @@
           "branding": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -8951,6 +8981,7 @@
           "bot_messages": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -8973,6 +9004,7 @@
           "branding": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -10923,6 +10955,7 @@
           "target": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -13285,6 +13318,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": true,
                 "title": "Body",
                 "type": "object"
               }
@@ -15074,6 +15108,7 @@
               "application/json": {
                 "schema": {
                   "items": {
+                    "additionalProperties": true,
                     "type": "object"
                   },
                   "title": "Response Backup Status Api V1 Admin Operations Backups Get",
@@ -15139,6 +15174,7 @@
               "application/json": {
                 "schema": {
                   "items": {
+                    "additionalProperties": true,
                     "type": "object"
                   },
                   "title": "Response Orders Api V1 Admin Orders Get",
@@ -18572,6 +18608,7 @@
               "application/json": {
                 "schema": {
                   "items": {
+                    "additionalProperties": true,
                     "type": "object"
                   },
                   "title": "Response Payments Api V1 Admin Payments Get",
@@ -19073,6 +19110,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": true,
                   "title": "Response Get Availability Api V1 Admin Products  Product Id  Availability Get",
                   "type": "object"
                 }
@@ -19130,6 +19168,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": true,
                   "title": "Response Set Availability Api V1 Admin Products  Product Id  Availability Post",
                   "type": "object"
                 }
@@ -20548,6 +20587,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": true,
                   "title": "Response Create Server Api V1 Admin Servers Post",
                   "type": "object"
                 }
@@ -20986,6 +21026,7 @@
               "application/json": {
                 "schema": {
                   "items": {
+                    "additionalProperties": true,
                     "type": "object"
                   },
                   "title": "Response Stores Api V1 Admin Stores Get",
@@ -21026,6 +21067,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": true,
                   "title": "Response Rename Main Store Api V1 Admin Stores Main Patch",
                   "type": "object"
                 }
@@ -22583,6 +22625,7 @@
               "application/json": {
                 "schema": {
                   "items": {
+                    "additionalProperties": true,
                     "type": "object"
                   },
                   "title": "Response Tickets Api V1 Admin Tickets Get",
@@ -22681,6 +22724,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": true,
                   "title": "Response Ticket Detail Api V1 Admin Tickets  Ticket Id  Get",
                   "type": "object"
                 }
@@ -22738,6 +22782,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": true,
                   "title": "Response Update Ticket Api V1 Admin Tickets  Ticket Id  Patch",
                   "type": "object"
                 }
@@ -22798,6 +22843,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": true,
                   "title": "Response Ticket Reply Api V1 Admin Tickets  Ticket Id  Messages Post",
                   "type": "object"
                 }
@@ -22868,6 +22914,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": true,
                   "title": "Response Ticket Edit Message Api V1 Admin Tickets  Ticket Id  Messages  Message Id  Patch",
                   "type": "object"
                 }
@@ -23157,6 +23204,7 @@
               "application/json": {
                 "schema": {
                   "items": {
+                    "additionalProperties": true,
                     "type": "object"
                   },
                   "title": "Response Users Api V1 Admin Users Get",
@@ -23267,6 +23315,7 @@
               "application/json": {
                 "schema": {
                   "items": {
+                    "additionalProperties": true,
                     "type": "object"
                   },
                   "title": "Response Vpn Accounts Api V1 Admin Vpn Accounts Get",
@@ -31267,6 +31316,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": true,
                 "title": "Body",
                 "type": "object"
               }
