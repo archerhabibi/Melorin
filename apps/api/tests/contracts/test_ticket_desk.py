@@ -130,17 +130,81 @@ async def test_admin_reply_and_edit_reject_whitespace_only_text(world):
     assert [m.body for m in msgs][-1] == "پاسخ" and len(msgs) == 2
 
 
-async def test_customer_can_rename_close_and_reopen_but_not_closed_edit(world):
+async def test_customer_can_rename_and_close(world):
     out = await customer.update_ticket(world.t.id, UpdateTicket(subject="عنوان تازه", priority="high"), world.cust_auth, world.s)
     assert out.subject == "عنوان تازه" and out.priority == "high"
     out = await customer.update_ticket(world.t.id, UpdateTicket(status="closed"), world.cust_auth, world.s)
     assert out.status == "closed"
-    first = (await customer.messages(world.t.id, world.cust_auth, world.s))[0]
-    with pytest.raises(AppError):
-        await customer.edit_message(world.t.id, first.id, EditMessage(body="بعد از بستن"), world.cust_auth, world.s)
-    assert (await customer.update_ticket(world.t.id, UpdateTicket(status="open"), world.cust_auth, world.s)).status == "open"
-    with pytest.raises(AppError):
+    # closing a closed ticket again changes nothing and is not an error
+    assert (await customer.update_ticket(world.t.id, UpdateTicket(status="closed"), world.cust_auth, world.s)).status == "closed"
+    with pytest.raises(AppError):  # somebody else's ticket answers like a missing one
         await customer.update_ticket(world.t.id, UpdateTicket(subject="x" * 5), world.other_auth, world.s)
+
+
+def test_customer_schema_has_no_reopen():
+    """The customer PATCH accepts only ``closed``; there is no way to even ask for ``open``."""
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        UpdateTicket(status="open")
+
+
+async def _closed(world):
+    await customer.update_ticket(world.t.id, UpdateTicket(status="closed"), world.cust_auth, world.s)
+    await world.s.refresh(world.t)
+    assert world.t.status == "closed"
+
+
+async def _refused(coro):
+    with pytest.raises(AppError) as e:
+        await coro
+    assert (e.value.status, e.value.code) == (409, "TICKET_CLOSED")
+
+
+async def test_closed_ticket_cannot_be_changed_or_answered_by_the_customer(world):
+    await _closed(world)
+    first = (await customer.messages(world.t.id, world.cust_auth, world.s))[0]
+    await _refused(customer.update_ticket(world.t.id, UpdateTicket(subject="عنوان دیگر"), world.cust_auth, world.s))
+    await _refused(customer.update_ticket(world.t.id, UpdateTicket(priority="high"), world.cust_auth, world.s))
+    await _refused(customer.add_message(world.t.id, AddMessage(body="هنوز مشکل دارم"), world.cust_auth, world.s))
+    await _refused(customer.edit_message(world.t.id, first.id, EditMessage(body="بعد از بستن"), world.cust_auth, world.s))
+    await world.s.refresh(world.t)
+    assert (world.t.status, world.t.subject) == ("closed", "سلام")
+    assert len(await customer.messages(world.t.id, world.cust_auth, world.s)) == 1
+
+
+async def test_closed_ticket_cannot_be_reopened_or_answered_by_staff(world):
+    await _closed(world)
+    for status in ("open", "answered"):
+        await _refused(admin_tickets.update_ticket(world.t.id, AdminUpdateTicket(status=status), world.staff, world.s))
+    await _refused(admin_tickets.ticket_reply(world.t.id, AdminAddMessage(body="پاسخ دیرهنگام"), world.staff, world.s))
+    await _refused(admin_tickets.ticket_reply(world.t.id, AdminAddMessage(body="پاسخ و باز", status="open"), world.staff, world.s))
+    await _refused(customer.add_message(world.t.id, AddMessage(body="پاسخ از مسیر قدیمی"), world.staff_auth, world.s))
+    # an internal note may not re-open it either
+    await _refused(
+        admin_tickets.ticket_reply(world.t.id, AdminAddMessage(body="یادداشت", internal=True, status="open"), world.staff, world.s)
+    )
+    await world.s.refresh(world.t)
+    assert world.t.status == "closed"
+    assert (await world.s.scalars(select(OutboxEvent).where(OutboxEvent.topic == events.NOTIFY))).first() is None  # nobody was notified
+
+
+async def test_closed_ticket_still_takes_an_internal_note_and_metadata_but_stays_closed(world):
+    await _closed(world)
+    note = await admin_tickets.ticket_reply(world.t.id, AdminAddMessage(body="جمع‌بندی داخلی", internal=True), world.staff, world.s)
+    assert note["is_internal"] and note["ticket_status"] == "closed"
+    row = await admin_tickets.update_ticket(world.t.id, AdminUpdateTicket(priority="low", department="billing"), world.staff, world.s)
+    assert (row["status"], row["priority"], row["department"]) == ("closed", "low", "billing")
+    # staying closed is not a change; it is accepted quietly
+    assert (await admin_tickets.update_ticket(world.t.id, AdminUpdateTicket(status="closed"), world.staff, world.s))["status"] == "closed"
+    # the customer still sees only the customer-visible part of the thread
+    assert len(await customer.messages(world.t.id, world.cust_auth, world.s)) == 1
+
+
+async def test_staff_can_answer_and_close_in_one_step_and_it_is_then_final(world):
+    out = await admin_tickets.ticket_reply(world.t.id, AdminAddMessage(body="حل شد", status="closed"), world.staff, world.s)
+    assert out["ticket_status"] == "closed"
+    await _refused(admin_tickets.update_ticket(world.t.id, AdminUpdateTicket(status="open"), world.staff, world.s))
 
 
 async def test_customer_reply_reopens_and_staff_reply_via_legacy_endpoint_notifies(world):
@@ -171,6 +235,7 @@ def _load(name, rel):
 
 class _Core:
     def __init__(self):
+        self.status = "answered"
         self.sent, self.calls = [], []
         self.msgs = [
             {"id": "m1", "is_staff": False, "body": "اینترنت وصل نمی‌شود", "edited_at": None},
@@ -189,7 +254,7 @@ class _Core:
             return httpx.Response(200, json={"id": "s1", "name": "Main"})
         if p == "/api/v1/auth/telegram/bot":
             return httpx.Response(200, json={"access_token": "A", "refresh_token": "R"})
-        tk = {"id": "t1", "number": "AB23CD", "subject": "قطعی", "status": "answered", "priority": "high"}
+        tk = {"id": "t1", "number": "AB23CD", "subject": "قطعی", "status": self.status, "priority": "high"}
         if p == "/api/v1/stores/s1/tickets" and m == "GET":
             return httpx.Response(200, json=[tk])
         if p == "/api/v1/stores/s1/tickets" and m == "POST":
@@ -268,14 +333,28 @@ def test_bot_edit_my_last_message_patches_only_my_message(bot):
     assert ("PATCH", "/api/v1/tickets/t1/messages/m1", {"body": "اینترنت همچنان وصل نمی‌شود"}) in core.calls
 
 
-def test_bot_rename_and_close_and_reopen(bot):
+def test_bot_rename_and_close(bot):
     r, core = bot
     asyncio.run(r.handle(_cb("tsubj:t1", 8)))
     asyncio.run(r.handle(_msg("موضوع تازه", 9)))
-    asyncio.run(r.handle(_cb("tclose:t1", 10)))
-    asyncio.run(r.handle(_cb("treopen:t1", 11)))
-    patches = [c for c in core.calls if c[0] == "PATCH"]
-    assert [c[2] for c in patches] == [{"subject": "موضوع تازه"}, {"status": "closed"}, {"status": "open"}]
+    asyncio.run(r.handle(_cb("tclose:t1", 10)))  # only asks: closing is final
+    assert [c[2] for c in core.calls if c[0] == "PATCH"] == [{"subject": "موضوع تازه"}]
+    assert "tclosey:t1" in {b["callback_data"] for row in core.sent[-1]["reply_markup"]["inline_keyboard"] for b in row}
+    asyncio.run(r.handle(_cb("tclosey:t1", 11)))
+    assert [c[2] for c in core.calls if c[0] == "PATCH"] == [{"subject": "موضوع تازه"}, {"status": "closed"}]
+
+
+def test_bot_closed_ticket_offers_a_new_ticket_not_a_reopen(bot):
+    r, core = bot
+    core.status = "closed"
+    asyncio.run(r.handle(_cb("ticket:t1", 12)))
+    out = core.sent[-1]
+    data = {b["callback_data"] for row in out["reply_markup"]["inline_keyboard"] for b in row}
+    assert "tnew:1" in data and not {"treopen:t1", "reply:t1", "tedit:t1", "tsubj:t1", "tclose:t1"} & data
+    assert "دوباره باز نمی" in out["text"]
+    # a stale button from an old message must do nothing at all
+    asyncio.run(r.handle(_cb("treopen:t1", 13)))
+    assert not [c for c in core.calls if c[0] == "PATCH"]
 
 
 # ---------------------------------------------------------------- web front-ends

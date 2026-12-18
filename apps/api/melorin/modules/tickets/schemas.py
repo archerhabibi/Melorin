@@ -37,11 +37,11 @@ class EditMessage(BaseModel):
 
 
 class UpdateTicket(BaseModel):
-    """Customer-side edit: rename the ticket, change its priority, close or re-open it."""
+    """Customer-side edit: rename the ticket, change its priority or close it. Closing is final; there is no re-open."""
 
     subject: str | None = Field(default=None, min_length=2, max_length=200)
     priority: Literal["low", "normal", "high"] | None = None
-    status: Literal["open", "closed"] | None = None
+    status: Literal["closed"] | None = None
 
 
 class AdminUpdateTicket(BaseModel):
