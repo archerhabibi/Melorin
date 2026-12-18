@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowRight, CheckCheck, CircleDot, Clock, Pencil, RefreshCw, Store, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCheck, Clock, Pencil, RefreshCw, Store, X } from 'lucide-react';
 import { confirmDialog, dt } from '../../shared/ui.tsx';
 import { Field, errText, useAlive } from '../../shared/kit.tsx';
 import { focusOnMount } from '../../shared/useDialog.ts';
@@ -63,11 +63,22 @@ export function Conversation({
     }
   }, [d]);
 
+  // 409 TICKET_CLOSED: somebody closed the ticket while this screen was open - reload so it shows the real (final) state
+  const syncAfterRefusal = async () => {
+    setEditing(null);
+    setEditSubject(null);
+    await load(true);
+    onChanged();
+  };
   const patch = async (body: Json, okMsg: Json) => {
     setBusy(true);
     try {
       const r = await call(`/api/v1/admin/tickets/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
-      if (!r.ok) return toast(await errText(r, 'ذخیره ناموفق بود'));
+      if (!r.ok) {
+        const msg = await errText(r, 'ذخیره ناموفق بود');
+        if (r.status === 409) await syncAfterRefusal(); // closed meanwhile: the screen follows the server
+        return toast(msg);
+      }
       await load(true);
       onChanged();
       okMsg && toast(okMsg);
@@ -98,7 +109,9 @@ export function Conversation({
     try {
       const r = await call(`/api/v1/admin/tickets/${id}/messages`, { method: 'POST', body: JSON.stringify(body) });
       if (!r.ok) {
-        toast(await errText(r, 'ارسال ناموفق بود'));
+        const msg = await errText(r, 'ارسال ناموفق بود');
+        if (r.status === 409) await syncAfterRefusal();
+        toast(msg);
         return false;
       }
       await load(true);
@@ -118,7 +131,11 @@ export function Conversation({
         method: 'PATCH',
         body: JSON.stringify({ body: text }),
       });
-      if (!r.ok) return toast(await errText(r, 'ویرایش ناموفق بود'));
+      if (!r.ok) {
+        const msg = await errText(r, 'ویرایش ناموفق بود');
+        if (r.status === 409) await syncAfterRefusal();
+        return toast(msg);
+      }
       setEditing(null);
       await load(true);
       toast('پیام ویرایش شد');
@@ -126,21 +143,21 @@ export function Conversation({
       setBusy(false);
     }
   };
-  const toggleClose = async () => {
+  const closeTicket = async () => {
     if (
-      d.status !== 'closed' &&
-      !(await confirmDialog('تیکت بسته شود؟ مشتری می‌تواند با ارسال پیام جدید آن را دوباره باز کند.', {
-        help: { slug: 'tickets', anchor: 'close-reopen' },
-        title: 'بستن تیکت',
-        ok: 'بستن تیکت',
-      }))
+      !(await confirmDialog(
+        'تیکت بسته شود؟ بستن نهایی است؛ تیکت بسته دیگر باز نمی‌شود و مشتری برای ادامه باید تیکت جدید ثبت کند.',
+        {
+          help: { slug: 'tickets', anchor: 'close-final' },
+          title: 'بستن تیکت',
+          ok: 'بستن تیکت',
+        },
+      ))
     )
       return;
-    patch(
-      { status: d.status === 'closed' ? 'open' : 'closed' },
-      d.status === 'closed' ? 'تیکت دوباره باز شد' : 'تیکت بسته شد',
-    );
+    patch({ status: 'closed' }, 'تیکت بسته شد');
   };
+  const closed = d?.status === 'closed';
 
   if (err && !d)
     return (
@@ -174,14 +191,16 @@ export function Conversation({
             {editSubject === null ? (
               <div className="flex items-center gap-2">
                 <h3 className="truncate text-base font-extrabold">{d.subject}</h3>
-                <button
-                  aria-label="ویرایش موضوع"
-                  title="ویرایش موضوع"
-                  className="btn btn-g !px-1.5"
-                  onClick={() => setEditSubject(d.subject)}
-                >
-                  <Pencil size={12} />
-                </button>
+                {!closed && (
+                  <button
+                    aria-label="ویرایش موضوع"
+                    title="ویرایش موضوع"
+                    className="btn btn-g !px-1.5"
+                    onClick={() => setEditSubject(d.subject)}
+                  >
+                    <Pencil size={12} />
+                  </button>
+                )}
               </div>
             ) : (
               <div className="flex gap-2">
@@ -240,29 +259,26 @@ export function Conversation({
               </span>
             </p>
           </div>
-          <button className={`btn ${d.status === 'closed' ? '' : 'btn-g'}`} disabled={busy} onClick={toggleClose}>
-            {d.status === 'closed' ? (
-              <>
-                <CircleDot size={14} />
-                بازگشایی
-              </>
-            ) : (
-              <>
-                <CheckCheck size={14} />
-                بستن تیکت
-              </>
-            )}
-          </button>
+          {closed ? (
+            <span className="badge b-mu" data-testid="ticket-final-badge">
+              بسته‌شده · نهایی
+            </span>
+          ) : (
+            <button className="btn btn-g" disabled={busy} onClick={closeTicket}>
+              <CheckCheck size={14} />
+              بستن تیکت
+            </button>
+          )}
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Field label="وضعیت">
             <select
               className="inp"
               value={d.status}
-              disabled={busy}
+              disabled={busy || closed}
               onChange={(e) => patch({ status: e.target.value }, 'وضعیت به‌روز شد')}
             >
-              {STATUS_OPTS.map(([v, l]) => (
+              {STATUS_OPTS.filter(([v]) => !closed || v === 'closed').map(([v, l]) => (
                 <option key={v} value={v}>
                   {l}
                 </option>
@@ -333,9 +349,13 @@ export function Conversation({
             </div>
           );
         })}
-        {d.status === 'closed' && (
-          <div className="rounded-xl border border-dashed border-[var(--ln)] p-3 text-center text-xs text-[var(--mu)]">
-            این تیکت بسته است. با ارسال پاسخ، وضعیت آن به «پاسخ داده شد» تغییر می‌کند.
+        {closed && (
+          <div
+            className="rounded-xl border border-dashed border-[var(--ln)] p-3 text-center text-xs text-[var(--mu)]"
+            data-testid="ticket-closed-notice"
+          >
+            این تیکت بسته شده و نهایی است؛ دیگر باز نمی‌شود و پاسخی به مشتری ارسال نمی‌شود. فقط می‌توانید یادداشت داخلی
+            ثبت کنید. مشتری برای ادامه باید تیکت جدید ثبت کند.
           </div>
         )}
         <div ref={end} />

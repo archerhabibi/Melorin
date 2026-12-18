@@ -37,11 +37,16 @@ class EditMessage(BaseModel):
 
 
 class UpdateTicket(BaseModel):
-    """Customer-side edit: rename the ticket, change its priority, close or re-open it."""
+    """Customer-side edit: rename the ticket, change its priority or close it. Closing is final; there is no re-open.
+
+    ``status`` is typed as any known status on purpose: a request to re-open a closed ticket must reach the ticket logic and get the
+    specific ``409 TICKET_CLOSED`` (not a generic schema error). Only ``closed`` is ever accepted from a customer; the router answers
+    any other value with ``422 TICKET_STATUS_NOT_ALLOWED``.
+    """
 
     subject: str | None = Field(default=None, min_length=2, max_length=200)
     priority: Literal["low", "normal", "high"] | None = None
-    status: Literal["open", "closed"] | None = None
+    status: Status | None = None
 
 
 class AdminUpdateTicket(BaseModel):

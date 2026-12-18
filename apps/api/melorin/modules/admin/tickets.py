@@ -100,7 +100,7 @@ async def ticket_detail(ticket_id: uuid.UUID, admin: AdminUser, session: Session
 
 @router.patch("/tickets/{ticket_id}", response_model=dict)
 async def update_ticket(ticket_id: uuid.UUID, body: AdminUpdateTicket, admin: AdminUser, session: Session):
-    t = await ticket_service.get_ticket(session, ticket_id)
+    t = await ticket_service.get_ticket_for_update(session, ticket_id)
     await ticket_service.staff_update(session, t, actor_id=admin.id, raw=body.model_dump(exclude_unset=True))
     return (await _ticket_rows(session, [t]))[0]
 
@@ -122,7 +122,7 @@ async def ticket_message_attachment(ticket_id: uuid.UUID, message_id: uuid.UUID,
 @router.post("/tickets/{ticket_id}/messages", response_model=dict)
 async def ticket_reply(ticket_id: uuid.UUID, body: AdminAddMessage, admin: AdminUser, session: Session):
     """Staff reply or internal note (rules live in ``tickets.service.staff_reply``)."""
-    t = await ticket_service.get_ticket(session, ticket_id)
+    t = await ticket_service.get_ticket_for_update(session, ticket_id)
     m = await ticket_service.staff_reply(
         session, t, actor_id=admin.id, body=body.body, internal=body.internal, status=body.status, attachment_id=body.attachment_id
     )
@@ -135,6 +135,6 @@ async def ticket_edit_message(ticket_id: uuid.UUID, message_id: uuid.UUID, body:
     m = await session.get(TicketMessage, message_id)
     if not m or m.ticket_id != ticket_id:
         raise NotFound("پیام")
-    t = await ticket_service.get_ticket(session, ticket_id)
+    t = await ticket_service.get_ticket_for_update(session, ticket_id)
     m = await ticket_service.staff_edit_message(session, t, m, actor_id=admin.id, body=body.body)
     return ticket_service.message_out(m).model_dump(mode="json")

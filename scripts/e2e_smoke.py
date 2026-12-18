@@ -129,7 +129,7 @@ r = c.put(
     headers=adm,
     json={
         "is_enabled": True,
-        "public_config": {"card_number": "6037000000000000", "holder": "Test"},
+        "public_config": {"card_number": "6037991234567893", "holder": "Test"},
     },
 )
 check("configure main store manual_card destination", r.status_code == 200, r.text)

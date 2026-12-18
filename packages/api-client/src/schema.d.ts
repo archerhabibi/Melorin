@@ -2311,7 +2311,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Payment Destinations */
+        /**
+         * Payment Destinations
+         * @description The main store's destinations in display order. Secrets are write-only: only whether they exist is returned.
+         */
         get: operations["payment_destinations_api_v1_admin_payment_destinations_get"];
         put?: never;
         post?: never;
@@ -2329,13 +2332,22 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Put Payment Destination */
+        /**
+         * Put Payment Destination
+         * @description Create or replace a destination. Validated per provider (422 ``PAYMENT_CONFIG_INVALID`` names the fields); a blank secret
+         *     field keeps the stored value.
+         */
         put: operations["put_payment_destination_api_v1_admin_payment_destinations__provider__put"];
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Patch Payment Destination
+         * @description Change some fields of a configured destination (enable / disable, limits, order, card details, secrets); what is not sent
+         *     stays. 404 ``PAYMENT_DESTINATION_NOT_FOUND`` when the destination was never configured.
+         */
+        patch: operations["patch_payment_destination_api_v1_admin_payment_destinations__provider__patch"];
         trace?: never;
     };
     "/api/v1/admin/payments": {
@@ -7367,7 +7379,7 @@ export interface paths {
         head?: never;
         /**
          * Update Ticket
-         * @description Customer-side edit: rename, change priority, close or re-open the ticket.
+         * @description Customer-side edit: rename, change priority or close the ticket. A closed ticket is final (409 ``TICKET_CLOSED``).
          */
         patch: operations["update_ticket_api_v1_tickets__ticket_id__patch"];
         trace?: never;
@@ -9875,7 +9887,10 @@ export interface components {
             /** Totp Code */
             totp_code?: string | null;
         };
-        /** PaymentConfigIn */
+        /**
+         * PaymentConfigIn
+         * @description Replace one payment destination (PUT). Validated per provider (``payments.store_config``).
+         */
         PaymentConfigIn: {
             /**
              * Is Enabled
@@ -9884,12 +9899,30 @@ export interface components {
             is_enabled: boolean;
             /**
              * Public Config
-             * @description manual_card: card_number, holder, bank, min_amount, max_amount
+             * @description manual_card: card_number (16 digits), holder, bank?, min_amount?, max_amount?, sort_order?; zarinpal: sandbox?, min_amount?, max_amount?, sort_order?
              */
             public_config?: Record<string, never>;
             /**
              * Secret
-             * @description write-only gateway secrets. zarinpal: {merchant_id, access_token?, clear_access_token?}; access_token is only needed for refunds
+             * @description write-only gateway secrets; a blank or missing field keeps the stored value. zarinpal: {merchant_id?, access_token?, clear_access_token?}; access_token is only needed for refunds
+             */
+            secret?: Record<string, never> | null;
+        };
+        /**
+         * PaymentConfigPatchIn
+         * @description Change some fields of an existing payment destination (PATCH): only what is sent changes.
+         */
+        PaymentConfigPatchIn: {
+            /** Is Enabled */
+            is_enabled?: boolean | null;
+            /**
+             * Public Config
+             * @description merged over the stored public configuration, then validated as a whole
+             */
+            public_config?: Record<string, never> | null;
+            /**
+             * Secret
+             * @description write-only; a blank or missing field keeps the stored value
              */
             secret?: Record<string, never> | null;
         };
@@ -9904,6 +9937,40 @@ export interface components {
             external_ref?: string | null;
             /** Reason */
             reason?: string | null;
+        };
+        /**
+         * PaymentDestinationOut
+         * @description A payment destination as the admin / reseller screen sees it. Secrets are never included: only whether they exist.
+         */
+        PaymentDestinationOut: {
+            /**
+             * Has Access Token
+             * @description zarinpal only
+             */
+            has_access_token?: boolean | null;
+            /**
+             * Has Merchant Id
+             * @description zarinpal only
+             */
+            has_merchant_id?: boolean | null;
+            /** Has Secret */
+            has_secret: boolean;
+            /** Is Enabled */
+            is_enabled: boolean;
+            /**
+             * Merchant Id Hint
+             * @description zarinpal only: masked, e.g. '••••1a2b'
+             */
+            merchant_id_hint?: string | null;
+            /** Provider */
+            provider: string;
+            /** Public Config */
+            public_config: Record<string, never>;
+            /**
+             * Secret Fields
+             * @description names of the stored secret fields, never their values
+             */
+            secret_fields?: string[];
         };
         /** PaymentOut */
         PaymentOut: {
@@ -11291,13 +11358,17 @@ export interface components {
         };
         /**
          * UpdateTicket
-         * @description Customer-side edit: rename the ticket, change its priority, close or re-open it.
+         * @description Customer-side edit: rename the ticket, change its priority or close it. Closing is final; there is no re-open.
+         *
+         *     ``status`` is typed as any known status on purpose: a request to re-open a closed ticket must reach the ticket logic and get the
+         *     specific ``409 TICKET_CLOSED`` (not a generic schema error). Only ``closed`` is ever accepted from a customer; the router answers
+         *     any other value with ``422 TICKET_STATUS_NOT_ALLOWED``.
          */
         UpdateTicket: {
             /** Priority */
             priority?: ("low" | "normal" | "high") | null;
             /** Status */
-            status?: ("open" | "closed") | null;
+            status?: ("open" | "answered" | "closed") | null;
             /** Subject */
             subject?: string | null;
         };
@@ -15854,7 +15925,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PaymentDestinationOut"][];
                 };
             };
         };
@@ -15880,7 +15951,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PaymentDestinationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_payment_destination_api_v1_admin_payment_destinations__provider__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentConfigPatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentDestinationOut"];
                 };
             };
             /** @description Validation Error */
@@ -24179,7 +24285,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PaymentDestinationOut"][];
                 };
             };
             /** @description Validation Error */

@@ -18,7 +18,10 @@ export function Composer({
   ticketStatus?: Json;
   toast: Toast;
 }) {
-  const [mode, setMode] = useState('reply');
+  const [picked, setMode] = useState('reply');
+  // a closed ticket is final: nothing reaches the customer any more, only internal notes are accepted
+  const closed = ticketStatus === 'closed';
+  const mode = closed ? 'note' : picked;
   const [text, setText] = useState('');
   const [pic, setPic] = useState<Json>(null); // { file, id } - id is kept once uploaded, so a failed send never uploads twice
   const [quick, setQuick] = useState(false);
@@ -58,10 +61,14 @@ export function Composer({
           label="نوع پیام"
           value={mode}
           onChange={setMode}
-          options={[
-            ['reply', 'پاسخ به مشتری'],
-            ['note', 'یادداشت داخلی'],
-          ]}
+          options={
+            closed
+              ? [['note', 'یادداشت داخلی (تیکت بسته است)']]
+              : [
+                  ['reply', 'پاسخ به مشتری'],
+                  ['note', 'یادداشت داخلی'],
+                ]
+          }
         />
         <div className="relative mr-auto">
           <button type="button" className="btn btn-g" aria-expanded={quick} onClick={() => setQuick((x) => !x)}>
@@ -159,7 +166,7 @@ export function Composer({
             </>
           )}
         </button>
-        {!note && ticketStatus !== 'closed' && (
+        {!note && !closed && (
           <button disabled={busy || !ready} onClick={() => send('closed')} className="btn btn-g">
             <CheckCheck size={14} />
             ارسال و بستن

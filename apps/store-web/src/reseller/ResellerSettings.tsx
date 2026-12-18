@@ -99,18 +99,19 @@ export function PayConfig({ coreFetch, base, notify }: { coreFetch?: Json; base?
       headers: J,
       body: JSON.stringify({ is_enabled: enabled, public_config: pub }),
     });
-    notify(r.ok ? 'اطلاعات کارت ذخیره شد' : 'ذخیره ناموفق بود');
+    notify(r.ok ? 'اطلاعات کارت ذخیره شد' : await errOf(r, 'ذخیره ناموفق بود'));
     r.ok && reload();
   };
   const zcur = (rows || []).find((r: Json) => r.provider === 'zarinpal');
   const [zp, setZp] = useState({ merchant_id: '', access_token: '', clear: false });
   useEffect(() => {
-    if (zcur) setZp({ merchant_id: zcur.merchant_id || '', access_token: '', clear: false });
+    if (zcur) setZp({ merchant_id: '', access_token: '', clear: false }); // write-only: the server never sends the stored value
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset the write-only fields whenever the server rows reload
   }, [rows]);
-  const zpValid = !!zp.merchant_id.trim() && !(zp.clear && zp.access_token.trim());
+  const zpValid = (!!zp.merchant_id.trim() || !!zcur?.has_merchant_id) && !(zp.clear && zp.access_token.trim());
   const saveZp = async () => {
-    const secret: Rec = { merchant_id: zp.merchant_id.trim() };
+    const secret: Rec = {};
+    if (zp.merchant_id.trim()) secret.merchant_id = zp.merchant_id.trim(); // blank keeps the stored one
     if (zp.access_token.trim()) secret.access_token = zp.access_token.trim();
     if (zp.clear) secret.clear_access_token = true;
     const r = await coreFetch(`${base}/payment-config/zarinpal`, {
@@ -118,7 +119,7 @@ export function PayConfig({ coreFetch, base, notify }: { coreFetch?: Json; base?
       headers: J,
       body: JSON.stringify({ is_enabled: true, public_config: zcur?.public_config || {}, secret }),
     });
-    notify(r.ok ? 'درگاه ذخیره شد' : 'ذخیره ناموفق بود');
+    notify(r.ok ? 'درگاه ذخیره شد' : await errOf(r, 'ذخیره ناموفق بود'));
     r.ok && reload();
   };
   const fld = (k: Json, l: Json, t?: Json) => (
@@ -157,13 +158,13 @@ export function PayConfig({ coreFetch, base, notify }: { coreFetch?: Json; base?
       <div className={card}>
         <h4 className="font-extrabold">درگاه زرین‌پال</h4>
         <p className="mt-2 text-xs text-muted">
-          وضعیت: {zcur?.merchant_id ? 'Merchant ID ثبت شده' : 'تنظیم نشده'} ·{' '}
+          وضعیت: {zcur?.has_merchant_id ? `Merchant ID ثبت شده (${zcur.merchant_id_hint})` : 'تنظیم نشده'} ·{' '}
           {zcur?.has_access_token ? 'استرداد خودکار فعال است' : 'بدون Access Token استرداد خودکار انجام نمی‌شود'}
         </p>
         <input
           dir="ltr"
           className={`${inp} mt-3`}
-          placeholder="Merchant ID"
+          placeholder={zcur?.has_merchant_id ? 'Merchant ID ذخیره شده؛ برای حفظ آن خالی بگذارید' : 'Merchant ID'}
           value={zp.merchant_id}
           onChange={(e) => setZp({ ...zp, merchant_id: e.target.value })}
         />

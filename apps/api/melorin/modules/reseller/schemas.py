@@ -80,12 +80,44 @@ class CustomerWalletAdjustment(BaseModel):
 
 
 class PaymentConfigIn(BaseModel):
+    """Replace one payment destination (PUT). Validated per provider (``payments.store_config``)."""
+
     is_enabled: bool = True
-    public_config: dict = Field(default_factory=dict, description="manual_card: card_number, holder, bank, min_amount, max_amount")
+    public_config: dict = Field(
+        default_factory=dict,
+        description="manual_card: card_number (16 digits), holder, bank?, min_amount?, max_amount?, sort_order?; zarinpal: sandbox?, min_amount?, max_amount?, sort_order?",
+    )
     secret: dict | None = Field(
         default=None,
-        description="write-only gateway secrets. zarinpal: {merchant_id, access_token?, clear_access_token?}; access_token is only needed for refunds",
+        description="write-only gateway secrets; a blank or missing field keeps the stored value. zarinpal: {merchant_id?, access_token?, clear_access_token?}; access_token is only needed for refunds",
     )
+
+
+class PaymentConfigPatchIn(BaseModel):
+    """Change some fields of an existing payment destination (PATCH): only what is sent changes."""
+
+    is_enabled: bool | None = None
+    public_config: dict | None = Field(default=None, description="merged over the stored public configuration, then validated as a whole")
+    secret: dict | None = Field(default=None, description="write-only; a blank or missing field keeps the stored value")
+
+    @model_validator(mode="after")
+    def _something_to_change(self):
+        if not self.model_fields_set:
+            raise ValueError("send at least one of is_enabled, public_config, secret")
+        return self
+
+
+class PaymentDestinationOut(BaseModel):
+    """A payment destination as the admin / reseller screen sees it. Secrets are never included: only whether they exist."""
+
+    provider: str
+    is_enabled: bool
+    public_config: dict
+    has_secret: bool
+    secret_fields: list[str] = Field(default_factory=list, description="names of the stored secret fields, never their values")
+    has_merchant_id: bool | None = Field(default=None, description="zarinpal only")
+    merchant_id_hint: str | None = Field(default=None, description="zarinpal only: masked, e.g. '••••1a2b'")
+    has_access_token: bool | None = Field(default=None, description="zarinpal only")
 
 
 class PaymentReview(BaseModel):

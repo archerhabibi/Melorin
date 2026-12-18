@@ -12,6 +12,7 @@ from melorin.core.config import get_settings
 from melorin.core.db import utcnow
 from melorin.core.errors import AppError, NotFound
 from melorin.core.storage import get_storage, validate_upload
+from melorin.domain import ticket_state
 from melorin.kernel.models.system import FileObject
 from melorin.kernel.models.tickets import Ticket, TicketMessage
 from melorin.modules.tickets.schemas import AttachmentOut, TicketMessageOut, TicketOut
@@ -164,6 +165,27 @@ def touch(t: Ticket) -> None:
     t.updated_at = utcnow()
 
 
+# ----------------------------------------------------------------------------------------------------------- closed is final
+# One rule, one place (domain/ticket_state.py): a closed ticket cannot be re-opened, answered or renamed by anybody.
+TICKET_CLOSED_MESSAGE = "این تیکت بسته شده و دیگر باز نمی‌شود؛ برای ادامه یک تیکت جدید ثبت کنید."
+
+
+def ensure_accepts_messages(t: Ticket, *, internal: bool = False) -> None:
+    """Refuse a customer-visible message on a closed ticket (409 ``TICKET_CLOSED``)."""
+    if not ticket_state.accepts_messages(t.status, internal=internal):
+        raise AppError("TICKET_CLOSED", TICKET_CLOSED_MESSAGE, 409)
+
+
+def set_status(t: Ticket, new: str) -> bool:
+    """The only way a ticket changes status. Returns True when it changed; a closed ticket refuses every other status."""
+    if t.status == new:
+        return False
+    if not ticket_state.can_transition(t.status, new):
+        raise AppError("TICKET_CLOSED", TICKET_CLOSED_MESSAGE, 409)
+    t.status = new
+    return True
+
+
 # ----------------------------------------------------------------------------------------------------------- staff-side lifecycle
 # The admin router only authenticates, parses and serialises. Every state change below is owned here, so the customer-visible /
 # internal-note rule, the audit trail and the TICKET_UPDATED event exist in exactly one place.
@@ -171,6 +193,20 @@ def touch(t: Ticket) -> None:
 
 async def get_ticket(session: AsyncSession, ticket_id: uuid.UUID) -> Ticket:
     t = await session.get(Ticket, ticket_id)
+    if not t:
+        raise NotFound("تیکت")
+    return t
+
+
+async def get_ticket_for_update(session: AsyncSession, ticket_id: uuid.UUID) -> Ticket:
+    """Load the ticket AND lock its row (``SELECT ... FOR UPDATE``) until the request commits or rolls back.
+
+    Every path that can change a ticket's status or add a message to it starts here. The lock is what makes "closed is final"
+    race-free: a reply and a close that arrive together run one after the other, and whoever comes second reads the first one's
+    result (``populate_existing`` drops a copy loaded earlier in the request), so a reply can never overwrite ``closed`` with
+    ``open`` / ``answered``. SQLite (unit tests) has no row locks; the PostgreSQL lane covers the concurrency.
+    """
+    t = await session.get(Ticket, ticket_id, with_for_update=True, populate_existing=True)
     if not t:
         raise NotFound("تیکت")
     return t
@@ -187,8 +223,11 @@ async def staff_update(session: AsyncSession, t: Ticket, *, actor_id: uuid.UUID,
     changes = {k: v for k, v in changes.items() if v != before[k]}
     if not changes:
         return False
+    if "status" in changes:
+        set_status(t, changes["status"])  # raises TICKET_CLOSED before anything else is touched
     for k, v in changes.items():
-        setattr(t, k, v)
+        if k != "status":
+            setattr(t, k, v)
     touch(t)
     audit.record(
         session,
@@ -212,13 +251,17 @@ async def staff_reply(
     text = body.strip()
     if not text and not attachment_id:
         raise AppError("EMPTY_MESSAGE", "متن یا تصویر پیوست لازم است.", 422)
+    # closed is final: no public reply, and no note may re-open it (a note that closes it again is a harmless no-op)
+    ensure_accepts_messages(t, internal=internal)
+    if status and not ticket_state.can_transition(t.status, status):
+        raise AppError("TICKET_CLOSED", TICKET_CLOSED_MESSAGE, 409)
     claimed = await claim_attachment(session, attachment_id, user_id=actor_id)
     m = TicketMessage(ticket_id=t.id, author_id=actor_id, is_staff=True, is_internal=internal, body=text, attachment_id=claimed)
     session.add(m)
     if not internal:
-        t.status = status or "answered"
+        set_status(t, status or ticket_state.ANSWERED)
     elif status:
-        t.status = status
+        set_status(t, status)
     touch(t)
     await session.flush()
     audit.record(

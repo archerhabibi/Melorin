@@ -25,10 +25,16 @@ needs_pg = pytest.mark.skipif(not ADMIN_URL, reason="TEST_PG_ADMIN_URL not set")
 SEED_SQL = """
 create table alembic_version (version_num varchar(32) primary key);
 insert into alembic_version values ('0001_initial_baseline');
--- the table of revision 0001 exactly as the baseline builds it: a restored 0001 backup is upgraded to head, and migration 0002 needs it
+-- the tables of revision 0001 exactly as the baseline builds them (minus the foreign keys to tables this seed does not have): a restored 0001
+-- backup is upgraded to head, and migration 0002 needs backup_runs, migration 0003 needs tickets
 create table backup_runs (
   status varchar(20) not null, location varchar(300), size bigint, details text,
   target varchar(12) not null default 'melorin', id uuid primary key, created_at timestamptz not null default now()
+);
+create table tickets (
+  user_id uuid not null, store_id uuid not null, number varchar(6) not null, subject varchar(200) not null, status varchar(20) not null,
+  priority varchar(10) not null default 'normal', department varchar(50), id uuid primary key,
+  updated_at timestamptz not null default now(), created_at timestamptz not null default now()
 );
 create table users (id serial primary key, email text not null);
 insert into users (email) select 'u' || g || '@example.test' from generate_series(1, 7) g;
