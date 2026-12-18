@@ -26,7 +26,7 @@ from melorin.modules.payments.schemas import (
     ReceiptDupSettingsOut,
 )
 from melorin.kernel.models.payments import Payment
-from melorin.modules.reseller.schemas import PaymentConfigIn
+from melorin.modules.reseller.schemas import PaymentConfigIn, PaymentConfigPatchIn, PaymentDestinationOut
 from melorin.modules.admin.schemas import (
     OrderAction,
     ReviewPayment,
@@ -37,17 +37,20 @@ log = logging.getLogger("melorin.admin")
 
 
 # ----- Main store payment destination (the same per-store model resellers use) -----
-@router.get("/payment-destinations")
+@router.get("/payment-destinations", response_model=list[PaymentDestinationOut], response_model_exclude_none=True)
 async def payment_destinations(_: AdminUser, session: Session):
+    """The main store's destinations in display order. Secrets are write-only: only whether they exist is returned."""
     store = await main_store(session)
     return [store_config.admin_view(r) for r in await store_config.list_configs(session, store.id)]
 
 
-@router.put("/payment-destinations/{provider}")
+@router.put("/payment-destinations/{provider}", response_model=PaymentDestinationOut, response_model_exclude_none=True)
 async def put_payment_destination(provider: str, body: PaymentConfigIn, admin: AdminUser, session: Session):
+    """Create or replace a destination. Validated per provider (422 ``PAYMENT_CONFIG_INVALID`` names the fields); a blank secret
+    field keeps the stored value."""
     store_config.require_main_store_provider(provider)
     store = await main_store(session)
-    await store_config.upsert(
+    row = await store_config.upsert(
         session,
         store_id=store.id,
         provider=provider,
@@ -58,7 +61,27 @@ async def put_payment_destination(provider: str, body: PaymentConfigIn, admin: A
         actor_type="admin",
     )
     await session.commit()
-    return {"ok": True}
+    return store_config.admin_view(row)
+
+
+@router.patch("/payment-destinations/{provider}", response_model=PaymentDestinationOut, response_model_exclude_none=True)
+async def patch_payment_destination(provider: str, body: PaymentConfigPatchIn, admin: AdminUser, session: Session):
+    """Change some fields of a configured destination (enable / disable, limits, order, card details, secrets); what is not sent
+    stays. 404 ``PAYMENT_DESTINATION_NOT_FOUND`` when the destination was never configured."""
+    store_config.require_main_store_provider(provider)
+    store = await main_store(session)
+    row = await store_config.patch(
+        session,
+        store_id=store.id,
+        provider=provider,
+        is_enabled=body.is_enabled,
+        public_config=body.public_config,
+        secret=body.secret,
+        actor_id=admin.id,
+        actor_type="admin",
+    )
+    await session.commit()
+    return store_config.admin_view(row)
 
 
 # ----- Payments, orders, manual recovery -----
