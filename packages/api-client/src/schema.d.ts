@@ -11359,12 +11359,16 @@ export interface components {
         /**
          * UpdateTicket
          * @description Customer-side edit: rename the ticket, change its priority or close it. Closing is final; there is no re-open.
+         *
+         *     ``status`` is typed as any known status on purpose: a request to re-open a closed ticket must reach the ticket logic and get the
+         *     specific ``409 TICKET_CLOSED`` (not a generic schema error). Only ``closed`` is ever accepted from a customer; the router answers
+         *     any other value with ``422 TICKET_STATUS_NOT_ALLOWED``.
          */
         UpdateTicket: {
             /** Priority */
             priority?: ("low" | "normal" | "high") | null;
             /** Status */
-            status?: "closed" | null;
+            status?: ("open" | "answered" | "closed") | null;
             /** Subject */
             subject?: string | null;
         };

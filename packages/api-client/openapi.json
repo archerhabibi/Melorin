@@ -11052,7 +11052,7 @@
         "type": "object"
       },
       "UpdateTicket": {
-        "description": "Customer-side edit: rename the ticket, change its priority or close it. Closing is final; there is no re-open.",
+        "description": "Customer-side edit: rename the ticket, change its priority or close it. Closing is final; there is no re-open.\n\n``status`` is typed as any known status on purpose: a request to re-open a closed ticket must reach the ticket logic and get the\nspecific ``409 TICKET_CLOSED`` (not a generic schema error). Only ``closed`` is ever accepted from a customer; the router answers\nany other value with ``422 TICKET_STATUS_NOT_ALLOWED``.",
         "properties": {
           "priority": {
             "anyOf": [
@@ -11073,7 +11073,11 @@
           "status": {
             "anyOf": [
               {
-                "const": "closed",
+                "enum": [
+                  "open",
+                  "answered",
+                  "closed"
+                ],
                 "type": "string"
               },
               {
