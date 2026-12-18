@@ -435,20 +435,27 @@ async def test_webhook_urls_must_be_public_https_endpoints(monkeypatch):
 async def test_payment_config_never_returns_the_secret_and_is_scoped_to_the_store():
     async with api_client() as (c, maker, main):
         w = await _world(c, maker, main)
+        card = {"card_number": "6037991234567893", "holder": "Ali"}  # a Luhn-valid test number
         ok = await c.put(
             _panel(w.a, "/payment-config/manual_card"),
             headers=w.h["a"],
-            json={"is_enabled": True, "public_config": {"card_number": "6037-0000"}, "secret": {"pin": "1234"}},
+            json={"is_enabled": True, "public_config": card, "secret": {"pin": "7391"}},
         )
         assert ok.json() == {"ok": True}
         rows = (await c.get(_panel(w.a, "/payment-config"), headers=w.h["a"])).json()
         assert rows == [
-            {"provider": "manual_card", "is_enabled": True, "public_config": {"card_number": "6037-0000"}, "has_secret": True}
-        ]  # non-zarinpal rows carry no extra fields
-        assert "1234" not in (await c.get(_panel(w.a, "/payment-config"), headers=w.h["a"])).text
+            {
+                "provider": "manual_card",
+                "is_enabled": True,
+                "public_config": {**card, "bank": "", "sort_order": 0},
+                "has_secret": True,
+                "secret_fields": ["pin"],  # only the NAMES of stored secret fields are exposed, never their values
+            }
+        ]  # non-zarinpal rows carry no zarinpal-only fields
+        assert "7391" not in (await c.get(_panel(w.a, "/payment-config"), headers=w.h["a"])).text
         assert (await c.get(_panel(w.b, "/payment-config"), headers=w.h["b"])).json() == []
         # updating without a secret keeps the stored one
-        await c.put(_panel(w.a, "/payment-config/manual_card"), headers=w.h["a"], json={"is_enabled": False, "public_config": {}})
+        await c.put(_panel(w.a, "/payment-config/manual_card"), headers=w.h["a"], json={"is_enabled": False, "public_config": card})
         after = (await c.get(_panel(w.a, "/payment-config"), headers=w.h["a"])).json()[0]
         assert after["is_enabled"] is False and after["has_secret"] is True
         async with maker() as s:
@@ -471,7 +478,8 @@ async def test_zarinpal_refund_token_is_write_only_for_the_reseller_and_cleared_
         assert ok.json() == {"ok": True}
         listing = await c.get(_panel(w.a, "/payment-config"), headers=h)
         row = listing.json()[0]
-        assert row["merchant_id"] == "mid-1" and row["has_access_token"] is True
+        assert row["has_merchant_id"] is True and row["has_access_token"] is True
+        assert "merchant_id" not in row and "mid-1" not in listing.text  # write-only: only a masked hint is shown
         assert "TOPSECRET-TOKEN" not in listing.text
         # editing only the merchant id keeps the token
         await c.put(url, headers=h, json={**body, "secret": {"merchant_id": "mid-2"}})

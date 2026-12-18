@@ -26,13 +26,14 @@ from melorin.modules.payments.schemas import (
 )
 from melorin.modules.reseller.schemas import (
     PaymentConfigIn,
+    PaymentDestinationOut,
     PaymentReview,
 )
 
 router = APIRouter(tags=["reseller"])
 
 
-@router.get("/stores/{store_id}/reseller/payment-config")
+@router.get("/stores/{store_id}/reseller/payment-config", response_model=list[PaymentDestinationOut], response_model_exclude_none=True)
 async def get_payment_config(ctx: OwnerCtx, session: Session):
     return [store_config.admin_view(r) for r in await store_config.list_configs(session, ctx.store.id)]
 
