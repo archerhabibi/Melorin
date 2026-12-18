@@ -9,11 +9,12 @@ def test_main_payment_settings_have_first_class_forms():
     extra = read_web_source(ROOT.parent / "admin-web/src/app/AdminExtra.tsx")
     payments = "".join(
         read_web_source(ROOT.parent / "admin-web/src" / name)
-        for name in ("PaymentsView.tsx", "GatewaysTab.tsx", "PaymentParts.tsx", "paymentsShared.tsx")
+        for name in ("PaymentsView.tsx", "GatewaysTab.tsx", "GatewayCards.tsx", "PaymentParts.tsx", "paymentsShared.tsx")
     )
     # Payment gateway settings now live inside the redesigned Payments screen.
     assert "پرداخت‌ها: PaymentsView" in extra
-    assert "GatewaySettings" in payments
+    # Gateways tab: one first-class edit form per gateway (card-to-card and Zarinpal), saved with PATCH.
+    assert "GatewayCards" in payments and "CardPanel" in payments and "ZarinpalPanel" in payments
     assert "payment-destinations" in payments and "manual_card" in payments and "zarinpal" in payments
     assert "card.info" not in payments and "gateway.zarinpal" not in payments  # the global keys are gone
     assert "تنظیمات پیشرفته سیستم" in read_web_source(ROOT.parent / "admin-web/src/features/settings/SettingsView.tsx")
