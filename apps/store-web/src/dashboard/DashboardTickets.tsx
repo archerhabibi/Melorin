@@ -23,6 +23,18 @@ export async function msgOf(r: Json, fallback: Json) {
   }
 }
 
+/** Reads a failed response once: its message, and whether it is the server's "this ticket is closed" refusal (409 TICKET_CLOSED). */
+async function failure(r: Json, fallback: Json) {
+  let d: Json = null;
+  try {
+    d = await r.json();
+  } catch {
+    /* no body */
+  }
+  const message = d?.error?.message || (typeof d?.detail === 'string' ? d.detail : '') || fallback;
+  return { message, closed: r.status === 409 && d?.error?.code === 'TICKET_CLOSED' };
+}
+
 const TICKET_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 // Quick check before uploading; the server validates type, size and file signature again and has the last word.
@@ -134,6 +146,7 @@ function TicketThread({
   notify,
   onBack,
   onChanged,
+  onNewTicket,
 }: {
   t?: Json;
   storeId?: Json;
@@ -141,6 +154,7 @@ function TicketThread({
   notify?: Json;
   onBack?: Json;
   onChanged?: Json;
+  onNewTicket?: Json;
 }) {
   const [msgs, setMsgs] = useState<Json>(null);
   const [ticket, setTicket] = useState(t);
@@ -150,6 +164,7 @@ function TicketThread({
   const [editing, setEditing] = useState<Json>(null); // message id
   const [draft, setDraft] = useState('');
   const [subj, setSubj] = useState<Json>(null);
+  const [confirmClose, setConfirmClose] = useState(false);
   const end = useRef<Json>(null);
   const last = useRef(0);
   const load = () =>
@@ -171,11 +186,22 @@ function TicketThread({
     }
   }, [msgs]);
   const me = (m: Json) => !m.is_staff; // customer-side view: only the customer's own messages are editable
+  // A closed ticket is final. When the server says so (e.g. it was closed from another device) the screen follows it.
+  async function refused(r: Json, fallback: Json) {
+    const f = await failure(r, fallback);
+    if (f.closed) {
+      setTicket((x: Json) => ({ ...x, status: 'closed' }));
+      setEditing(null);
+      setSubj(null);
+      onChanged();
+    }
+    notify(f.message);
+  }
   async function patchTicket(body: Json, ok: Json) {
     setBusy(true);
     try {
       const r = await coreFetch(`/api/v1/tickets/${t.id}`, { method: 'PATCH', headers: J, body: JSON.stringify(body) });
-      if (!r.ok) return notify(await msgOf(r, 'ذخیره ناموفق بود'));
+      if (!r.ok) return await refused(r, 'ذخیره ناموفق بود');
       setTicket(await r.json());
       onChanged();
       ok && notify(ok);
@@ -200,7 +226,7 @@ function TicketThread({
         headers: J,
         body: JSON.stringify(payload),
       });
-      if (!r.ok) return notify(await msgOf(r, 'ارسال ناموفق بود'));
+      if (!r.ok) return await refused(r, 'ارسال ناموفق بود');
       setReply('');
       setPic(null);
       setTicket((x: Json) => ({ ...x, status: 'open' }));
@@ -221,7 +247,7 @@ function TicketThread({
         headers: J,
         body: JSON.stringify({ body: draft.trim() }),
       });
-      if (!r.ok) return notify(await msgOf(r, 'ویرایش ناموفق بود'));
+      if (!r.ok) return await refused(r, 'ویرایش ناموفق بود');
       setEditing(null);
       await load();
       notify('پیام ویرایش شد');
@@ -246,14 +272,16 @@ function TicketThread({
             {subj === null ? (
               <div className="flex items-center gap-2">
                 <h4 className="truncate font-extrabold">{ticket.subject}</h4>
-                <button
-                  aria-label="ویرایش موضوع"
-                  title="ویرایش موضوع"
-                  onClick={() => setSubj(ticket.subject)}
-                  className="grid h-7 w-7 place-items-center rounded-full text-muted hover:bg-surface2"
-                >
-                  <Pencil size={13} />
-                </button>
+                {!closed && (
+                  <button
+                    aria-label="ویرایش موضوع"
+                    title="ویرایش موضوع"
+                    onClick={() => setSubj(ticket.subject)}
+                    className="grid h-7 w-7 place-items-center rounded-full text-muted hover:bg-surface2"
+                  >
+                    <Pencil size={13} />
+                  </button>
+                )}
               </div>
             ) : (
               <div className="flex gap-2">
@@ -291,15 +319,41 @@ function TicketThread({
               <span>· {fd(ticket.created_at)}</span>
             </div>
           </div>
-          <button
-            disabled={busy}
-            onClick={() =>
-              patchTicket({ status: closed ? 'open' : 'closed' }, closed ? 'تیکت دوباره باز شد' : 'تیکت بسته شد')
-            }
-            className="rounded-xl border border-line px-3 py-2 text-xs font-bold hover:bg-surface2 disabled:opacity-50"
-          >
-            {closed ? 'بازگشایی' : 'بستن تیکت'}
-          </button>
+          {!closed &&
+            (confirmClose ? (
+              <div
+                className="flex flex-wrap items-center justify-end gap-2 text-xs"
+                role="alertdialog"
+                aria-label="بستن تیکت"
+              >
+                <span className="max-w-[14rem] text-muted">بستن نهایی است؛ تیکت بسته دیگر باز نمی‌شود.</span>
+                <button
+                  disabled={busy}
+                  onClick={async () => {
+                    await patchTicket({ status: 'closed' }, 'تیکت بسته شد');
+                    setConfirmClose(false);
+                  }}
+                  className="btn-primary !px-3 !py-2 text-xs"
+                >
+                  بستن تیکت
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() => setConfirmClose(false)}
+                  className="rounded-xl border border-line px-3 py-2 text-xs font-bold hover:bg-surface2"
+                >
+                  انصراف
+                </button>
+              </div>
+            ) : (
+              <button
+                disabled={busy}
+                onClick={() => setConfirmClose(true)}
+                className="rounded-xl border border-line px-3 py-2 text-xs font-bold hover:bg-surface2 disabled:opacity-50"
+              >
+                بستن تیکت
+              </button>
+            ))}
         </div>
       </div>
       <div
@@ -406,14 +460,13 @@ function TicketThread({
         <div ref={end} />
       </div>
       {closed ? (
-        <div className="flex items-center justify-between gap-3 border-t border-line p-4 text-sm">
-          <span className="text-muted">این تیکت بسته شده است.</span>
-          <button
-            disabled={busy}
-            onClick={() => patchTicket({ status: 'open' }, 'تیکت دوباره باز شد')}
-            className="btn-primary"
-          >
-            بازگشایی تیکت
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 border-t border-line p-4 text-sm"
+          data-testid="ticket-closed-notice"
+        >
+          <span className="text-muted">این تیکت بسته شده است؛ برای ادامه تیکت جدید ثبت کنید.</span>
+          <button disabled={busy} onClick={() => onNewTicket(ticket)} className="btn-primary">
+            ثبت تیکت جدید
           </button>
         </div>
       ) : (
@@ -505,6 +558,17 @@ export function Tickets({ coreFetch, storeId, notify }: { coreFetch?: Json; stor
           load();
         }}
         onChanged={load}
+        onNewTicket={(old: Json) => {
+          setForm({
+            subject: `پیگیری تیکت #${old.number}: ${old.subject}`.slice(0, 200),
+            body: '',
+            priority: PRIO.some(([v]) => v === old.priority) ? old.priority : 'high',
+          });
+          setPic(null);
+          setSel(null);
+          setCreating(true);
+          load();
+        }}
       />
     );
   if (list === null) return <Loading rows={3} />;
