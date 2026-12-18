@@ -144,12 +144,31 @@ async def test_customer_can_rename_and_close(world):
         await customer.update_ticket(world.t.id, UpdateTicket(subject="x" * 5), world.other_auth, world.s)
 
 
-def test_customer_schema_has_no_reopen():
-    """The customer PATCH accepts only ``closed``; there is no way to even ask for ``open``."""
+async def test_customer_asking_to_reopen_a_closed_ticket_gets_409_ticket_closed(world):
+    """Not a generic schema error: the customer sees the same clear "closed is final" answer as for a reply."""
+    await customer.update_ticket(world.t.id, UpdateTicket(status="closed"), world.cust_auth, world.s)
+    for status in ("open", "answered"):
+        with pytest.raises(AppError) as e:
+            await customer.update_ticket(world.t.id, UpdateTicket(status=status), world.cust_auth, world.s)
+        assert (e.value.status, e.value.code) == (409, "TICKET_CLOSED")
+    await world.s.refresh(world.t)
+    assert world.t.status == "closed"
+
+
+async def test_customer_may_only_ask_for_closed_on_an_open_ticket(world):
+    for status in ("open", "answered"):
+        with pytest.raises(AppError) as e:
+            await customer.update_ticket(world.t.id, UpdateTicket(status=status), world.cust_auth, world.s)
+        assert (e.value.status, e.value.code) == (422, "TICKET_STATUS_NOT_ALLOWED")
+    await world.s.refresh(world.t)
+    assert world.t.status != "closed"
+
+
+def test_customer_schema_rejects_unknown_statuses():
     from pydantic import ValidationError
 
     with pytest.raises(ValidationError):
-        UpdateTicket(status="open")
+        UpdateTicket(status="pending")
 
 
 async def _closed(world):

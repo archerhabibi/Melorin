@@ -88,6 +88,12 @@ async def update_ticket(ticket_id: uuid.UUID, body: UpdateTicket, auth: CurrentA
         if body.status == "closed" and body.subject is None and body.priority is None:
             return tout(t)
         service.ensure_accepts_messages(t)
+    if body.status is not None and body.status != "closed":
+        raise AppError(
+            "TICKET_STATUS_NOT_ALLOWED",
+            "مشتری فقط می‌تواند تیکت را ببندد؛ سایر وضعیت‌ها را پشتیبانی تعیین می‌کند.",
+            422,
+        )
     changes: dict = {}
     if body.subject is not None and body.subject.strip() != t.subject:
         changes["subject"] = (t.subject, body.subject.strip())
