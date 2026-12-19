@@ -23,6 +23,8 @@ description: ادامهٔ کار بازبینی، اصلاح و انتشار ن�
 2. **`upstream_bot` و `sanaei`:** adapterهای پنل `upstream_bot` و `sanaei` را هرگز حذف نکن (تصمیم صریح مالک، audit T16). «بازطراحی آزاد» این دو را شامل نمی‌شود.
 3. **استک زنده `/opt/melorin`:** چک‌اوت دیپلوی‌شده است. روی آن برنچ نساز، فایل ردیابی‌شده را ویرایش نکن، `.env` و `secrets/` آن را چاپ نکن. کار توسعه فقط در `/opt/melorin-dev`.
 4. **نیازمند «go» صریح مالک در گفتگو** (قبلش آماده کن، بعد یک‌بار بپرس): merge به `main`، push تگ `vX.Y.Z` (انتشار عمومی و غیرقابل‌برگشت‌تر از بقیه)، و به‌روزرسانی استک زنده به `main`. همچنین حذف برنچ‌های ریموت و force-push ممنوع مگر با تأیید مالک.
+   **توجه:** چون `deploy.yml` بعد از هر CI سبز روی `main` خودکار اجرا می‌شود، merge به `main` خودش استک زنده را هم به‌روز می‌کند (backup، migrate، health-check، rollback خودکار). پس «go» برای merge یعنی «go» برای deploy هم؛ مایگریشن `0005_upstream_bot_ops` همان لحظه روی دیتابیس زنده اجرا می‌شود.
+7. **تگ باید روی commit سبز CI باشد:** `release.yml` (از #225) می‌پرسد برای همان SHA یک run موفق از CI (push) هست. commitهایی که workflow `Changelog` با `GITHUB_TOKEN` به `main` می‌فرستد CI نمی‌خورند؛ تگ را روی merge commit سبز بزن، نه روی commit تغییرنامه.
 5. هر گام: یک commit کوچک با پیام Conventional Commits (قالب `.gitmessage`) + `git push` + تیک‌زدن چک‌لیست پایین. گام خراب‌شده را با یادداشت در «مشکلات باز» ثبت کن، پنهانش نکن.
 6. تا آخرِ کار فقط ادعایی بنویس که اجرا و دیده‌ای (دستور + نتیجه). ادعای «تست شد» بدون اجرا ممنوع.
 
@@ -51,11 +53,11 @@ cat RELEASE-HANDOFF.md && git log --oneline -15
 | مورد | وضعیت |
 |---|---|
 | `main` | `c05ffc44` (merge PR #260، لوگوی فروشگاه). CI و Changelog روی آن سبز |
-| استک زنده `/opt/melorin` | detached روی `50783046` (کد برنامه با `main` یکی است؛ فقط docs فرق دارد)، ۱۲ کانتینر healthy، مایگریشن `0004_store_logos` اعمال شده |
-| workflow `Deploy` | روی `main` **شکست می‌خورد** در گام «بررسی پیکربندی و دسترسی SSH» (jobهای `prepare` سبز، `deploy` قرمز). احتمالاً secretهای SSH در تنظیمات GitHub ست نیست؛ این کار مالک است. لاگ run را بخوان و فقط در گزارش بنویس |
+| استک زنده `/opt/melorin` | detached روی `c05ffc44` (`main`) از طریق Deploy دستی ۲۰۲۶-۱۲-۱۹ ۱۷:۴۷ UTC؛ ۱۲ کانتینر healthy، مایگریشن `0004_store_logos` اعمال شده. **`0005_upstream_bot_ops` (از #225) فقط با deploy بعد از release/merge اعمال می‌شود** |
+| workflow `Deploy` | **درست شد (۲۰۲۶-۱۲-۱۹).** secretهای `DEPLOY_HOST`، `DEPLOY_USER`، `DEPLOY_SSH_KEY`، `DEPLOY_KNOWN_HOSTS` در GitHub ست‌اند (مقدارشان را هرگز چاپ نکن). کلید `github-actions-deploy` در `/root/.ssh/authorized_keys` با `restrict,command="/usr/local/sbin/melorin-deploy-gate.sh"` محدود است: فقط `true` و دقیقاً دستور deploy همان commit را رد می‌کند، نه شل. اجرای دستی run 50519410583 روی `c05ffc44` سبز شد. **از این پس هر CI سبزِ push روی `main` خودکار روی استک زنده deploy می‌کند.** اگر `DEPLOY_IMAGE_REGISTRY` روشن شود، allow-list اسکریپت gate باید برای `docker login` گسترش یابد |
 | نسخه | `apps/api/pyproject.toml` = `0.1.0` (نسخهٔ canonical)؛ پکیج‌های وب `1.0.0` (private و بی‌اثر روی release) |
 | تگ/Release | هیچ release نیست؛ فقط دو تگ تاریخی `docs-history-2026-10-22` و `pre-cleanup-2026-10-22` |
-| PR باز | ۲۸ تا. مهم: #261 (آمادگی release و شواهد staging)، #225 (سخت‌سازی تطبیق مالی و بازیابی upstream bot)، #219 (مشخصات معماری/API). بقیه Dependabot (چند major: react, vite 8, eslint 10, node 25, redis 8, prometheus 3, lucide 1.x, cryptography 51) |
+| PR باز | ۲۷ تا (بعد از #260). #225 و #261 در برنچ release ادغام شده‌اند (بسته‌شدنشان با merge همین برنچ به `main` خودکار است). #219 (مشخصات، ۴۵ فایل docs) فعلاً کنار است. Dependabot: هنوز دست نخورده (major‌ها: react, vite 8, eslint 10, node 25, redis py 8 و redis 8-alpine, prometheus 3, lucide 1.x, cryptography 51, ruff 0.17, actions setup-node/python 7) |
 | ریپو | عمومی؛ ۱۶۸ برنچ ریموت؛ فایل `LICENSE` ندارد |
 | مکانیزم انتشار | `release.yml`: با push تگ `vX.Y.Z` اجرا می‌شود، `scripts/check_release_version.py` تگ را با `pyproject.toml` تطبیق می‌دهد، سپس `get.sh`، `melorin.sh` و `SHA256SUMS` را منتشر می‌کند. `deploy.yml` فقط بعد از CI سبز روی `main` اجرا می‌شود |
 
@@ -64,13 +66,14 @@ cat RELEASE-HANDOFF.md && git log --oneline -15
 نسخهٔ پیش‌فرض `v0.1.0` است (همان `pyproject.toml`، README و PR #261). اگر مالک نسخهٔ دیگری خواست، `pyproject.toml` را بالا ببر و `python scripts/gen_api_client.py` و `python scripts/gen_docs.py` را دوباره بزن.
 
 - [x] R0 — بررسی وضعیت سرور/ریپو، ساخت برنچ، این فایل
+- [x] D0 — **Deploy درست شد** (secretها، کلید محدود، run دستی سبز). نتیجه در جدول بالا
 - [ ] R1 — **پایهٔ سبز:** همهٔ دروازه‌های `ci.yml` را روی برنچ محلی اجرا کن (backend، وب با Docker، `postgres-lane`، `web-e2e`) و نتیجه را همین‌جا بنویس
 - [ ] R2 — **بازبینی کد (مسیرهای پرخطر اول):** پول/کیف پول/refund/reconciliation، احراز هویت و نشست، دسترسی نماینده و ادمین (ایزولیشن فروشگاه‌ها)، webhookها، backup/restore. منابع: `audit/FINAL-REPORT.md`، `audit/BUG-REGISTRY.md`، `audit/PRELAUNCH-ARCHITECTURE-REVIEW.fa.md`، `docs/21-ROADMAP-TECHNICAL-DEBT.md` (بخش‌های Audit items و Cannot be verified here)، `docs/audits/`. هر یافته: بازتولید، اصلاح در commit جدا، تست
-- [ ] R3 — **امنیت پیش از عمومی‌شدن:** ریپو عمومی است. تاریخچهٔ git را با gitleaks (ایمیج Docker، پیکربندی `.gitleaks.toml`) اسکن کن؛ `.env.example` و پیش‌فرض‌ها (رمز/کلید/CORS/debug) را بررسی کن؛ `SECURITY.md` را با واقعیت تطبیق بده؛ `npm audit` و `pip-audit` را اجرا کن. یافتهٔ واقعی در تاریخچه یعنی «ایست» و اطلاع به مالک (چرخاندن کلید لازم است، نه فقط حذف فایل)
+- [~] R3 — **امنیت پیش از عمومی‌شدن** *(gitleaks روی کل تاریخچه انجام شد: ۵ مورد، همه false positive، در `.gitleaksignore` ثبت شد؛ `pip-audit`/`npm audit` و بازبینی `.env.example`/`SECURITY.md` مانده)*: ریپو عمومی است. تاریخچهٔ git را با gitleaks (ایمیج Docker، پیکربندی `.gitleaks.toml`) اسکن کن؛ `.env.example` و پیش‌فرض‌ها (رمز/کلید/CORS/debug) را بررسی کن؛ `SECURITY.md` را با واقعیت تطبیق بده؛ `npm audit` و `pip-audit` را اجرا کن. یافتهٔ واقعی در تاریخچه یعنی «ایست» و اطلاع به مالک (چرخاندن کلید لازم است، نه فقط حذف فایل)
 - [ ] R4 — **آخرین پنجرهٔ breaking change:** بعد از تگ، مایگریشن‌های Alembic و قرارداد API باید سازگار بمانند. همین حالا نام‌گذاری‌ها، مسیرهای API، متغیرهای محیطی و زنجیرهٔ مایگریشن (`0001`…`0004`) را مرور و اگر لازم است اصلاح کن (`alembic upgrade head` روی دیتابیس خالی، `alembic check`، downgrade تا baseline). تغییر قرارداد یعنی `gen_api_client.py` و `gen_docs.py` را دوباره بزن
-- [ ] R5 — **PRهای باز:** #261 را وارد برنچ کن (rebase/cherry-pick) یا ببند؛ #225 و #219 را بخوان و تصمیم (ادغام/کنار گذاشتن) را با دلیل ثبت کن؛ Dependabot: patch/minor را گروهی روی همین برنچ اعمال و تست کن؛ major را فقط اگر همهٔ دروازه‌ها سبز ماند. هر PR Dependabot که دست نخورد، در گزارش بیاید
+- [~] R5 — **PRهای باز** *(#225 و #261 ادغام شدند؛ #219 فعلاً کنار؛ Dependabot بعد از R3 audit)*: #261 را وارد برنچ کن (rebase/cherry-pick) یا ببند؛ #225 و #219 را بخوان و تصمیم (ادغام/کنار گذاشتن) را با دلیل ثبت کن؛ Dependabot: patch/minor را گروهی روی همین برنچ اعمال و تست کن؛ major را فقط اگر همهٔ دروازه‌ها سبز ماند. هر PR Dependabot که دست نخورد، در گزارش بیاید
 - [ ] R6 — **مستندات انتشار:** `CHANGELOG.md` (از «Unreleased» به نسخه و تاریخ)، README (حذف «Unreleased» و مثال نصب با تگ)، `docs/20-TESTING-QUALITY-RELEASE.md` (چک‌لیست release)، `TODO.md` (سرتیتر کهنه است: مربوط به `fix/report-implementation`؛ به‌روز کن یا موارد باز را به docs/21 ببر)، `python scripts/gen_docs.py` برای `STATUS.md`/`API.md`
-- [ ] R7 — **مجوز (LICENSE):** ریپو عمومی است ولی `LICENSE` ندارد. انتخاب مجوز تصمیم مالک است؛ بپرس و بنویس. بدون مجوز، پیش‌فرض قانونی «همهٔ حقوق محفوظ» است
+- [~] R7 — **مجوز (LICENSE):** *(پیش‌نویس اختصاصی «همهٔ حقوق محفوظ» نوشته و پوش شد؛ منتظر تأیید مالک: نام حقوقی دارندهٔ حق، و اینکه ریپو عمومی بماند)*  ریپو عمومی است ولی `LICENSE` ندارد. انتخاب مجوز تصمیم مالک است؛ بپرس و بنویس. بدون مجوز، پیش‌فرض قانونی «همهٔ حقوق محفوظ» است
 - [ ] R8 — **تمرین نصب تمیز:** از commit دقیق برنچ، روی پروژهٔ compose جدا و پورت‌های غیر ۸۰/۴۴۳ نصب کن (`scripts/install_verify.sh`، `make migration-smoke integration-smoke e2e-restore`). سناریوهای اصلی: ساخت پنل، محصول، خرید و تمدید با کارت‌به‌کارت، ورود تلگرام، لوگوی فروشگاه، backup و restore. بعد از تمرین، پروژهٔ آزمایشی را با `docker compose -p NAME down -v` پاک کن
 - [ ] R9 — **گزارش و «go»:** PR از `release/v0.1.0-prep` به `main` باز کن، CI سبز شود، گزارش کوتاه فارسی بده (چه شد، چه ماند، تصمیم‌های مالک)، و منتظر «go» بمان
 - [ ] R10 — **برش release (بعد از go):** merge، سپس `git tag -a vX.Y.Z` روی `main`، push تگ، تماشای `release.yml`، بررسی اینکه release سه فایل (`get.sh`، `melorin.sh`، `SHA256SUMS`) دارد و `sha256sum -c` پاس می‌شود، و `get.sh --ref vX.Y.Z` روی نصب آزمایشی کار می‌کند
@@ -78,12 +81,29 @@ cat RELEASE-HANDOFF.md && git log --oneline -15
 
 ## مشکلات باز / تصمیم‌های منتظر مالک
 
-- secretهای SSH برای workflow `Deploy` (و در صورت نیاز `DEPLOY_IMAGE_REGISTRY`)؛ تا ست نشود Deploy قرمز می‌ماند و این مانع release نیست.
-- انتخاب `LICENSE` (R7) و تأیید شمارهٔ نسخه (پیش‌فرض `0.1.0`).
-- تأیید «go» برای merge، تگ و استقرار زنده.
+مالک باید این‌ها را تأیید یا تصمیم بگیرد (بیشترشان از ارزیابی #261 است):
+
+- **GitHub Token افشاشده** در مکالمهٔ قبلی: لغو آن را مالک تأیید کند. توکن فعلی روی سرور (`/root/.config/melorin/gh_token`) فقط برای push این برنچ است؛ بعد از release بچرخانده شود.
+- **Endpoint عمومی MCP (X-01):** احراز هویت یا محدودیت IP برای آن تأیید شود؛ این endpoint شل root می‌دهد.
+- **تاریخچهٔ git (R-02):** شناسه‌های عملیاتی قدیمی در تاریخچه ثبت شده‌اند؛ تصمیم دربارهٔ بازنویسی تاریخچه با مالک است (force-push ممنوع تا تأیید). gitleaks سِرّ واقعی پیدا نکرد.
+- **LICENSE:** نام حقوقی دارندهٔ حق (الان فقط حساب GitHub) و اینکه ریپو عمومی بماند. یادآوری: مجوز فقط حق قانونی را محدود می‌کند؛ هر کسی که ریپو عمومی را ببیند فنی می‌تواند کپی بگیرد (GitHub اجازهٔ fork می‌دهد). تنها راه منع فنی «ریپو خصوصی» است، که با نصب‌کنندهٔ `get.sh` (clone عمومی) سازگار نیست.
+- **Staging/محیط:** `MELORIN_ENV=production` روی میزبانی با برچسب Staging ثبت شده؛ نقش واقعی محیط روشن شود.
+- **پرداخت/Providerها:** دامنهٔ Providerهای نسخهٔ اول و آزمون واقعی/Sandbox (زرین‌پال) مشخص شود.
+- **Backup/عملیات:** آزمون off-site/S3، بازیابی روی میزبان جدا و ارسال موفق Alert هنوز اثبات نشده.
+- **Branch protection:** Required Checks (`quality`, `postgres-lane`, `web-e2e`) تأیید شود.
+- **ریپو rename:** به `Melorin` (تصمیم مالک)؛ انجام آن در همین برنچ ثبت می‌شود.
+- تأیید شمارهٔ نسخه (پیش‌فرض `0.1.0`) و «go» برای merge، تگ و استقرار زنده.
 
 ## گزارش گام‌ها
 
 (هر گام یک خط: تاریخ، چه شد، commit، دستور و نتیجهٔ تأیید)
 
 - ۲۰۲۶-۱۲-۱۹ — R0: برنچ ساخته شد؛ این فایل نوشته شد. هنوز هیچ کد برنامه‌ای تغییر نکرده.
+- ۲۰۲۶-۱۲-۱۹ — D0: Deploy درست شد (جلسهٔ قبلی). تأییدشده در این جلسه: secretهای GitHub (فقط نام‌ها)، کلید محدود در `authorized_keys`، `/usr/local/sbin/melorin-deploy-gate.sh`، run 50519410583 موفق روی `c05ffc44`، ۱۲ کانتینر healthy.
+- ۲۰۲۶-۱۲-۱۹ — R5/R4: #225 (`audit/financial-reliability-hardening`) ادغام شد، commit `d59e6206`. مایگریشن آن از `0002` به `0005_upstream_bot_ops` (down_revision `0004_store_logos`) تغییر شماره یافت؛ `release.yml` هم pin جدید checkout و هم گیت «CI سبز روی همین SHA» را دارد. `ruff check apps/api`، `ruff format --check` سبز.
+- ۲۰۲۶-۱۲-۱۹ — R3: `gitleaks git --log-opts=--all` روی ۱۶۲۳ commit: ۵ مورد، همه false positive؛ commit `69a08463` (`.gitleaksignore`).
+- ۲۰۲۶-۱۲-۱۹ — R7: `LICENSE` اختصاصی + متادیتا + بخش License در READMEها، commit `07a3ab71`.
+- ۲۰۲۶-۱۲-۱۹ — rename: لینک‌های نصب‌کننده و docs به `archerhabibi/Melorin`، commit `3bcd03a3` (خود rename در GitHub بعد از این ثبت می‌شود).
+- ۲۰۲۶-۱۲-۱۹ — باگ ops: `scripts/ops_watch.sh` هر ۵ دقیقه «new container» ثبت می‌کرد (کانتینرهای یک‌بارمصرف بدون healthcheck)؛ رفع شد، commit `6cc8f2a7`. ورودی‌های نویز قبلی در `/opt/melorin/var/ops-log.md` (۱۷:۵۰ تا ۱۸:۲۰ UTC) خودشان ماندند؛ پاک نشد.
+- ۲۰۲۶-۱۲-۱۹ — R5: #261 ادغام شد، commit `2eb845e4`؛ #219 عمداً کنار گذاشته شد.
+- ۲۰۲۶-۱۲-۱۹ — R1 در جریان: `pytest -n 2 -m "not integration"` با Postgres واقعی روی `d59e6206`؛ لاگ `/root/release-runs/r1-backend.log` (۲۵٪ تا لحظهٔ نوشتن؛ حدود ۴۵ دقیقه طول می‌کشد). نتیجه اینجا ثبت می‌شود.
