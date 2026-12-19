@@ -14,6 +14,7 @@ First release. The dated entries below are the pre-release development history, 
 - **Payments / upstream bot.** Financial reconciliation hardening and a durable PostgreSQL purchase journal for the upstream-bot adapter (new migration `0005_upstream_bot_ops`, `orders.panel_operation_state`); database errors on that journal are caught narrowly (`SQLAlchemyError`, `OSError`).
 - **Operations.** `scripts/ops_watch.sh` no longer logs a phantom "new container" entry every five minutes; the Deploy workflow runs through a restricted SSH key with a forced command.
 - **Security.** The whole git history was scanned with gitleaks: five findings, all false positives, recorded in `.gitleaksignore`.
+- **Security.** Outside development, a secret, token, database password or first-admin password that still carries a template marker from `.env.example` (`replace-…`, `change-me`, …) is now refused at start-up and at bootstrap, however long it is. Before, the template JWT secret, metrics/health tokens, database password and admin password passed the length check.
 - `@melorin/api-client`: متد `raw(path, init)`؛ `authFetch` و `useCall` در admin-web روی آن اجرا می‌شوند (ترنسپورت واحد).
 
 ### 2026-12-19 — Store logo: the main store and every reseller set, replace and remove their own logo
