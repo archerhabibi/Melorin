@@ -61,8 +61,12 @@ fi
 # --- 3. containers ----------------------------------------------------------------
 if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
   docker ps -a --filter label=com.docker.compose.project=melorin -q 2>/dev/null | while read -r id; do
-    docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.Id}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}} {{.State.OOMKilled}}' "$id" 2>/dev/null
-  done | sort > "$ST/ctr.new"
+    # `.State.Health` is absent (not nil) for containers without a healthcheck on current Docker: read it on its own and fall back to
+    # "none", so one-shot containers (migrate, secrets_init) never produce a blank line that would be logged as "new container".
+    health="$(docker inspect -f '{{.State.Health.Status}}' "$id" 2>/dev/null)" || health=none
+    docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.Id}} {{.State.Status}} HEALTH {{.RestartCount}} {{.State.OOMKilled}}' "$id" 2>/dev/null \
+      | sed "s/ HEALTH / ${health:-none} /"
+  done | grep -v '^[[:space:]]*$' | sort > "$ST/ctr.new"
   if [ -f "$ST/ctr" ]; then
     msgs=""
     while read -r svc id state health rc oom; do
