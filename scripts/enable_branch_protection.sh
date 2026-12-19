@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Require the CI job ("quality") and a pull request before anything lands on main (audit W1 / P0-2).
 # Needs a token with repo admin rights; run once from your own machine:
-#   GH_TOKEN=<admin token> scripts/enable_branch_protection.sh archerhabibi/melorin-py [main]
+#   GH_TOKEN=<admin token> scripts/enable_branch_protection.sh archerhabibi/Melorin [main]
 # Prints the resulting protection summary. Safe to re-run.
 # NOTE: with required checks, direct pushes to main are rejected. The 'Changelog' workflow therefore never pushes to main:
 # it keeps a pull request open from chore/changelog-auto (CI is started with workflow_dispatch; auto-merge is requested, so

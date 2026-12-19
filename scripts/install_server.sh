@@ -26,7 +26,7 @@ fail() { printf '!! %s\n' "$*" >&2; exit 1; }
 # prometheus = 'nobody') then cannot read their bind-mounted config. Secrets are chmod-ed explicitly later.
 umask 022
 
-REPO_URL="${REPO_URL:-https://github.com/archerhabibi/melorin-py.git}"
+REPO_URL="${REPO_URL:-https://github.com/archerhabibi/Melorin.git}"
 # Default ref: the newest release tag (vX.Y.Z), or `main` while no tag exists - the same rule as get.sh. Never a hidden commit pin.
 if [ -z "${REPO_REF:-}" ]; then
   REPO_REF="$(git ls-remote --tags --refs "$REPO_URL" 'v[0-9]*' 2>/dev/null | sed 's#.*refs/tags/##' | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n1)"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Melorin one-line installer (bootstrap).
 #
-#   bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/melorin-py/main/get.sh)
+#   bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/Melorin/main/get.sh)
 #
 # What it does: elevates to root (sudo), checks the server (apt, network), installs git/curl/openssl, fetches the project
 # into /opt/melorin, registers the `melorin` command and hands over to melorin.sh. Nothing is installed until you pick
@@ -30,7 +30,7 @@ umask 022
 init_vars() {
   REPO_URL_EXPLICIT=""
   if [ -n "${REPO_URL:-}" ]; then REPO_URL_EXPLICIT=1; fi
-  REPO_URL="${REPO_URL:-https://github.com/archerhabibi/melorin-py.git}"
+  REPO_URL="${REPO_URL:-https://github.com/archerhabibi/Melorin.git}"
   REPO_REF="${REPO_REF:-}"
   REPO_COMMIT="${REPO_COMMIT:-}"
   REPO_ALLOW_MAIN="${REPO_ALLOW_MAIN:-0}"
@@ -50,7 +50,7 @@ die()  { printf '%sXX%s %s\n' "$C_E" "$C_0" "$*" >&2; log "FATAL $*"; exit 1; }
 usage() {
   cat <<'EOF'
 Melorin installer
-  bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/melorin-py/main/get.sh) [get.sh options] [command [command options]]
+  bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/Melorin/main/get.sh) [get.sh options] [command [command options]]
 
 Commands (handled by melorin.sh): menu (default) | install | update | status | doctor | restart | logs
   install --domain D --admin-domain A --email E [--admin-tg ID] [--bot-token-file F] [--external-proxy] [--skip-dns-check] --yes

@@ -27,7 +27,7 @@ Melorin is a VPN sales and management platform: a main store, reseller stores, T
 
 **پلتفرم چندفروشگاهی فروش VPN: فروشگاه اصلی، نمایندگان با فروشگاه، دامنه و ربات تلگرام اختصاصی، خرید مبتنی بر کیف پول و ساخت خودکار سرویس روی پنل‌های Sanaei و PasarGuard.**
 
-[![CI](https://github.com/archerhabibi/melorin-py/actions/workflows/ci.yml/badge.svg)](https://github.com/archerhabibi/melorin-py/actions/workflows/ci.yml)
+[![CI](https://github.com/archerhabibi/Melorin/actions/workflows/ci.yml/badge.svg)](https://github.com/archerhabibi/Melorin/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Core-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-Vite-61DAFB?logo=react&logoColor=black)
@@ -45,7 +45,7 @@ Melorin is a VPN sales and management platform: a main store, reseller stores, T
 با کاربر **root** روی یک سرور تازهٔ Ubuntu / Debian اجرا کنید:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/melorin-py/main/get.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/Melorin/main/get.sh)
 ```
 
 همین، کل نصب است. این دستور پروژه را در `/opt/melorin` قرار می‌دهد، دستور `melorin` را می‌سازد و منو را باز می‌کند.
@@ -68,9 +68,9 @@ bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/melorin-py/main
 
 ```bash
 export MAIN_BOT_TOKEN='123456:ABC...'     # اختیاری. هرگز روی خط فرمان نگذارید (در ps و history دیده می‌شود)
-bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/melorin-py/main/get.sh) \
+bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/Melorin/main/get.sh) \
   install --domain shop.example.com --admin-domain admin.example.com --email you@example.com --yes
-bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/melorin-py/main/get.sh) doctor    # فقط بررسی: سیستم‌عامل، رم، دیسک، Docker، شبکه، پورت‌ها؛ چیزی نصب نمی‌کند
+bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/Melorin/main/get.sh) doctor    # فقط بررسی: سیستم‌عامل، رم، دیسک، Docker، شبکه، پورت‌ها؛ چیزی نصب نمی‌کند
 ```
 
 - نصب در یک نشست جدا اجرا می‌شود و لاگ دارد (`/var/log/melorin-install.log`)؛ قطع شدن SSH آن را نمی‌کشد. رمز اولیهٔ ادمین پیش از هر مرحلهٔ دیگری در `/root/melorin-credentials.txt` (مجوز 600) ذخیره می‌شود؛ بعد از اولین ورود آن را پاک کنید.
@@ -207,7 +207,7 @@ secretهای production مقدار یک‌بار-مصرف یا فقط‌زمان
 منو از `scripts/install_server.sh` استفاده می‌کند و می‌توان آن را مستقیم اجرا کرد:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/archerhabibi/melorin-py/main/scripts/install_server.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/archerhabibi/Melorin/main/scripts/install_server.sh -o install.sh
 # پیش از اجرا، اسکریپت دانلودشده را با checksum انتشار تطبیق دهید.
 sha256sum install.sh
 DOMAIN=shop.example.com ADMIN_DOMAIN=admin.example.com ADMIN_EMAIL=you@example.com REPO_REF=<commit-یا-تگ-بازبینی-شده> bash install.sh
@@ -420,7 +420,7 @@ get.sh, melorin.sh     ورودی نصب یک‌خطی و منوی مدیریت 
 
 **Multi-store VPN sales platform: a main store, resellers with their own stores, domains and Telegram bots, wallet-first checkout and automatic provisioning on Sanaei / PasarGuard panels.**
 
-[![CI](https://github.com/archerhabibi/melorin-py/actions/workflows/ci.yml/badge.svg)](https://github.com/archerhabibi/melorin-py/actions/workflows/ci.yml)
+[![CI](https://github.com/archerhabibi/Melorin/actions/workflows/ci.yml/badge.svg)](https://github.com/archerhabibi/Melorin/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Core-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-Vite-61DAFB?logo=react&logoColor=black)
@@ -438,7 +438,7 @@ get.sh, melorin.sh     ورودی نصب یک‌خطی و منوی مدیریت 
 Run as **root** on a fresh Ubuntu / Debian server:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/melorin-py/main/get.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/Melorin/main/get.sh)
 ```
 
 That is the whole installation. The command downloads the project to `/opt/melorin`, registers the `melorin` command and opens the menu.
@@ -461,9 +461,9 @@ Port 80/443 already used by another proxy? The menu detects it and switches to [
 
 ```bash
 export MAIN_BOT_TOKEN='123456:ABC...'     # optional. Never put it on the command line (it would show up in ps and the shell history)
-bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/melorin-py/main/get.sh) \
+bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/Melorin/main/get.sh) \
   install --domain shop.example.com --admin-domain admin.example.com --email you@example.com --yes
-bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/melorin-py/main/get.sh) doctor    # check only: OS, RAM, disk, Docker, network, ports; installs nothing
+bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/Melorin/main/get.sh) doctor    # check only: OS, RAM, disk, Docker, network, ports; installs nothing
 ```
 
 - The install runs in its own session with a log (`/var/log/melorin-install.log`): a dropped SSH connection does not kill it. The first admin password is saved to `/root/melorin-credentials.txt` (mode 600) before any other step; delete the file after the first login.
@@ -601,7 +601,7 @@ Optional environment overrides for the one-liner: `REPO_REF` (branch, tag or com
 The menu calls `scripts/install_server.sh`, which can also be run directly:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/archerhabibi/melorin-py/main/scripts/install_server.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/archerhabibi/Melorin/main/scripts/install_server.sh -o install.sh
 # Verify the downloaded script against the release checksum before running it.
 sha256sum install.sh
 DOMAIN=shop.example.com ADMIN_DOMAIN=admin.example.com ADMIN_EMAIL=you@example.com REPO_REF=<reviewed-commit-or-tag> bash install.sh
