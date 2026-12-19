@@ -2,12 +2,12 @@
 
 ## Supported versions
 
-Melorin has not published a stable release yet.
+Melorin's first release is `v0.1.0`. Security fixes are made on the latest release line only and ship as a new patch tag.
 
 | Version | Security fixes |
 | --- | --- |
-| Default branch (`main`) | Best effort while the project is pre-release |
-| Published stable releases | Support policy will be stated with the first stable release |
+| Latest `v0.1.x` release | Yes |
+| Older tags, `main` snapshots and unreleased commits | No |
 
 Do not assume that an unreleased commit is suitable for production use.
 
