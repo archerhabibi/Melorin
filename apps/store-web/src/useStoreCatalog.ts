@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react';
 import { publicGet } from './coreApi.ts';
 import type { Json } from './types';
-import { cleanStoreName } from './storeBrand.tsx';
+import { cleanStoreLogo, cleanStoreName } from './storeBrand.tsx';
+import type { StoreLogo } from './storeBrand.tsx';
 
 export function useStoreCatalog(coreFetch: Json, reloadKey: Json) {
   const [catalog, setCatalog] = useState<Json>([]);
@@ -14,6 +15,7 @@ export function useStoreCatalog(coreFetch: Json, reloadKey: Json) {
   const [storeId, setStoreId] = useState('');
   const [hasBot, setHasBot] = useState(false);
   const [storeName, setStoreName] = useState('');
+  const [storeLogo, setStoreLogo] = useState<StoreLogo | null>(null);
   useEffect(() => {
     setCatalogLoading(true);
     // A reseller's own domain shows that reseller's store; any other host (main domain, localhost) shows the main store.
@@ -26,6 +28,7 @@ export function useStoreCatalog(coreFetch: Json, reloadKey: Json) {
         setStoreId(store.id);
         setHasBot(Boolean(store.bot_username));
         setStoreName(cleanStoreName(store.name));
+        setStoreLogo(cleanStoreLogo(store.logo));
         return publicGet(`/api/v1/stores/${store.id}/bundles`);
       })
       .then((data: Json) => {
@@ -53,5 +56,17 @@ export function useStoreCatalog(coreFetch: Json, reloadKey: Json) {
       live = false;
     };
   }, [storeId, bundleId, reloadKey]);
-  return { catalog, catalogLoading, bundles, bundleId, setBundleId, pkgLoading, apiState, storeId, hasBot, storeName };
+  return {
+    catalog,
+    catalogLoading,
+    bundles,
+    bundleId,
+    setBundleId,
+    pkgLoading,
+    apiState,
+    storeId,
+    hasBot,
+    storeName,
+    storeLogo,
+  };
 }

@@ -1,7 +1,8 @@
 // Static landing-page pieces split out of App.jsx (T-R11/T-W14): copy, constants and presentational components only.
 import { KeyRound, LayoutGrid, LifeBuoy, Link2, Send, ShieldCheck, Wallet as WalletIcon, Zap } from 'lucide-react';
 import type { Json } from './types';
-import { storeMonogram, useStoreBrand } from './storeBrand.tsx';
+import { useStoreBrand } from './storeBrand.tsx';
+import { BrandMark } from './BrandMark.tsx';
 
 export const NAV = [
   ['#plans', 'سرویس‌ها'],
@@ -35,12 +36,7 @@ export function Logo() {
   const { name, loading } = useStoreBrand();
   return (
     <a href="#/" className="flex items-center gap-3" aria-label={`${name}؛ صفحه اصلی`}>
-      <span
-        className="grid h-10 w-10 place-items-center rounded-2xl bg-hero text-xl font-extrabold text-[#f7c85c] shadow-soft"
-        aria-hidden="true"
-      >
-        {loading ? '' : storeMonogram(name)}
-      </span>
+      <BrandMark />
       {loading ? (
         <span className="block h-5 w-24 animate-pulse rounded bg-ink/10" role="presentation" />
       ) : (
@@ -59,7 +55,10 @@ export function HeroVisual() {
         <div className="absolute -left-10 -top-14 h-44 w-44 rounded-full bg-[#f7c85c] opacity-70 blur-3xl" />
         <div className="relative flex items-center justify-between text-xs">
           <span className="rounded-full bg-white/10 px-3 py-1">سرویس شما</span>
-          <span className="max-w-[9rem] truncate font-bold text-[#f7c85c]">{loading ? '' : name}</span>
+          <span className="flex min-w-0 items-center gap-2">
+            <BrandMark size="sm" logoOnly />
+            <span className="max-w-[9rem] truncate font-bold text-[#f7c85c]">{loading ? '' : name}</span>
+          </span>
         </div>
         <div className="relative mt-10 grid place-items-center">
           <span className="absolute h-36 w-36 animate-ping rounded-full bg-[#86e0b8]/15" />
