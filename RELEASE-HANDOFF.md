@@ -1,11 +1,11 @@
 ---
 name: melorin-release
-description: ادامهٔ کار بازبینی، اصلاح و انتشار نخستین release ملورین (melorin-py) روی سرور از طریق MCP؛ هر گام کوچک روی برنچ release/v0.1.0-prep پوش می‌شود و در پایان تگ vX.Y.Z زده می‌شود. هر نفر یا هوش مصنوعی بعدی اول این فایل را کامل بخواند.
+description: ادامهٔ کار بازبینی، اصلاح و انتشار نخستین release ملورین (Melorin) روی سرور از طریق MCP؛ هر گام کوچک روی برنچ release/v0.1.0-prep پوش می‌شود و در پایان تگ vX.Y.Z زده می‌شود. هر نفر یا هوش مصنوعی بعدی اول این فایل را کامل بخواند.
 ---
 
 # HANDOFF — بازبینی و انتشار نخستین release ملورین
 
-> برنچ: `release/v0.1.0-prep` (از `main`) · ریپو: `github.com/archerhabibi/melorin-py` (عمومی) · هدف: آماده‌سازی و انتشار نخستین release.
+> برنچ: `release/v0.1.0-prep` (از `main`) · ریپو: `github.com/archerhabibi/Melorin` (عمومی تا انتشار؛ طبق گفتهٔ مالک بعداً کاملاً خصوصی می‌شود؛ نام قبلی `melorin-py` بود و آدرس قدیمی redirect می‌شود) · هدف: آماده‌سازی و انتشار نخستین release.
 > این فایل بعد از هر گام به‌روز و همراه همان commit پوش می‌شود. **توکن/رمز/مقدار `.env` را هرگز در فایل، لاگ، commit یا پاسخ ننویس.**
 
 ## درخواست مالک (خلاصه)
@@ -48,6 +48,20 @@ cat RELEASE-HANDOFF.md && git log --oneline -15
 - منابع سرور محدود است (حدود ۳٫۷ گیگ RAM، ۲۶ گیگ دیسک آزاد). چند build سنگین را هم‌زمان اجرا نکن. پورت‌های ۸۰ و ۴۴۳ دست Caddy زنده است؛ هر آزمایش نصب باید نام پروژهٔ compose و پورت جدا داشته باشد.
 - مرجع دروازه‌های کیفیت: `.github/workflows/ci.yml` (jobهای `quality-suite`, `web-e2e`, `postgres-lane`, `quality`) و `make guards`, `make quality-gate`, `make migration-smoke`, `make integration-smoke`, `make e2e-restore`.
 
+## پرامپت تحویل (برای نفر / هوش مصنوعی بعدی)
+
+این را عیناً به نفر یا هوش مصنوعی بعدی بده (ریپو در ۲۰۲۶-۱۲-۱۹ از `melorin-py` به `Melorin` تغییر نام داده است):
+
+```
+تو ادامه‌دهندهٔ آماده‌سازی و انتشار نخستین release پروژهٔ ملورین (github.com/archerhabibi/Melorin) هستی.
+از طریق MCP به سرور وصلی (root، Docker نصب است). اول این را اجرا کن:
+cd /opt/melorin-dev && . /root/.config/melorin/env.sh && git fetch --all --prune && git checkout release/v0.1.0-prep && git pull --ff-only && cat RELEASE-HANDOFF.md
+بعد چک‌لیست R1 تا R11 را به ترتیب ادامه بده. هر گام کوچک را commit و push کن و چک‌لیست را به‌روز کن.
+قواعد داخل فایل الزامی است.
+```
+
+اگر جایی (اسکریپت، یادداشت، حافظه) هنوز `melorin-py` دیده شد، به `Melorin` اصلاحش کن؛ استثنا: مستندات تاریخی زیر `audit/` و `docs/audits/` و نام پوشهٔ محلی `/root/melorin-py` در `scripts/harden_host.sh`.
+
 ## وضعیت در لحظهٔ شروع (۲۰۲۶-۱۲-۱۹)
 
 | مورد | وضعیت |
@@ -73,7 +87,7 @@ cat RELEASE-HANDOFF.md && git log --oneline -15
 - [ ] R4 — **آخرین پنجرهٔ breaking change:** بعد از تگ، مایگریشن‌های Alembic و قرارداد API باید سازگار بمانند. همین حالا نام‌گذاری‌ها، مسیرهای API، متغیرهای محیطی و زنجیرهٔ مایگریشن (`0001`…`0004`) را مرور و اگر لازم است اصلاح کن (`alembic upgrade head` روی دیتابیس خالی، `alembic check`، downgrade تا baseline). تغییر قرارداد یعنی `gen_api_client.py` و `gen_docs.py` را دوباره بزن
 - [~] R5 — **PRهای باز** *(#225 و #261 ادغام شدند؛ #219 فعلاً کنار؛ Dependabot بعد از R3 audit)*: #261 را وارد برنچ کن (rebase/cherry-pick) یا ببند؛ #225 و #219 را بخوان و تصمیم (ادغام/کنار گذاشتن) را با دلیل ثبت کن؛ Dependabot: patch/minor را گروهی روی همین برنچ اعمال و تست کن؛ major را فقط اگر همهٔ دروازه‌ها سبز ماند. هر PR Dependabot که دست نخورد، در گزارش بیاید
 - [ ] R6 — **مستندات انتشار:** `CHANGELOG.md` (از «Unreleased» به نسخه و تاریخ)، README (حذف «Unreleased» و مثال نصب با تگ)، `docs/20-TESTING-QUALITY-RELEASE.md` (چک‌لیست release)، `TODO.md` (سرتیتر کهنه است: مربوط به `fix/report-implementation`؛ به‌روز کن یا موارد باز را به docs/21 ببر)، `python scripts/gen_docs.py` برای `STATUS.md`/`API.md`
-- [~] R7 — **مجوز (LICENSE):** *(پیش‌نویس اختصاصی «همهٔ حقوق محفوظ» نوشته و پوش شد؛ منتظر تأیید مالک: نام حقوقی دارندهٔ حق، و اینکه ریپو عمومی بماند)*  ریپو عمومی است ولی `LICENSE` ندارد. انتخاب مجوز تصمیم مالک است؛ بپرس و بنویس. بدون مجوز، پیش‌فرض قانونی «همهٔ حقوق محفوظ» است
+- [x] R7 — **مجوز (LICENSE):** *(نهایی شد: دارندهٔ حق `archerhabibi`؛ مجوز اختصاصی «همهٔ حقوق محفوظ»؛ ریپو بعد از انتشار کاملاً خصوصی می‌شود؛ پیامد توزیع در «تصمیم‌های منتظر مالک»)*  ریپو عمومی است ولی `LICENSE` ندارد. انتخاب مجوز تصمیم مالک است؛ بپرس و بنویس. بدون مجوز، پیش‌فرض قانونی «همهٔ حقوق محفوظ» است
 - [ ] R8 — **تمرین نصب تمیز:** از commit دقیق برنچ، روی پروژهٔ compose جدا و پورت‌های غیر ۸۰/۴۴۳ نصب کن (`scripts/install_verify.sh`، `make migration-smoke integration-smoke e2e-restore`). سناریوهای اصلی: ساخت پنل، محصول، خرید و تمدید با کارت‌به‌کارت، ورود تلگرام، لوگوی فروشگاه، backup و restore. بعد از تمرین، پروژهٔ آزمایشی را با `docker compose -p NAME down -v` پاک کن
 - [ ] R9 — **گزارش و «go»:** PR از `release/v0.1.0-prep` به `main` باز کن، CI سبز شود، گزارش کوتاه فارسی بده (چه شد، چه ماند، تصمیم‌های مالک)، و منتظر «go» بمان
 - [ ] R10 — **برش release (بعد از go):** merge، سپس `git tag -a vX.Y.Z` روی `main`، push تگ، تماشای `release.yml`، بررسی اینکه release سه فایل (`get.sh`، `melorin.sh`، `SHA256SUMS`) دارد و `sha256sum -c` پاس می‌شود، و `get.sh --ref vX.Y.Z` روی نصب آزمایشی کار می‌کند
@@ -86,12 +100,12 @@ cat RELEASE-HANDOFF.md && git log --oneline -15
 - **GitHub Token افشاشده** در مکالمهٔ قبلی: لغو آن را مالک تأیید کند. توکن فعلی روی سرور (`/root/.config/melorin/gh_token`) فقط برای push این برنچ است؛ بعد از release بچرخانده شود.
 - **Endpoint عمومی MCP (X-01):** احراز هویت یا محدودیت IP برای آن تأیید شود؛ این endpoint شل root می‌دهد.
 - **تاریخچهٔ git (R-02):** شناسه‌های عملیاتی قدیمی در تاریخچه ثبت شده‌اند؛ تصمیم دربارهٔ بازنویسی تاریخچه با مالک است (force-push ممنوع تا تأیید). gitleaks سِرّ واقعی پیدا نکرد.
-- **LICENSE:** نام حقوقی دارندهٔ حق (الان فقط حساب GitHub) و اینکه ریپو عمومی بماند. یادآوری: مجوز فقط حق قانونی را محدود می‌کند؛ هر کسی که ریپو عمومی را ببیند فنی می‌تواند کپی بگیرد (GitHub اجازهٔ fork می‌دهد). تنها راه منع فنی «ریپو خصوصی» است، که با نصب‌کنندهٔ `get.sh` (clone عمومی) سازگار نیست.
+- **LICENSE (تصمیم مالک، ۲۰۲۶-۱۲-۱۹):** دارندهٔ حق `archerhabibi`؛ مجوز اختصاصی «همهٔ حقوق محفوظ»؛ ریپو بعد از انتشار **کاملاً خصوصی** می‌شود. **پیامد توزیع:** با ریپوی خصوصی، `get.sh`/`melorin.sh` از `raw.githubusercontent.com` و فایل‌های release بدون توکن برای کاربران ناشناس دانلود نمی‌شوند و Actions/branch protection سقف‌های پلن را دارند. قبل از خصوصی‌کردن کانال توزیع تصمیم گرفته شود (مثلاً ریپوی عمومی جدا فقط برای release، یا توزیع با توکن/لینک امضاشده). تا آن موقع ریپو را خصوصی نکن.
 - **Staging/محیط:** `MELORIN_ENV=production` روی میزبانی با برچسب Staging ثبت شده؛ نقش واقعی محیط روشن شود.
 - **پرداخت/Providerها:** دامنهٔ Providerهای نسخهٔ اول و آزمون واقعی/Sandbox (زرین‌پال) مشخص شود.
 - **Backup/عملیات:** آزمون off-site/S3، بازیابی روی میزبان جدا و ارسال موفق Alert هنوز اثبات نشده.
 - **Branch protection:** Required Checks (`quality`, `postgres-lane`, `web-e2e`) تأیید شود.
-- **ریپو rename:** به `Melorin` (تصمیم مالک)؛ انجام آن در همین برنچ ثبت می‌شود.
+- **ریپو rename:** انجام شد (۲۰۲۶-۱۲-۱۹) به `archerhabibi/Melorin`. هرگز ریپوی دیگری با نام `melorin-py` نساز (redirect می‌شکند).
 - تأیید شمارهٔ نسخه (پیش‌فرض `0.1.0`) و «go» برای merge، تگ و استقرار زنده.
 
 ## گزارش گام‌ها
@@ -103,7 +117,9 @@ cat RELEASE-HANDOFF.md && git log --oneline -15
 - ۲۰۲۶-۱۲-۱۹ — R5/R4: #225 (`audit/financial-reliability-hardening`) ادغام شد، commit `d59e6206`. مایگریشن آن از `0002` به `0005_upstream_bot_ops` (down_revision `0004_store_logos`) تغییر شماره یافت؛ `release.yml` هم pin جدید checkout و هم گیت «CI سبز روی همین SHA» را دارد. `ruff check apps/api`، `ruff format --check` سبز.
 - ۲۰۲۶-۱۲-۱۹ — R3: `gitleaks git --log-opts=--all` روی ۱۶۲۳ commit: ۵ مورد، همه false positive؛ commit `69a08463` (`.gitleaksignore`).
 - ۲۰۲۶-۱۲-۱۹ — R7: `LICENSE` اختصاصی + متادیتا + بخش License در READMEها، commit `07a3ab71`.
-- ۲۰۲۶-۱۲-۱۹ — rename: لینک‌های نصب‌کننده و docs به `archerhabibi/Melorin`، commit `3bcd03a3` (خود rename در GitHub بعد از این ثبت می‌شود).
+- ۲۰۲۶-۱۲-۱۹ — rename: لینک‌های نصب‌کننده و docs به `archerhabibi/Melorin`، commit `3bcd03a3` (خود rename در GitHub در گام بعدی انجام شد).
 - ۲۰۲۶-۱۲-۱۹ — باگ ops: `scripts/ops_watch.sh` هر ۵ دقیقه «new container» ثبت می‌کرد (کانتینرهای یک‌بارمصرف بدون healthcheck)؛ رفع شد، commit `6cc8f2a7`. ورودی‌های نویز قبلی در `/opt/melorin/var/ops-log.md` (۱۷:۵۰ تا ۱۸:۲۰ UTC) خودشان ماندند؛ پاک نشد.
 - ۲۰۲۶-۱۲-۱۹ — R5: #261 ادغام شد، commit `2eb845e4`؛ #219 عمداً کنار گذاشته شد.
-- ۲۰۲۶-۱۲-۱۹ — R1 در جریان: `pytest -n 2 -m "not integration"` با Postgres واقعی روی `d59e6206`؛ لاگ `/root/release-runs/r1-backend.log` (۲۵٪ تا لحظهٔ نوشتن؛ حدود ۴۵ دقیقه طول می‌کشد). نتیجه اینجا ثبت می‌شود.
+- ۲۰۲۶-۱۲-۱۹ — R1 در جریان: `pytest -n 2 -m "not integration"` با Postgres واقعی روی `d59e6206`؛ لاگ `/root/release-runs/r1-backend.log` (درصد پیشرفت را از `tail` همان لاگ بخوان؛ سرور کند است و کل اجرا بیش از یک ساعت می‌شود). نتیجه اینجا ثبت می‌شود.
+- ۲۰۲۶-۱۲-۱۹ — rename انجام شد: `archerhabibi/melorin-py` → `archerhabibi/Melorin` با API (PATCH). تأیید: نام جدید resolve می‌شود، `git ls-remote` روی آدرس قدیمی همان `main` را می‌دهد، secretهای Deploy (چهار نام) و branch protection `main` سالم‌اند، هیچ run فعالی نبود. `remote origin` در `/opt/melorin-dev` به آدرس جدید رفت. `/opt/melorin` (استک زنده) عمداً دست نخورد؛ remote آن در R11 اصلاح شود (redirect تا آن موقع کار می‌کند). `melorin-deploy-gate.sh` نام ریپو را هاردکد ندارد.
+- ۲۰۲۶-۱۲-۱۹ — R7 نهایی: دارندهٔ حق `archerhabibi` در `LICENSE`.
