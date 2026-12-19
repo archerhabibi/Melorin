@@ -69,12 +69,16 @@ cat HANDOFF.md && git log --oneline -20
 - فراخوان‌های MCP طولانی (> ~۲ دقیقه) گاهی Bad Gateway می‌دهند: تست سنگین را با `nohup` در پس‌زمینه اجرا و با poll کوتاه بخوان (نمونه: `/root/logo-runs/run_pg.sh`).
 - تست PG: متغیر `TEST_PG_URL` (نه `MELORIN_DATABASE_URL`) لاین PostgreSQL را روشن می‌کند؛ پایگاه موقت `mig-pg` روی `127.0.0.1:55432`.
 
-## هشدار استقرار (دیتابیس زندهٔ /opt/melorin)
+## استقرار روی استک زنده (انجام شد — ۲۰۲۶-۱۲-۱۹)
 
-- ظاهراً یک نشست قبلی کد لوگو را commit‌نشده روی `/opt/melorin` نوشت و ایمیج استک زنده با آن build شد (ایمیج `melorin-api-1` فایل `logos.py` دارد). دیتابیس زنده الان روی
-  `0004_store_logos` است، ولی با **نسخهٔ قدیمی‌تر** جدول (بدون ستون‌های `fit`, `has_alpha`, `height`, `source_format`, `updated_by` و بدون
-  `stores.logo_version`). مایگریشن `0004` این برنچ همان شناسه را دارد، پس alembic آن را «اعمال‌شده» می‌بیند و ستون‌ها را نمی‌سازد.
-- پیش از استقرار این برنچ روی آن دیتابیس: با ایمیج فعلی `alembic downgrade 0003_tickets_closed_is_final` (جدول خالی است: ۰ ردیف) و سپس استقرار و
-  `alembic upgrade head`. این کار را بدون تأیید مالک روی استک زنده انجام نده.
-- `/opt/melorin` باید روی commit استقرار (`f2fa9eeb`، detached) و تمیز بماند. کار بک‌اند موازی آن نشست در برنچ محلی
-  `backup/store-logo-local-20261219` نگه داشته شده (فقط محلی، push نشده؛ پیاده‌سازی برنچ اصلی کامل‌تر است).
+- با تأیید مالک، commit `50783046` (همین برنچ، PR #260) روی `/opt/melorin` (detached) مستقر شد؛ مایگریشن `0004_store_logos` با ستون‌های کامل اعمال شد
+  و `stores.logo_version` وجود دارد. کانتینرها همه healthy؛ `GET /api/v1/stores/main` → ۲۰۰ با `logo: null` (fallback حرف اول)،
+  `/api/v1/site/icon` فاویکون پیش‌فرض را می‌دهد و `index.html` لینک favicon دارد.
+- پیش‌تر دیتابیس زنده با نسخهٔ قدیمی و ناقصِ همین شناسهٔ مایگریشن ساخته شده بود (جدول خالی). برای رفع آن: بک‌آپ (pg_dump + بک‌آپ امضاشدهٔ برنامه)،
+  `alembic downgrade 0003_tickets_closed_is_final` با ایمیج قدیمی، سپس build و `upgrade head`. اثر جانبی: حدود ۳ دقیقه خطای ۵۰۰ روی
+  `/api/v1/stores/main` بین downgrade و بالا آمدن API جدید (ایمیج قدیمی هنوز جدول حذف‌شده را می‌خواند). در استقرار بعدی، downgrade و بالا آوردن
+  ایمیج جدید را بی‌فاصله انجام بده، یا قبلش سایت را در حالت نگهداری بگذار.
+- نقطهٔ بازگشت: `git checkout --detach f2fa9eeb` + بک‌آپ `melorin-20261219T153555Z.mbk.age` (یا dump روی سرور در `/root/logo-runs/`). ثبت در `var/ops-log.md` انجام شد.
+- `/opt/melorin` روی commit برنچ (نه روی `main`) است. بعد از merge شدن PR، `melorin update` یا workflow استقرار آن را به `main` می‌برد؛ پیش از آن
+  چیزی روی `/opt/melorin` دست نزن.
+- هنوز انجام نشده: آپلود لوگوی واقعی AjdarNet از پنل ادمین (من لوگو و دسترسی ادمین ندارم) و دیدن نتیجه در مرورگر؛ هر دو کار مالک است.
