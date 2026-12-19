@@ -9,7 +9,7 @@
 cd /opt/melorin-dev                      # کلون توسعه (نه /opt/melorin که چک‌اوت دیپلوی‌شده است)
 . /root/.config/melorin/env.sh           # GIT_ASKPASS برای push (توکن در فایل root-only، نه در remote)
 git fetch --all && git checkout feat/store-logo-branding && git pull --ff-only
-cat docs/handoff-store-logo.md && git log --oneline -20
+cat HANDOFF.md && git log --oneline -20
 ```
 
 - `/opt/melorin` = استک زنده (Docker compose، پروژهٔ `melorin`). روی آن برنچ نسازید و فایل ردیابی‌شده را دست نزنید
@@ -58,7 +58,8 @@ cat docs/handoff-store-logo.md && git log --oneline -20
 - [x] گام ۶ — admin-web: کارت «لوگوی فروشگاه» در پنجرهٔ فروشگاه اصلی (پیش‌نمایش تم روشن/تیره، contain/cover، حذف) + راهنمای فارسی — lint/typecheck/format/۵۶۹ تست/build سبز
 - [x] گام ۷ — ربات تلگرام: `/start` با لوگو (main و reseller) و fallback متنی؛ ۱۶۰ تست ربات‌ها سبز
 - [x] گام ۸ — تست HTTP روی SQLite و PostgreSQL واقعی (فروشگاه اصلی + دو نماینده، ایزولیشن)
-- [ ] گام ۹ — مستندات (CHANGELOG انجام شد) + PR
+- [x] گام ۹ — مستندات + PR #260 (CHANGELOG انجام شد؛ این فایل از `docs/` به ریشهٔ ریپو آمد چون `docs/` فقط ۲۴ سند canonical دارد)
+- [x] رفع CI روی PR: سقف `except Exception` (cleanup با `try/finally`)، کران `size` در OpenAPI، فهرست مسیرهای عمومی (`/stores/{store_id}/logo/{size}`، `/site/icon`)، انتقال این فایل از `docs/`
 
 ## مشکلات باز / نکات
 

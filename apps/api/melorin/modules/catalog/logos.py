@@ -117,6 +117,7 @@ async def set_logo(
     processed = await asyncio.to_thread(imaging.process_logo, data, fit)  # CPU-bound: keep the event loop free
     storage = get_storage()
     new_keys: list[str] = []
+    committed = False
     try:
         store = await _locked(session, store_id)
         rows: dict[int, FileObject] = {}
@@ -167,10 +168,11 @@ async def set_logo(
             },
         )
         await session.commit()
-    except Exception:
-        await session.rollback()
-        await images.delete_keys(new_keys)  # nothing references them
-        raise
+        committed = True
+    finally:
+        if not committed:  # any failure or a cancelled request: nothing references the new files, so they must not stay
+            await session.rollback()
+            await images.delete_keys(new_keys)
     await images.delete_keys(old_keys)
     return store
 

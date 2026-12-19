@@ -1,6 +1,7 @@
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Path, Query, Request
 
 from melorin.core import audit, channel
 from melorin.core.scope import StoreScope
@@ -151,7 +152,11 @@ async def product_image(
 
 @public.get("/stores/{store_id}/logo/{size}", responses={304: {"description": "Not modified"}})
 async def store_logo(
-    store_id: uuid.UUID, size: int, request: Request, session: Session, v: str | None = Query(default=None, max_length=32)
+    store_id: uuid.UUID,
+    size: Annotated[int, Path(ge=1, le=1024)],
+    request: Request,
+    session: Session,
+    v: str | None = Query(default=None, max_length=32),
 ):
     """A store's logo as a square PNG (``size`` = 32, 64, 128, 180 or 512). Public branding: no login, cached for a year per ``?v=`` version."""
     s = await session.get(Store, store_id)

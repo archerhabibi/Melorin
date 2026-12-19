@@ -28623,6 +28623,8 @@
             "name": "size",
             "required": true,
             "schema": {
+              "maximum": 1024,
+              "minimum": 1,
               "title": "Size",
               "type": "integer"
             }
