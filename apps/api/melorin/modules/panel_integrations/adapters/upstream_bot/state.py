@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 
 from redis.exceptions import RedisError
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
 from melorin.modules.panel_integrations.adapters.base import ErrorKind, PanelError
 
@@ -77,7 +78,7 @@ class _Store:
                 record = order.panel_operation_state
         except PanelError:
             raise
-        except Exception as exc:
+        except (SQLAlchemyError, OSError) as exc:
             raise PanelError(ErrorKind.UNKNOWN, "upstream_bot: durable purchase journal is unavailable") from exc
         if record is None:
             return None
@@ -124,7 +125,7 @@ class _Store:
                     )
         except PanelError:
             raise
-        except Exception as exc:
+        except (SQLAlchemyError, OSError) as exc:
             raise PanelError(ErrorKind.UNKNOWN, "upstream_bot: durable purchase journal could not be saved") from exc
 
     async def get(self, username: str, *, operation_id: str | None = None) -> dict | None:
@@ -213,7 +214,7 @@ class _Store:
                         )
                     )
                 ).all()
-        except Exception as exc:
+        except (SQLAlchemyError, OSError) as exc:
             raise PanelError(ErrorKind.UNKNOWN, "upstream_bot: durable account mappings are unavailable") from exc
         if any(
             isinstance(record, dict)
