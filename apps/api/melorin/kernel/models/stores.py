@@ -1,7 +1,21 @@
 import datetime as dt
 import uuid
 
-from sqlalchemy import JSON, BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid, text
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from melorin.kernel.base import Base, CreatedMixin, IdMixin, TimestampMixin
@@ -40,6 +54,30 @@ class Store(IdMixin, TimestampMixin, Base):
     # PG-11/12: what suspending this store does on the panel. ``none`` = Melorin only blocks new sales (today's behaviour);
     # ``disable_accounts`` also disables the store's panel admin and every account under it (re-activated when the store is).
     suspend_policy: Mapped[str] = mapped_column(String(20), default="none", server_default=text("'none'"))
+    # Version of this store's logo (``store_logos.version``), NULL while the store has none. Kept in step with the logo row in the same
+    # transaction so every public store answer can carry the logo URLs without a second query.
+    logo_version: Mapped[str | None] = mapped_column(String(16))
+
+
+class StoreLogo(IdMixin, TimestampMixin, Base):
+    """The one logo a store owner gave their store, as square PNG renditions (``core/imaging.process_logo``).
+
+    A row exists exactly while the store has a logo. ``files`` maps each rendition's edge in px (``"32"`` ... ``"512"``) to its ``file_objects``
+    row (``purpose = "store_logo"``); only the renditions are stored, never the upload. ``version`` goes into the public URL as a cache-buster.
+    The table is separate from ``stores.branding`` on purpose: nothing that writes the free-form branding JSON can set, replace or wipe a logo.
+    """
+
+    __tablename__ = "store_logos"
+    __table_args__ = (CheckConstraint("fit IN ('contain', 'cover')", name="fit_valid"),)
+    store_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("stores.id", ondelete="CASCADE"), unique=True)
+    version: Mapped[str] = mapped_column(String(16))
+    files: Mapped[dict] = mapped_column(JSON)  # {"32": "<file_objects.id>", ...}
+    fit: Mapped[str] = mapped_column(String(10), default="contain", server_default="contain")  # contain = whole mark | cover = centre crop
+    has_alpha: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    width: Mapped[int] = mapped_column(Integer)  # of the upload (oriented)
+    height: Mapped[int] = mapped_column(Integer)
+    source_format: Mapped[str] = mapped_column(String(10))  # JPEG | PNG | WEBP
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
 
 
 class BotStoreBinding(IdMixin, TimestampMixin, Base):

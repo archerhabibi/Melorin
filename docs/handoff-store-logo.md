@@ -51,7 +51,7 @@ cat docs/handoff-store-logo.md && git log --oneline -20
 ## چک‌لیست پیشرفت
 
 - [x] گام ۱ — بررسی کد، طراحی، این فایل
-- [ ] گام ۲ — مدل + migration `0004` + `core/imaging.process_logo`
+- [x] گام ۲ — مدل + migration `0004_store_logos` + `core/imaging.process_logo` (ruff/format/mypy/lint-imports سبز؛ `alembic upgrade/check/downgrade` روی Postgres واقعی تأیید شد)
 - [ ] گام ۳ — سرویس + endpointهای ادمین/نماینده/عمومی + تست HTTP (ایزولیشن دو فروشگاه)
 - [ ] گام ۴ — OpenAPI + `packages/api-client` + `docs/API.md`/`STATUS.md`
 - [ ] گام ۵ — store-web: `Logo`، favicon پویا، ورود، کارت‌ها، تنظیمات نماینده (پیش‌نمایش زنده)

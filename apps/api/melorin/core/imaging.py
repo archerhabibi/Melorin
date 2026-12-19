@@ -1,4 +1,4 @@
-"""Picture processing for product images (Pillow): decode, validate, strip metadata, resize, re-encode to WebP.
+"""Picture processing for product images and store logos (Pillow): decode, validate, strip metadata, resize, re-encode to WebP.
 
 Bytes in, bytes out - no database, no storage, no request objects. Everything a customer's browser will ever receive is
 produced here, never the uploaded file itself: the upload is fully decoded (a file that only *starts* like a PNG is
@@ -108,12 +108,13 @@ def _to_srgb(im: Image.Image) -> Image.Image:
         return im
 
 
-def _decode(im: Image.Image) -> Image.Image:
-    """Decode the first frame (a truncated or corrupt file fails here) and return it at most ``max(VARIANTS.values())`` px.
+def _decode(im: Image.Image, longest: int | None = None) -> Image.Image:
+    """Decode the first frame (a truncated or corrupt file fails here) and return it at most ``longest`` px.
 
-    The shrink comes first, so the orientation and colour steps below only ever see a small picture.
+    ``longest`` defaults to the biggest product rendition. The shrink comes first, so the orientation and colour steps below
+    only ever see a small picture.
     """
-    longest = max(VARIANTS.values())
+    longest = longest or max(VARIANTS.values())
     try:
         if _decodes_at_reduced_scale(im):
             im.draft("RGB" if im.mode == "RGB" else "L", (longest, longest))  # decoder scale 1/1, 1/2, 1/4 or 1/8, never below the size
@@ -159,3 +160,81 @@ def process_image(data: bytes) -> ProcessedImage:
     sizes = {name: size for name, (_, size) in encoded.items()}
     version = hashlib.sha256(variants["full"]).hexdigest()[:16]
     return ProcessedImage(variants=variants, sizes=sizes, width=width, height=height, source_format=source_format, version=version)
+
+
+# ------------------------------------------------------------------------------------------------------------ store logos
+# A logo is a small square mark (header badge, favicon, login card), not a photo: the renditions are PNG so transparency survives and
+# every browser (and iOS ``apple-touch-icon``) can use them. SVG is refused on purpose: a safe sanitiser for it is a project of its own.
+LOGO_SIZES: tuple[int, ...] = (32, 64, 128, 180, 512)  # px: favicon, header 1x, header 2x, apple-touch-icon, login card / large
+LOGO_MASTER = max(LOGO_SIZES)
+LOGO_MIN_SIDE = 128  # px; below this the 512 rendition would be a blur
+LOGO_FITS: tuple[str, ...] = ("contain", "cover")  # contain = the whole mark on a transparent square, cover = centre crop
+LOGO_OUTPUT_TYPE = "image/png"
+_SVG_START = (b"<svg", b"<?xml", b"<!doctype svg")
+
+
+@dataclass(frozen=True)
+class ProcessedLogo:
+    variants: dict[int, bytes]  # edge length in px -> PNG bytes
+    width: int  # of the oriented upload
+    height: int
+    source_format: str  # JPEG | PNG | WEBP
+    has_alpha: bool  # does the result contain transparent pixels
+    fit: str
+    version: str  # first 16 hex chars of the sha256 of the largest rendition
+
+
+def _looks_like_svg(data: bytes) -> bool:
+    head = data[:2048].lstrip(b"\xef\xbb\xbf \t\r\n").lower()
+    return head.startswith(_SVG_START) and b"<svg" in data[:65536].lower()
+
+
+def _square(im: Image.Image, fit: str) -> Image.Image:
+    """The decoded picture as a LOGO_MASTER x LOGO_MASTER RGBA square (the one image every rendition is cut from)."""
+    rgba = im.convert("RGBA")
+    width, height = rgba.size
+    if fit == "cover":
+        edge = min(width, height)
+        left, top = (width - edge) // 2, (height - edge) // 2
+        mark = rgba.crop((left, top, left + edge, top + edge))
+        return mark.resize((LOGO_MASTER, LOGO_MASTER), Image.Resampling.LANCZOS)
+    scale = LOGO_MASTER / max(width, height)
+    mark = rgba.resize((max(1, round(width * scale)), max(1, round(height * scale))), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (LOGO_MASTER, LOGO_MASTER), (0, 0, 0, 0))
+    canvas.paste(mark, ((LOGO_MASTER - mark.width) // 2, (LOGO_MASTER - mark.height) // 2))
+    return canvas
+
+
+def _png(im: Image.Image) -> bytes:
+    buf = io.BytesIO()
+    im.save(buf, format="PNG", optimize=True)  # no exif / icc / text chunks: nothing from the upload survives
+    return buf.getvalue()
+
+
+def process_logo(data: bytes, fit: str = "contain") -> ProcessedLogo:
+    """Validate an uploaded logo and build its square PNG renditions. Raises ``AppError`` with a Persian message for any rejection."""
+    if fit not in LOGO_FITS:
+        raise _reject("LOGO_FIT", "حالت نمایش لوگو معتبر نیست.")
+    if not data:
+        raise _reject("EMPTY_FILE", "فایل خالی است.")
+    if _looks_like_svg(data):
+        raise _reject(
+            "LOGO_SVG_UNSUPPORTED", "فایل SVG به دلایل امنیتی پذیرفته نمی‌شود؛ لوگو را به‌صورت PNG، JPG یا WebP بارگذاری کنید.", 415
+        )
+    im = _open(data)
+    source_format = str(im.format)
+    width, height = im.size
+    if min(width, height) < LOGO_MIN_SIDE:
+        raise _reject("IMAGE_TOO_SMALL", f"لوگو خیلی کوچک است؛ هر ضلع باید دست‌کم {LOGO_MIN_SIDE} پیکسل باشد.")
+    try:
+        if im.getexif().get(_ORIENTATION, 1) in (5, 6, 7, 8):
+            width, height = height, width
+    except (OSError, ValueError, SyntaxError, TypeError):
+        pass
+    master = _square(_decode(im, LOGO_MASTER), fit)
+    variants = {edge: _png(master if edge == LOGO_MASTER else master.resize((edge, edge), Image.Resampling.LANCZOS)) for edge in LOGO_SIZES}
+    has_alpha = master.getchannel("A").point(lambda a: 255 if a < 255 else 0).getbbox() is not None  # any pixel not fully opaque
+    version = hashlib.sha256(variants[LOGO_MASTER]).hexdigest()[:16]
+    return ProcessedLogo(
+        variants=variants, width=width, height=height, source_format=source_format, has_alpha=has_alpha, fit=fit, version=version
+    )
