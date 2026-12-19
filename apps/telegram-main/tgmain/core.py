@@ -67,6 +67,8 @@ class TelegramRunner(
         self.offset = self._load_offset()
         self.state = self._load_state()
         self.store: dict | None = None
+        self._store_at = 0.0  # monotonic time of the last store lookup (store_info refreshes it every STORE_CACHE_SECONDS)
+        self._logo: tuple[str, bytes] | None = None  # (version, PNG) of the logo already downloaded for the welcome picture
         self.client = httpx.AsyncClient(timeout=httpx.Timeout(35.0, connect=10.0))
         self.commands = {
             "/start": self.cmd_start,
@@ -288,7 +290,7 @@ class TelegramRunner(
         welcome = f"به {store_display_name(store)} خوش آمدید 👋\nاز منوی زیر شروع کنید."
         if ctx.pair.get("admin_account"):  # recognition only: an admin is an ordinary customer here
             welcome += f"\n\n{ADMIN_ACCOUNT_NOTE}"
-        await self.send_main_menu(ctx.chat_id, welcome)
+        await self.send_welcome(ctx.chat_id, welcome)
         await self.cmd_home(ctx, "")
 
     async def cmd_home(self, ctx, arg):

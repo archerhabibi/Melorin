@@ -211,7 +211,7 @@ class ResellerTelegramRunner(_module.TelegramRunner):
         store = await self.store_info()
         await self.is_owner(ctx)
         welcome = await self.text_of("welcome") or f"به {store.get('name', 'فروشگاه')} خوش آمدید 👋\nاز منوی زیر شروع کنید."
-        await self.send_main_menu(ctx.chat_id, welcome)
+        await self.send_welcome(ctx.chat_id, welcome)
         await self.cmd_home(ctx, "")
 
     async def cmd_help(self, ctx, arg):

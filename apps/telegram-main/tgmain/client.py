@@ -4,11 +4,13 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 import httpx
 
 from tgmain.ui import (
     MAIN_MENU,
+    esc,
     has_styling,
     keyboard,
     reply_keyboard,
@@ -18,6 +20,13 @@ from tgmain.ui import (
 from tgmain.errors import CoreError
 
 log = logging.getLogger("melorin.telegram.main")
+
+STORE_CACHE_SECONDS = 60  # a rename or a new logo applies within a minute, no restart
+CAPTION_MAX = 1024  # Telegram's limit for a picture's caption
+LOGO_MAX_BYTES = 1_000_000  # the 512 px rendition is far smaller; anything bigger is not what Core serves
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+# The only logo address the bot ever fetches: this Core's public 512 px rendition of a store (a relative path, never a foreign URL).
+LOGO_URL = re.compile(r"/api/v1/stores/[\w-]+/logo/512\?v=\w+")
 
 
 class Ctx:
@@ -268,15 +277,19 @@ class TransportMixin:
                 # message is a photo / too old to edit -> fall through to a fresh message
         await self.send(ctx.chat_id, text, rows, html=True)
 
-    async def send_photo(self, chat_id, png: bytes, caption: str, rows=None, *, filename: str = "qr.png", mime: str = "image/png") -> None:
+    async def send_photo(
+        self, chat_id, png: bytes, caption: str, rows=None, *, filename: str = "qr.png", mime: str = "image/png", reply: bool = False
+    ) -> None:
+        """Send a picture with an HTML caption. ``rows`` become an inline keyboard, or the chat's reply keyboard with ``reply=True``."""
         data = {"chat_id": str(chat_id), "caption": caption[:1024], "parse_mode": "HTML"}
-        if rows:
-            data["reply_markup"] = json.dumps(keyboard(rows))
+        markup = (reply_keyboard(rows) if reply else keyboard(rows)) if rows else None
+        if markup:
+            data["reply_markup"] = json.dumps(markup)
         url = f"https://api.telegram.org/bot{self.token}/sendPhoto"
         r = await self.client.post(url, data=data, files={"photo": (filename, png, mime)})
-        if rows and self._style_refused(r, keyboard(rows)):  # styled buttons refused: resend plain
+        if markup and self._style_refused(r, markup):  # styled buttons refused: resend plain
             log.warning("telegram refused styled buttons on sendPhoto; retrying without style/icon")
-            data["reply_markup"] = json.dumps(strip_styling(keyboard(rows)))
+            data["reply_markup"] = json.dumps(strip_styling(markup))
             r = await self.client.post(url, data=data, files={"photo": (filename, png, mime)})
         r.raise_for_status()
 
@@ -286,6 +299,52 @@ class TransportMixin:
 
     async def send_main_menu(self, chat_id, text: str) -> None:
         await self.send(chat_id, text, self.main_menu_rows(chat_id), reply=True)
+
+    async def send_welcome(self, chat_id, text: str) -> None:
+        """The /start greeting: the store's logo as the picture of the message (main menu attached) when it has one, else plain text.
+
+        The picture is an extra, never a requirement: no logo, a logo that cannot be fetched, a text too long for a caption or a
+        refusal from Telegram all end in the same text welcome every store without a logo gets.
+        """
+        png = await self.logo_png()
+        if png and len(text) <= CAPTION_MAX:
+            try:
+                await self.send_photo(chat_id, png, esc(text), self.main_menu_rows(chat_id), filename="logo.png", reply=True)
+                return
+            except httpx.HTTPError:
+                log.warning("welcome picture could not be sent; sending the text welcome instead", exc_info=True)
+        await self.send_main_menu(chat_id, text)
+
+    async def logo_png(self) -> bytes | None:
+        """The store's logo (the 512 px PNG rendition) or ``None``. Never raises: the logo only decorates the welcome.
+
+        Only this Core's own logo path is fetched (whatever else a store answer might carry is ignored), the bytes must really be a
+        PNG of sane size, and they are kept per logo version so a restart-free logo change shows up within ``STORE_CACHE_SECONDS``.
+        """
+        try:
+            logo = (await self.store_info()).get("logo")
+            if not isinstance(logo, dict):
+                return None
+            version, url = logo.get("version"), logo.get("large_url")
+            if not (isinstance(version, str) and isinstance(url, str) and LOGO_URL.fullmatch(url)):
+                return None
+            if self._logo is not None and self._logo[0] == version:
+                return self._logo[1]
+            # The bot secret lets Core serve the logo of a reseller whose website switch is off (the switch hides only the website);
+            # it goes only to this Core and only for the path LOGO_URL allows.
+            r = await self.client.get(f"{self.core}{url}", headers={"Accept": "image/png", "X-Bot-Secret": self.secret})
+            content_type = r.headers.get("content-type", "").split(";")[0].strip().lower()
+            data = r.content
+            if r.status_code != 200 or content_type != "image/png" or not data.startswith(PNG_MAGIC) or len(data) > LOGO_MAX_BYTES:
+                log.warning(
+                    "store logo not usable for the welcome picture (status %s, type %s, %s bytes)", r.status_code, content_type, len(data)
+                )
+                return None
+            self._logo = (version, data)
+            return data
+        except (httpx.HTTPError, AttributeError, ValueError):
+            log.warning("store logo could not be fetched for the welcome picture", exc_info=True)
+            return None
 
     async def api(self, ctx: Ctx, method: str, path: str, **kw) -> dict | list:
         headers = {"Authorization": f"Bearer {ctx.pair['access_token']}", "Accept": "application/json", **kw.pop("headers", {})}
@@ -340,10 +399,17 @@ class TransportMixin:
 
     # ---------- identity ----------
     async def store_info(self) -> dict:
-        if self.store is None:
-            r = await self.client.get(f"{self.core}/api/v1/stores/main")
-            r.raise_for_status()
-            self.store = r.json()
+        """The main store as Core describes it; refreshed every ``STORE_CACHE_SECONDS`` so a rename or a new logo applies without a restart."""
+        if self.store is None or time.monotonic() - self._store_at > STORE_CACHE_SECONDS:
+            try:
+                r = await self.client.get(f"{self.core}/api/v1/stores/main")
+                r.raise_for_status()
+                self.store, self._store_at = r.json(), time.monotonic()
+            except httpx.HTTPError:
+                if self.store is None:
+                    raise
+                log.warning("store info refresh failed; keeping the last answer", exc_info=True)
+                self._store_at = time.monotonic() - STORE_CACHE_SECONDS + 10  # try again in 10 s, not on every update
         return self.store
 
     async def core_login(self, message: dict, referral: str | None = None) -> dict:
