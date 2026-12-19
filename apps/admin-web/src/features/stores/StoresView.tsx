@@ -1,7 +1,9 @@
 // Stores screen — main store + reseller stores with KPI filters, search, table / card views and a detail drawer.
 // Data: GET /api/v1/admin/stores (+ /users to resolve owners). Read-only except the MAIN store's name (PATCH /admin/stores/main,
-// ADR-R3: the name customers see is the operator's choice); reseller management lives in «نمایندگان».
+// ADR-R3: the name customers see is the operator's choice) and its logo (GET/PUT/DELETE /admin/stores/main/logo); reseller
+// management lives in «نمایندگان».
 import { useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Bot, Building2, Globe, Store, StoreIcon, Users } from 'lucide-react';
 import {
   Drawer,
@@ -19,6 +21,7 @@ import {
   useRows,
 } from '../../shared/kit.tsx';
 import { Badge } from '../../shared/ui.tsx';
+import StoreLogoCard from './StoreLogoCard.tsx';
 import {
   Avatar,
   Cell2,
@@ -295,6 +298,7 @@ export default function StoresView({ api, toast }: { api?: Json; toast?: Toast }
           parent={storeMap[sel.parent_store_id]}
           onClose={() => setSelId(null)}
           onRename={sel.kind === 'main' ? renameMain : undefined}
+          logoCard={sel.kind === 'main' ? <StoreLogoCard call={call} name={sel.name} toast={toast} /> : undefined}
         />
       )}
     </div>
@@ -348,12 +352,14 @@ function StoreDrawer({
   parent,
   onClose,
   onRename,
+  logoCard,
 }: {
   s?: Json;
   owner?: Json;
   parent?: Json;
   onClose?: Json;
   onRename?: (name: string) => Promise<boolean>;
+  logoCard?: ReactNode;
 }) {
   return (
     <Drawer
@@ -372,6 +378,7 @@ function StoreDrawer({
         <Kind s={s} />
       </div>
       {onRename && <RenameMain name={s.name} onRename={onRename} />}
+      {logoCard}
       <Facts
         items={[
           { label: 'نام', value: s.name },
