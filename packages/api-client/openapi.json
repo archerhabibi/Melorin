@@ -2045,6 +2045,52 @@
         "title": "BankSmsTokenOut",
         "type": "object"
       },
+      "Body_logo_put_api_v1_stores__store_id__reseller_logo_put": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "fit": {
+            "default": "contain",
+            "enum": [
+              "contain",
+              "cover"
+            ],
+            "title": "Fit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_logo_put_api_v1_stores__store_id__reseller_logo_put",
+        "type": "object"
+      },
+      "Body_set_main_store_logo_api_v1_admin_stores_main_logo_put": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "fit": {
+            "default": "contain",
+            "enum": [
+              "contain",
+              "cover"
+            ],
+            "title": "Fit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_set_main_store_logo_api_v1_admin_stores_main_logo_put",
+        "type": "object"
+      },
       "Body_set_product_image_api_v1_admin_products__product_id__image_put": {
         "properties": {
           "file": {
@@ -9062,6 +9108,138 @@
         "title": "StoreBrandingUpdate",
         "type": "object"
       },
+      "StoreLogoManageOut": {
+        "description": "What the owner's settings screen needs on top: how the upload was fitted and what it looked like.",
+        "properties": {
+          "apple_touch_url": {
+            "title": "Apple Touch Url",
+            "type": "string"
+          },
+          "favicon_url": {
+            "title": "Favicon Url",
+            "type": "string"
+          },
+          "fit": {
+            "enum": [
+              "contain",
+              "cover"
+            ],
+            "title": "Fit",
+            "type": "string"
+          },
+          "has_alpha": {
+            "title": "Has Alpha",
+            "type": "boolean"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "large_url": {
+            "title": "Large Url",
+            "type": "string"
+          },
+          "source_format": {
+            "title": "Source Format",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "url_2x": {
+            "title": "Url 2X",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "favicon_url",
+          "url",
+          "url_2x",
+          "apple_touch_url",
+          "large_url",
+          "fit",
+          "has_alpha",
+          "width",
+          "height",
+          "source_format",
+          "updated_at"
+        ],
+        "title": "StoreLogoManageOut",
+        "type": "object"
+      },
+      "StoreLogoOut": {
+        "description": "Where a store's logo can be fetched (public). Every URL carries ``version`` so it can be cached for a year.",
+        "properties": {
+          "apple_touch_url": {
+            "title": "Apple Touch Url",
+            "type": "string"
+          },
+          "favicon_url": {
+            "title": "Favicon Url",
+            "type": "string"
+          },
+          "large_url": {
+            "title": "Large Url",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "url_2x": {
+            "title": "Url 2X",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "favicon_url",
+          "url",
+          "url_2x",
+          "apple_touch_url",
+          "large_url"
+        ],
+        "title": "StoreLogoOut",
+        "type": "object"
+      },
+      "StoreLogoState": {
+        "properties": {
+          "logo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoreLogoManageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "logo"
+        ],
+        "title": "StoreLogoState",
+        "type": "object"
+      },
       "StoreOut": {
         "properties": {
           "bot_messages": {
@@ -9120,6 +9298,16 @@
           "kind": {
             "title": "Kind",
             "type": "string"
+          },
+          "logo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoreLogoOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "name": {
             "title": "Name",
@@ -21238,6 +21426,103 @@
         ]
       }
     },
+    "/api/v1/admin/stores/main/logo": {
+      "delete": {
+        "description": "Remove the main store's logo; the site goes back to the first-letter badge.",
+        "operationId": "delete_main_store_logo_api_v1_admin_stores_main_logo_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreLogoState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Main Store Logo",
+        "tags": [
+          "admin"
+        ]
+      },
+      "get": {
+        "description": "The main store's logo (header badge, favicon, login card), or ``null`` while it has none.",
+        "operationId": "main_store_logo_api_v1_admin_stores_main_logo_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreLogoState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Main Store Logo",
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "description": "Set or replace the main store's logo (PNG, JPG or WebP; SVG is refused). A reseller's logo is edited by that reseller.",
+        "operationId": "set_main_store_logo_api_v1_admin_stores_main_logo_put",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_set_main_store_logo_api_v1_admin_stores_main_logo_put"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreLogoState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Main Store Logo",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/stores/{store_id}/bank-sms": {
       "get": {
         "operationId": "bank_sms_overview_api_v1_admin_stores__store_id__bank_sms_get",
@@ -27513,6 +27798,52 @@
         ]
       }
     },
+    "/api/v1/site/icon": {
+      "get": {
+        "description": "The favicon of the website the visitor is on: the logo of the store that owns the requested hostname (``Host``), or of the\nmain store for any other host (the main domain, the admin domain). A store without a logo gets its monogram as SVG, so the\ntab never shows a blank icon. The hostname only ever selects among public stores.",
+        "operationId": "site_icon_api_v1_site_icon_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 32,
+              "maximum": 1024,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "image/png": {},
+              "image/svg+xml": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Site Icon",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
     "/api/v1/stores/by-domain/{domain}": {
       "get": {
         "operationId": "store_by_domain_api_v1_stores_by_domain__domain__get",
@@ -28267,6 +28598,79 @@
           }
         ],
         "summary": "Patch Coupon",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/logo/{size}": {
+      "get": {
+        "description": "A store's logo as a square PNG (``size`` = 32, 64, 128, 180 or 512). Public branding: no login, cached for a year per ``?v=`` version.",
+        "operationId": "store_logo_api_v1_stores__store_id__logo__size__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "size",
+            "required": true,
+            "schema": {
+              "maximum": 1024,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "V"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Store Logo",
         "tags": [
           "catalog"
         ]
@@ -31960,6 +32364,159 @@
           }
         ],
         "summary": "Reseller Test",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/logo": {
+      "delete": {
+        "description": "Remove this store's logo; the site goes back to the first-letter badge.",
+        "operationId": "logo_delete_api_v1_stores__store_id__reseller_logo_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreLogoState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Logo Delete",
+        "tags": [
+          "reseller"
+        ]
+      },
+      "get": {
+        "description": "This store's own logo (``null`` while it has none). The store comes from the caller's own context, never from the body.",
+        "operationId": "logo_get_api_v1_stores__store_id__reseller_logo_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreLogoState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Logo Get",
+        "tags": [
+          "reseller"
+        ]
+      },
+      "put": {
+        "description": "Set or replace this store's logo (PNG, JPG or WebP; SVG is refused). It appears in the header, the tab icon and the login card.",
+        "operationId": "logo_put_api_v1_stores__store_id__reseller_logo_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_logo_put_api_v1_stores__store_id__reseller_logo_put"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreLogoState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Logo Put",
         "tags": [
           "reseller"
         ]

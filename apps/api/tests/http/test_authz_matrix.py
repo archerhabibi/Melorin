@@ -123,6 +123,7 @@ PUBLIC_BY_DESIGN: dict[str, str] = {
     "storefront": "/api/v1/stores/{main,by-domain,by-slug,store_id,...}: the public catalog",
     "product-images": "/api/v1/products/{id}/image/{card,full}: store-front marketing pictures (WebP renditions made by core/imaging.py, "
     "metadata stripped); read-only, ids are random UUIDs, the catalog lists the same products anyway. Changing one needs /admin (catalog write)",
+    "site-icon": "/api/v1/site/icon: the tab icon of the website being visited (logo of the store that owns the Host, else the main store's, else its monogram); public branding, read-only, the Host only selects among public stores",
     "button-styles": "/api/v1/telegram/button-styles: static bot UI configuration",
     "callbacks": "/api/v1/payments/callbacks/{provider}: the buyer's browser returns from the gateway; the payment is verified server-side",
     "bank-sms": "/api/v1/payments/bank-sms/{store_id}: per-store secret, checked by the handler",
@@ -150,6 +151,8 @@ def _group(path: str) -> str:
         return "storefront"
     if path.startswith("/api/v1/products/") and "/image/" in path:
         return "product-images"
+    if path == "/api/v1/site/icon":
+        return "site-icon"
     if path.startswith("/api/v1/telegram/button-styles"):
         return "button-styles"
     if path.startswith("/api/v1/payments/callbacks/"):

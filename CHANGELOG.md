@@ -6,6 +6,17 @@ All notable changes to Melorin. The detailed, dated engineering log lives in
 [docs/06-ARCHITECTURE-DECISIONS.md](docs/06-ARCHITECTURE-DECISIONS.md) ("Melorin Change Log"); this file is the short,
 release-oriented summary. The project is pre-release: breaking changes are allowed.
 
+## [Unreleased] - 2026-12-19
+
+### Store logo: the main store and every reseller set, replace and remove their own logo
+- **Website.** The header badge, footer, login card and hero card show the store's logo; the browser tab icon (favicon) and the home-screen icon come from it too. A store without a logo keeps the first-letter badge and a neutral tab icon, so nothing changes until a logo is uploaded.
+- **Admin panel.** The main store's drawer has a «لوگوی فروشگاه» card: choose a PNG/JPG/WebP, see it live on a light and a dark badge and as the tab icon, pick whole logo (contain) or square crop (cover), save or remove it. It only talks to `admin/stores/main/logo`.
+- **Reseller panel.** A reseller sets their own store's logo from «تنظیمات» with the same live preview; one reseller can neither see nor change another store's logo.
+- **Telegram.** `/start` greets with the store's logo (main bot and each reseller bot) and falls back to the plain text welcome on any problem; a renamed store or a new logo applies within a minute without a restart.
+- **API.** `GET|PUT|DELETE /admin/stores/main/logo`, `GET|PUT|DELETE /stores/{id}/reseller/logo`, the public `GET /stores/{id}/logo/{size}?v=` (cached for a year under its versioned URL) and `GET /site/icon` (the tab icon of the visited host); `StoreOut.logo`.
+- **Security.** SVG is refused (it is code). The real content is decoded, never trusted by extension, then re-encoded to square PNG renditions with no metadata; file names are random and the original upload is never stored.
+- **Database.** New `store_logos` table and `stores.logo_version` (migration `0004_store_logos`).
+
 ## [Unreleased] - 2026-12-02
 
 ### Product pictures: the admin gives each product a picture, the store's main page shows it

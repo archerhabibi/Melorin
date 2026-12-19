@@ -10,6 +10,7 @@ import ResellerCoupons from './ResellerCoupons.tsx';
 import ResellerPanelAdmin from './ResellerPanelAdmin.tsx';
 import ResellerUsage from './ResellerUsage.tsx';
 import ResellerSubBranding from './ResellerSubBranding.tsx';
+import ResellerLogo from './reseller/ResellerLogo.tsx';
 import BankSms from './ResellerBankSms.tsx';
 import { OwnerAccounts, Overview, Customers, Payments } from './reseller/ResellerData.tsx';
 import { Keys, Hooks } from './reseller/ResellerSecurity.tsx';
@@ -17,7 +18,15 @@ import { Branding, PayConfig } from './reseller/ResellerSettings.tsx';
 import { Apply, tabs } from './reseller/ResellerApply.tsx';
 import type { Json } from './types';
 
-export default function Reseller({ coreFetch, notify }: { coreFetch?: Json; notify?: Json }) {
+export default function Reseller({
+  coreFetch,
+  notify,
+  onBrandChange,
+}: {
+  coreFetch?: Json;
+  notify?: Json;
+  onBrandChange?: () => void;
+}) {
   const [stores, setStores] = useState<Json>(null);
   const [tab, setTab] = useState('overview');
   const pricingDirty = useRef(false); // unsaved price edits: leaving the tab would silently drop them
@@ -98,6 +107,13 @@ export default function Reseller({ coreFetch, notify }: { coreFetch?: Json; noti
             {tab === 'usage' && <ResellerUsage coreFetch={coreFetch} base={base} notify={notify} />}
             {tab === 'settings' && (
               <div className="space-y-4">
+                <ResellerLogo
+                  coreFetch={coreFetch}
+                  base={base}
+                  notify={notify}
+                  storeName={mine.name}
+                  onChanged={onBrandChange}
+                />
                 <Branding coreFetch={coreFetch} base={base} storeId={mine.id} notify={notify} />
                 <PayConfig coreFetch={coreFetch} base={base} notify={notify} />
               </div>

@@ -1,6 +1,7 @@
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Path, Query, Request
 
 from melorin.core import audit, channel
 from melorin.core.scope import StoreScope
@@ -8,7 +9,7 @@ from melorin.core.deps import OwnerCtx, Session, StoreCtx, main_store
 from melorin.core.errors import AppError, NotFound
 from melorin.domain import coupon as cdom
 from melorin.domain import pricing
-from melorin.modules.catalog import images, queries, service
+from melorin.modules.catalog import images, logos, queries, service
 from melorin.kernel.models.catalog import Coupon
 from melorin.modules.catalog.schemas import (
     CatalogItem,
@@ -47,6 +48,7 @@ def _store_out(s: Store) -> StoreOut:
         bot_username=s.bot_username,
         domain=s.domain,
         bot_messages=s.bot_messages,
+        logo=logos.logo_out(s.id, s.logo_version) if s.logo_version else None,
     )
 
 
@@ -146,6 +148,37 @@ async def product_image(
 ):
     """A product's picture (``card`` or ``full``). Public marketing content: no login, cached for a year per ``?v=`` version."""
     return await images.image_response(session, product_id, variant, version=v, if_none_match=request.headers.get("if-none-match"))
+
+
+@public.get("/stores/{store_id}/logo/{size}", responses={304: {"description": "Not modified"}})
+async def store_logo(
+    store_id: uuid.UUID,
+    size: Annotated[int, Path(ge=1, le=1024)],
+    request: Request,
+    session: Session,
+    v: str | None = Query(default=None, max_length=32),
+):
+    """A store's logo as a square PNG (``size`` = 32, 64, 128, 180 or 512). Public branding: no login, cached for a year per ``?v=`` version."""
+    s = await session.get(Store, store_id)
+    if not s or s.status != "active" or (_site_off(s) and not _is_reseller_runner(request)):
+        raise NotFound("لوگو")
+    return await logos.logo_response(session, s, size, version=v, if_none_match=request.headers.get("if-none-match"))
+
+
+@public.get("/site/icon", include_in_schema=True, responses={200: {"content": {"image/png": {}, "image/svg+xml": {}}}})
+async def site_icon(request: Request, session: Session, size: int = Query(default=32, ge=1, le=1024)):
+    """The favicon of the website the visitor is on: the logo of the store that owns the requested hostname (``Host``), or of the
+    main store for any other host (the main domain, the admin domain). A store without a logo gets its monogram as SVG, so the
+    tab never shows a blank icon. The hostname only ever selects among public stores."""
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip().lower()
+    host = host.rsplit(":", 1)[0] if not host.endswith("]") else host  # drop the port
+    s = await queries.active_store_by_domain(session, host) if host else None
+    if s is None or _site_off(s):
+        s = await main_store(session)
+    if not s.logo_version:
+        return logos.monogram_response(s.name)
+    nearest = min(logos.SIZES, key=lambda n: (n < size, abs(n - size)))  # the smallest rendition that is not smaller than asked
+    return await logos.logo_response(session, s, nearest, version=None, if_none_match=request.headers.get("if-none-match"))
 
 
 @public.get("/stores/{store_id}/bundles", response_model=list[BundleOut])

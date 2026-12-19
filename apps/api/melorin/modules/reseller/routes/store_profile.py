@@ -1,6 +1,6 @@
 """The reseller owner's own store: profile + debt state, branding, order report."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, File, Form, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
@@ -13,6 +13,8 @@ from melorin.kernel.models.stores import ResellerProfile
 from melorin.modules.reseller.schemas import (
     StoreBrandingUpdate,
 )
+from melorin.modules.catalog import logos
+from melorin.modules.catalog.schemas import LogoFit, StoreLogoState
 from melorin.modules.panelops import sub_branding
 from melorin.modules.wallet import service as wallet
 
@@ -54,6 +56,26 @@ async def branding(body: StoreBrandingUpdate, ctx: OwnerCtx, session: Session):
     )
     await session.commit()
     return {"ok": True}
+
+
+@router.get("/stores/{store_id}/reseller/logo", response_model=StoreLogoState)
+async def logo_get(ctx: OwnerCtx, session: Session):
+    """This store's own logo (``null`` while it has none). The store comes from the caller's own context, never from the body."""
+    return await logos.state(session, ctx.store)
+
+
+@router.put("/stores/{store_id}/reseller/logo", response_model=StoreLogoState)
+async def logo_put(ctx: OwnerCtx, session: Session, file: UploadFile = File(...), fit: LogoFit = Form("contain")):
+    """Set or replace this store's logo (PNG, JPG or WebP; SVG is refused). It appears in the header, the tab icon and the login card."""
+    await logos.set_logo(session, ctx.store.id, actor_id=ctx.user.id, actor_type="user", file=file, fit=fit)
+    return await logos.state(session, ctx.store)
+
+
+@router.delete("/stores/{store_id}/reseller/logo", response_model=StoreLogoState)
+async def logo_delete(ctx: OwnerCtx, session: Session):
+    """Remove this store's logo; the site goes back to the first-letter badge."""
+    await logos.clear_logo(session, ctx.store.id, actor_id=ctx.user.id, actor_type="user")
+    return await logos.state(session, ctx.store)
 
 
 @router.get("/stores/{store_id}/reseller/reports")

@@ -76,12 +76,23 @@ export default function App() {
   };
   const base = (import.meta.env?.VITE_MELORIN_API_URL || window.location.origin).replace(/\/$/, '');
   const coreFetch = useCoreFetch(base, accessToken, setAccessToken);
-  const { catalog, catalogLoading, bundles, bundleId, setBundleId, pkgLoading, apiState, storeId, hasBot, storeName } =
-    useStoreCatalog(coreFetch, reloadKey);
+  const {
+    catalog,
+    catalogLoading,
+    bundles,
+    bundleId,
+    setBundleId,
+    pkgLoading,
+    apiState,
+    storeId,
+    hasBot,
+    storeName,
+    storeLogo,
+  } = useStoreCatalog(coreFetch, reloadKey);
   // ADR-R3: the store's own name is the brand; the platform's name is never assumed. Neutral until the store is known.
   const brand = useMemo(
-    () => ({ name: storeName || NEUTRAL_STORE_NAME, loading: catalogLoading && !storeName }),
-    [storeName, catalogLoading],
+    () => ({ name: storeName || NEUTRAL_STORE_NAME, loading: catalogLoading && !storeName, logo: storeLogo }),
+    [storeName, catalogLoading, storeLogo],
   );
   useDocumentBrand(brand);
   const tgBot = hasBot && (tgCfg ? tgCfg.bot_login : true);
@@ -386,7 +397,7 @@ export default function App() {
               </div>
             }
           >
-            <Reseller coreFetch={coreFetch} notify={notify} />
+            <Reseller coreFetch={coreFetch} notify={notify} onBrandChange={() => setReloadKey((k: number) => k + 1)} />
           </Suspense>
         ) : onDash ? (
           <Suspense

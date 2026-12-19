@@ -5,6 +5,7 @@ import { fa } from './ui.tsx';
 import { GoogleSignInButton } from './GoogleSignIn.tsx';
 import TelegramLoginButtons from './TelegramLoginButtons.tsx';
 import { focusOnMount } from './useDialog.ts';
+import { BrandMark } from './BrandMark.tsx';
 import type { Json } from './types';
 
 export function LoginDialog({
@@ -43,6 +44,9 @@ export function LoginDialog({
         validEmail && run(requestCode, 'ارسال کد ناموفق بود');
       }}
     >
+      <div className="mt-3 flex justify-center">
+        <BrandMark size="lg" />
+      </div>
       <p className="mt-2 text-sm leading-7 text-muted">
         رمز عبور لازم نیست؛ با تأیید در تلگرام یا کدی که به ایمیلت می‌آید وارد شو. اگر حساب نداشته باشی، خودکار ساخته
         می‌شود.

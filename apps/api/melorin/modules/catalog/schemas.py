@@ -7,6 +7,7 @@ from melorin.core.limits import MAX_COUNT, MAX_MONEY
 
 
 ImageFit = Literal["cover", "contain"]  # cover = fill the card box and crop | contain = show the whole picture
+LogoFit = Literal["contain", "cover"]  # contain = the whole mark on a transparent square | cover = centre crop
 
 
 class ProductImageOut(BaseModel):
@@ -129,6 +130,32 @@ class QuoteOut(BaseModel):
     renewal_queue: QueueAfter | None = None  # filled for a prepaid renewal quote (mode queue)
 
 
+class StoreLogoOut(BaseModel):
+    """Where a store's logo can be fetched (public). Every URL carries ``version`` so it can be cached for a year."""
+
+    version: str
+    favicon_url: str  # 32 px: browser tab
+    url: str  # 64 px: header badge (1x)
+    url_2x: str  # 128 px: header badge on high-density screens
+    apple_touch_url: str  # 180 px: iOS home screen
+    large_url: str  # 512 px: login card, hero
+
+
+class StoreLogoManageOut(StoreLogoOut):
+    """What the owner's settings screen needs on top: how the upload was fitted and what it looked like."""
+
+    fit: LogoFit
+    has_alpha: bool
+    width: int
+    height: int
+    source_format: str
+    updated_at: dt.datetime
+
+
+class StoreLogoState(BaseModel):
+    logo: StoreLogoManageOut | None  # None = the store has no logo (the monogram is shown)
+
+
 class StoreOut(BaseModel):
     id: uuid.UUID
     kind: str
@@ -139,6 +166,7 @@ class StoreOut(BaseModel):
     bot_username: str | None
     domain: str | None = None  # public hostname of the store website (used by the bots' account button)
     bot_messages: dict | None = None  # public bot texts (welcome / support / rules) a reseller store customises
+    logo: StoreLogoOut | None = None  # None = no logo uploaded: clients show the first letter of the name
 
 
 class QuoteWalletOut(QuoteOut):

@@ -26,7 +26,7 @@ SEED_SQL = """
 create table alembic_version (version_num varchar(32) primary key);
 insert into alembic_version values ('0001_initial_baseline');
 -- the tables of revision 0001 exactly as the baseline builds them (minus the foreign keys to tables this seed does not have): a restored 0001
--- backup is upgraded to head, and migration 0002 needs backup_runs, migration 0003 needs tickets
+-- backup is upgraded to head, and migration 0002 needs backup_runs, migration 0003 needs tickets, migration 0004 needs stores
 create table backup_runs (
   status varchar(20) not null, location varchar(300), size bigint, details text,
   target varchar(12) not null default 'melorin', id uuid primary key, created_at timestamptz not null default now()
@@ -36,6 +36,7 @@ create table tickets (
   priority varchar(10) not null default 'normal', department varchar(50), id uuid primary key,
   updated_at timestamptz not null default now(), created_at timestamptz not null default now()
 );
+create table stores (id uuid primary key);
 create table users (id serial primary key, email text not null);
 insert into users (email) select 'u' || g || '@example.test' from generate_series(1, 7) g;
 create table receipts (id serial primary key, storage_key text not null, secret text);
