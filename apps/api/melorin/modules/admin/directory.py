@@ -2,17 +2,18 @@
 
 import logging
 import uuid
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, File, Form, Query, UploadFile
 from fastapi.responses import Response
 from sqlalchemy import select
 from melorin.core import audit
 from melorin.core.brand import normalize_store_name
-from melorin.core.deps import AdminUser, Session
+from melorin.core.deps import AdminUser, Session, main_store
 from melorin.core.errors import AppError, NotFound
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.stores import Store
 from melorin.modules.admin.schemas import StoreRename
-from melorin.modules.catalog import allocation
+from melorin.modules.catalog import allocation, logos
+from melorin.modules.catalog.schemas import LogoFit, StoreLogoState
 from melorin.modules.vpn_accounts import inquiry, live
 from melorin.core.limits import MAX_OFFSET
 
@@ -94,6 +95,28 @@ async def rename_main_store(body: StoreRename, admin: AdminUser, session: Sessio
         )
         await session.commit()
     return _store_row(st)
+
+
+@router.get("/stores/main/logo", response_model=StoreLogoState)
+async def main_store_logo(_: AdminUser, session: Session):
+    """The main store's logo (header badge, favicon, login card), or ``null`` while it has none."""
+    return await logos.state(session, await main_store(session))
+
+
+@router.put("/stores/main/logo", response_model=StoreLogoState)
+async def set_main_store_logo(admin: AdminUser, session: Session, file: UploadFile = File(...), fit: LogoFit = Form("contain")):
+    """Set or replace the main store's logo (PNG, JPG or WebP; SVG is refused). A reseller's logo is edited by that reseller."""
+    st = await main_store(session)
+    await logos.set_logo(session, st.id, actor_id=admin.id, actor_type="admin", file=file, fit=fit)
+    return await logos.state(session, st)
+
+
+@router.delete("/stores/main/logo", response_model=StoreLogoState)
+async def delete_main_store_logo(admin: AdminUser, session: Session):
+    """Remove the main store's logo; the site goes back to the first-letter badge."""
+    st = await main_store(session)
+    await logos.clear_logo(session, st.id, actor_id=admin.id, actor_type="admin")
+    return await logos.state(session, st)
 
 
 @router.get("/vpn-accounts", response_model=list[dict])
