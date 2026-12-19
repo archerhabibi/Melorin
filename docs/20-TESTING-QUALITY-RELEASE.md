@@ -1,7 +1,6 @@
 # تست، کیفیت و انتشار / Testing, Quality & Release
 
 > **وضعیت / Status:** مرجع جاری / Current canonical
-> **آخرین بازبینی / Last review:** 2026-11-16
 > **آخرین بازبینی / Last review:** 2026-12-19
 > **فهرست / Index:** [00](00-DOCUMENTATION-INDEX.md)
 
