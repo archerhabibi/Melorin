@@ -3063,6 +3063,34 @@ export interface paths {
         patch: operations["rename_main_store_api_v1_admin_stores_main_patch"];
         trace?: never;
     };
+    "/api/v1/admin/stores/main/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Main Store Logo
+         * @description The main store's logo (header badge, favicon, login card), or ``null`` while it has none.
+         */
+        get: operations["main_store_logo_api_v1_admin_stores_main_logo_get"];
+        /**
+         * Set Main Store Logo
+         * @description Set or replace the main store's logo (PNG, JPG or WebP; SVG is refused). A reseller's logo is edited by that reseller.
+         */
+        put: operations["set_main_store_logo_api_v1_admin_stores_main_logo_put"];
+        post?: never;
+        /**
+         * Delete Main Store Logo
+         * @description Remove the main store's logo; the site goes back to the first-letter badge.
+         */
+        delete: operations["delete_main_store_logo_api_v1_admin_stores_main_logo_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/stores/{store_id}/bank-sms": {
         parameters: {
             query?: never;
@@ -5269,6 +5297,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/site/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Site Icon
+         * @description The favicon of the website the visitor is on: the logo of the store that owns the requested hostname (``Host``), or of the
+         *     main store for any other host (the main domain, the admin domain). A store without a logo gets its monogram as SVG, so the
+         *     tab never shows a blank icon. The hostname only ever selects among public stores.
+         */
+        get: operations["site_icon_api_v1_site_icon_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stores/by-domain/{domain}": {
         parameters: {
             query?: never;
@@ -5519,6 +5569,26 @@ export interface paths {
         head?: never;
         /** Patch Coupon */
         patch: operations["patch_coupon_api_v1_stores__store_id__coupons__coupon_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/stores/{store_id}/logo/{size}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Store Logo
+         * @description A store's logo as a square PNG (``size`` = 32, 64, 128, 180 or 512). Public branding: no login, cached for a year per ``?v=`` version.
+         */
+        get: operations["store_logo_api_v1_stores__store_id__logo__size__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/stores/{store_id}/loyalty": {
@@ -6528,6 +6598,34 @@ export interface paths {
         /** Reseller Test */
         post: operations["reseller_test_api_v1_stores__store_id__reseller_event_center_test_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stores/{store_id}/reseller/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Logo Get
+         * @description This store's own logo (``null`` while it has none). The store comes from the caller's own context, never from the body.
+         */
+        get: operations["logo_get_api_v1_stores__store_id__reseller_logo_get"];
+        /**
+         * Logo Put
+         * @description Set or replace this store's logo (PNG, JPG or WebP; SVG is refused). It appears in the header, the tab icon and the login card.
+         */
+        put: operations["logo_put_api_v1_stores__store_id__reseller_logo_put"];
+        post?: never;
+        /**
+         * Logo Delete
+         * @description Remove this store's logo; the site goes back to the first-letter badge.
+         */
+        delete: operations["logo_delete_api_v1_stores__store_id__reseller_logo_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -8198,6 +8296,28 @@ export interface components {
              * @description The new plaintext webhook token; the previous one stops working immediately. Shown once.
              */
             token: string;
+        };
+        /** Body_logo_put_api_v1_stores__store_id__reseller_logo_put */
+        Body_logo_put_api_v1_stores__store_id__reseller_logo_put: {
+            /** File */
+            file: string;
+            /**
+             * Fit
+             * @default contain
+             * @enum {string}
+             */
+            fit: "contain" | "cover";
+        };
+        /** Body_set_main_store_logo_api_v1_admin_stores_main_logo_put */
+        Body_set_main_store_logo_api_v1_admin_stores_main_logo_put: {
+            /** File */
+            file: string;
+            /**
+             * Fit
+             * @default contain
+             * @enum {string}
+             */
+            fit: "contain" | "cover";
         };
         /** Body_set_product_image_api_v1_admin_products__product_id__image_put */
         Body_set_product_image_api_v1_admin_products__product_id__image_put: {
@@ -10694,6 +10814,64 @@ export interface components {
             /** Branding */
             branding?: Record<string, never> | null;
         };
+        /**
+         * StoreLogoManageOut
+         * @description What the owner's settings screen needs on top: how the upload was fitted and what it looked like.
+         */
+        StoreLogoManageOut: {
+            /** Apple Touch Url */
+            apple_touch_url: string;
+            /** Favicon Url */
+            favicon_url: string;
+            /**
+             * Fit
+             * @enum {string}
+             */
+            fit: "contain" | "cover";
+            /** Has Alpha */
+            has_alpha: boolean;
+            /** Height */
+            height: number;
+            /** Large Url */
+            large_url: string;
+            /** Source Format */
+            source_format: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Url */
+            url: string;
+            /** Url 2X */
+            url_2x: string;
+            /** Version */
+            version: string;
+            /** Width */
+            width: number;
+        };
+        /**
+         * StoreLogoOut
+         * @description Where a store's logo can be fetched (public). Every URL carries ``version`` so it can be cached for a year.
+         */
+        StoreLogoOut: {
+            /** Apple Touch Url */
+            apple_touch_url: string;
+            /** Favicon Url */
+            favicon_url: string;
+            /** Large Url */
+            large_url: string;
+            /** Url */
+            url: string;
+            /** Url 2X */
+            url_2x: string;
+            /** Version */
+            version: string;
+        };
+        /** StoreLogoState */
+        StoreLogoState: {
+            logo: components["schemas"]["StoreLogoManageOut"] | null;
+        };
         /** StoreOut */
         StoreOut: {
             /** Bot Messages */
@@ -10713,6 +10891,7 @@ export interface components {
             id: string;
             /** Kind */
             kind: string;
+            logo?: components["schemas"]["StoreLogoOut"] | null;
             /** Name */
             name: string;
             /** Slug */
@@ -17504,6 +17683,79 @@ export interface operations {
             };
         };
     };
+    main_store_logo_api_v1_admin_stores_main_logo_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreLogoState"];
+                };
+            };
+        };
+    };
+    set_main_store_logo_api_v1_admin_stores_main_logo_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_set_main_store_logo_api_v1_admin_stores_main_logo_put"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreLogoState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_main_store_logo_api_v1_admin_stores_main_logo_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreLogoState"];
+                };
+            };
+        };
+    };
     bank_sms_overview_api_v1_admin_stores__store_id__bank_sms_get: {
         parameters: {
             query?: {
@@ -21550,6 +21802,39 @@ export interface operations {
             };
         };
     };
+    site_icon_api_v1_site_icon_get: {
+        parameters: {
+            query?: {
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "image/png": unknown;
+                    "image/svg+xml": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     store_by_domain_api_v1_stores_by_domain__domain__get: {
         parameters: {
             query?: never;
@@ -22012,6 +22297,47 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CouponOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    store_logo_api_v1_stores__store_id__logo__size__get: {
+        parameters: {
+            query?: {
+                v?: string | null;
+            };
+            header?: never;
+            path: {
+                store_id: string;
+                size: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -24126,6 +24452,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    logo_get_api_v1_stores__store_id__reseller_logo_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreLogoState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    logo_put_api_v1_stores__store_id__reseller_logo_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_logo_put_api_v1_stores__store_id__reseller_logo_put"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreLogoState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    logo_delete_api_v1_stores__store_id__reseller_logo_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreLogoState"];
                 };
             };
             /** @description Validation Error */

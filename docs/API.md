@@ -35,7 +35,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 
 <!-- BEGIN GENERATED ROUTES (scripts/gen_docs.py) -->
 
-### `admin` (204)
+### `admin` (207)
 
 | Method | Path | Operation |
 |---|---|---|
@@ -202,6 +202,9 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | PATCH | `/api/v1/admin/store-admins/{row_id}` | Governance Update |
 | GET | `/api/v1/admin/stores` | Stores |
 | PATCH | `/api/v1/admin/stores/main` | Rename Main Store |
+| GET | `/api/v1/admin/stores/main/logo` | Main Store Logo |
+| PUT | `/api/v1/admin/stores/main/logo` | Set Main Store Logo |
+| DELETE | `/api/v1/admin/stores/main/logo` | Delete Main Store Logo |
 | GET | `/api/v1/admin/stores/{store_id}/bank-sms` | Bank Sms Overview |
 | POST | `/api/v1/admin/stores/{store_id}/bank-sms/reconcile` | Bank Sms Reconcile |
 | PUT | `/api/v1/admin/stores/{store_id}/bank-sms/source` | Bank Sms Save Source |
@@ -323,11 +326,12 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | POST | `/api/v1/auth/telegram/webapp` | Telegram Webapp |
 | POST | `/api/v1/auth/web-handoff/redeem` | Web Handoff Redeem |
 
-### `catalog` (16)
+### `catalog` (18)
 
 | Method | Path | Operation |
 |---|---|---|
 | GET | `/api/v1/products/{product_id}/image/{variant}` | Product Image |
+| GET | `/api/v1/site/icon` | Site Icon |
 | GET | `/api/v1/stores/by-domain/{domain}` | Store By Domain |
 | GET | `/api/v1/stores/by-slug/{slug}` | Store By Slug |
 | GET | `/api/v1/stores/main` | Get Main Store |
@@ -343,6 +347,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | GET | `/api/v1/stores/{store_id}/coupons/redemptions` | Coupon Redemptions |
 | POST | `/api/v1/stores/{store_id}/coupons/validate` | Validate Coupon |
 | PATCH | `/api/v1/stores/{store_id}/coupons/{coupon_id}` | Patch Coupon |
+| GET | `/api/v1/stores/{store_id}/logo/{size}` | Store Logo |
 
 ### `downloads` (1)
 
@@ -466,7 +471,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | GET | `/api/v1/reports/payments` | Payment Totals |
 | GET | `/api/v1/reports/stores/{store_id}/sales` | Store Sales |
 
-### `reseller` (66)
+### `reseller` (69)
 
 | Method | Path | Operation |
 |---|---|---|
@@ -506,6 +511,9 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | POST | `/api/v1/stores/{store_id}/reseller/event-center/check` | Reseller Check |
 | POST | `/api/v1/stores/{store_id}/reseller/event-center/provision` | Reseller Provision |
 | POST | `/api/v1/stores/{store_id}/reseller/event-center/test` | Reseller Test |
+| GET | `/api/v1/stores/{store_id}/reseller/logo` | Logo Get |
+| PUT | `/api/v1/stores/{store_id}/reseller/logo` | Logo Put |
+| DELETE | `/api/v1/stores/{store_id}/reseller/logo` | Logo Delete |
 | GET | `/api/v1/stores/{store_id}/reseller/panel-admin` | My Panel Admins |
 | GET | `/api/v1/stores/{store_id}/reseller/panel-admin/change-requests` | My Requests |
 | POST | `/api/v1/stores/{store_id}/reseller/panel-admin/change-requests` | Request Change |
