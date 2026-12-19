@@ -7,6 +7,8 @@ which order) so the table cannot silently drift from the old if-chain.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from cryptography.fernet import Fernet
 from pydantic import ValidationError
@@ -60,6 +62,11 @@ def test_development_defaults_skip_every_rule():
         ({"public_api_url": "https://"}, "PUBLIC_API_URL"),
         ({"database_url": "postgresql+asyncpg://melorin:melorin@db/melorin"}, "weak/default credential"),
         ({"database_url": "postgresql://u:change-me@db/melorin"}, "weak/default credential"),
+        ({"database_url": "postgresql+asyncpg://melorin:replace-with-a-long-random-password@db/melorin"}, "weak/default credential"),
+        ({"jwt_secret": "replace-with-32-plus-random-chars"}, "JWT_SECRET"),
+        ({"metrics_token": "replace-with-a-long-metrics-token"}, "METRICS_TOKEN"),
+        ({"health_token": "replace-with-a-long-health-token"}, "METRICS_TOKEN"),
+        ({"main_bot_secret": "replace-with-a-long-runner-secret-1"}, "MAIN_BOT_SECRET"),
         ({"jwt_secret": "dev-insecure-change-me"}, "JWT_SECRET"),
         ({"jwt_secret": "short"}, "JWT_SECRET"),
         ({"bot_service_secret": "dev-bot-secret"}, "BOT_SERVICE_SECRET"),
@@ -113,3 +120,34 @@ def test_rules_report_the_first_violation_in_declared_order():
     with pytest.raises(ValidationError) as exc:
         _prod(jwt_secret="x", allow_mock_providers=True)
     assert "JWT_SECRET" in str(exc.value)
+
+
+_ENV_EXAMPLE = Path(__file__).resolve().parents[4] / ".env.example"
+
+
+def _example_values() -> dict[str, str]:
+    values: dict[str, str] = {}
+    for line in _ENV_EXAMPLE.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, _, value = line.partition("=")
+            values[key] = value
+    return values
+
+
+@pytest.mark.skipif(not _ENV_EXAMPLE.is_file(), reason="repository .env.example is not part of this checkout")
+@pytest.mark.parametrize(
+    ("env_name", "field"),
+    [
+        ("MELORIN_DATABASE_URL", "database_url"),
+        ("MELORIN_JWT_SECRET", "jwt_secret"),
+        ("MELORIN_BOT_SERVICE_SECRET", "bot_service_secret"),
+        ("MELORIN_METRICS_TOKEN", "metrics_token"),
+        ("MELORIN_HEALTH_TOKEN", "health_token"),
+        ("MELORIN_ENCRYPTION_KEY", "encryption_key"),
+    ],
+)
+def test_env_example_placeholders_never_pass_the_production_rules(env_name, field):
+    # An operator who copies .env.example to production and forgets one line must be stopped at start-up.
+    with pytest.raises(ValidationError):
+        _prod(**{field: _example_values()[env_name]})
