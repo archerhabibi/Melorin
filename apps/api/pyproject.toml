@@ -2,6 +2,8 @@
 name = "melorin-api"
 version = "0.1.0"
 description = "Melorin modular monolith Core API"
+license = { text = "LicenseRef-Melorin-Proprietary" }
+classifiers = ["License :: Other/Proprietary License", "Private :: Do Not Upload"]
 requires-python = ">=3.12"
 dependencies = [
   "fastapi==0.143.0", "uvicorn[standard]==0.34.0", "sqlalchemy[asyncio]==2.0.36", "asyncpg==0.30.0", "aiosqlite==0.20.0",

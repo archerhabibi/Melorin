@@ -14,7 +14,7 @@ Reproducible install: use a release tag, never the moving `main`. Download the i
 
 ```bash
 TAG=vX.Y.Z
-BASE=https://github.com/archerhabibi/melorin-py/releases/download/$TAG
+BASE=https://github.com/archerhabibi/Melorin/releases/download/$TAG
 curl -fsSLO $BASE/get.sh && curl -fsSLO $BASE/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS && sudo bash get.sh --ref $TAG
 ```
@@ -22,7 +22,7 @@ sha256sum -c --ignore-missing SHA256SUMS && sudo bash get.sh --ref $TAG
 Development / from a clone:
 
 ```bash
-git clone https://github.com/archerhabibi/melorin-py.git && cd melorin-py
+git clone https://github.com/archerhabibi/Melorin.git && cd Melorin
 sudo bash melorin.sh install        # production install from a clone (docs/18)
 # development
 cd apps/api && python -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
@@ -60,3 +60,7 @@ All reference documents are bilingual (Persian first, then English). Start at [d
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). The previous long README is preserved in [docs/01-PRODUCT-OVERVIEW.md](docs/01-PRODUCT-OVERVIEW.md).
+
+## License
+
+Proprietary, **all rights reserved** (see [LICENSE](LICENSE)). The source is public so it can be read; it is not open source, and reading it grants no right to use, copy, modify, host or redistribute it. Use needs a separate written license from the owner. Third-party dependencies keep their own licenses.

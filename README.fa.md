@@ -14,7 +14,7 @@
 
 ```bash
 TAG=vX.Y.Z
-BASE=https://github.com/archerhabibi/melorin-py/releases/download/$TAG
+BASE=https://github.com/archerhabibi/Melorin/releases/download/$TAG
 curl -fsSLO $BASE/get.sh && curl -fsSLO $BASE/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS && sudo bash get.sh --ref $TAG
 ```
@@ -22,7 +22,7 @@ sha256sum -c --ignore-missing SHA256SUMS && sudo bash get.sh --ref $TAG
 توسعه / از روی clone:
 
 ```bash
-git clone https://github.com/archerhabibi/melorin-py.git && cd melorin-py
+git clone https://github.com/archerhabibi/Melorin.git && cd Melorin
 sudo bash melorin.sh install        # production install from a clone (docs/18)
 # development
 cd apps/api && python -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
@@ -60,3 +60,7 @@ alembic upgrade head && pytest -q
 ## مشارکت
 
 [CONTRIBUTING.md](CONTRIBUTING.md). نسخهٔ کامل قبلی README در [docs/01-PRODUCT-OVERVIEW.md](docs/01-PRODUCT-OVERVIEW.md) حفظ شده است.
+
+## مجوز
+
+اختصاصی و **با حفظ همهٔ حقوق** (متن کامل در [LICENSE](LICENSE)، متن انگلیسی معتبر است). کد برای خواندن عمومی است ولی متن‌باز نیست و خواندنش هیچ حقی برای استفاده، کپی، تغییر، میزبانی یا بازتوزیع نمی‌دهد. استفاده فقط با مجوز کتبی جداگانه از مالک ممکن است. وابستگی‌های شخص ثالث مجوز خودشان را دارند.

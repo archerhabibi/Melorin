@@ -1,6 +1,7 @@
 {
   "name": "melorin-e2e",
   "private": true,
+  "license": "UNLICENSED",
   "version": "1.0.0",
   "type": "module",
   "packageManager": "npm@10.8.2",

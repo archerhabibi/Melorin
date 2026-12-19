@@ -1,0 +1,63 @@
+Melorin Proprietary License - All Rights Reserved
+
+Copyright (c) 2026 the Melorin project owner (GitHub account: archerhabibi). All rights reserved.
+"Melorin" and "ملورین" are names of the project owner.
+
+(The English text of this license is the authoritative one. A short Persian summary is in README.fa.md.)
+
+1. WHAT THIS COVERS
+
+   "The Software" means everything in this repository and in every release published from it: source code, scripts, installers,
+   container and CI definitions, database schemas and migrations, API specifications, tests, documentation, designs, translations,
+   texts, logos, names and any other material, in whole or in part, in source or any other form.
+
+2. NO LICENSE IS GRANTED
+
+   The Software is made visible so that it can be read. Publishing it does NOT grant you any license, permission or right to it.
+   Unless the owner has given you a separate written license (section 4), you may NOT:
+
+   a. use, run, install, deploy, host or operate the Software, in whole or in part, for any purpose, commercial or not;
+   b. copy, reproduce, mirror, scrape or archive the Software, or take excerpts of it into another project;
+   c. modify, adapt, translate, port, or create derivative works of the Software;
+   d. distribute, publish, sell, rent, lease, lend, sublicense or otherwise make the Software available to anyone, including as a
+      hosted or managed service, or as part of a competing product;
+   e. use the Software, its structure or its content to build, train, fine-tune or evaluate machine-learning or code-generation
+      models, or to build a dataset;
+   f. remove or alter any copyright, license or attribution notice;
+   g. use the names or logos "Melorin" and "ملورین" for any product or service.
+
+   Reverse engineering, decompiling or extracting secrets from any built form of the Software is also forbidden, except to the
+   extent that a law that cannot be waived allows it.
+
+3. READING AND GITHUB
+
+   You may read the source code in this repository for the sole purpose of looking at it. The repository is hosted on GitHub; the
+   GitHub Terms of Service let other GitHub users view and fork public repositories inside GitHub. That permission is limited to
+   what those terms require. It is not a license to run, deploy, modify for use, or redistribute the Software outside GitHub, and
+   it does not extend to anything in section 2.
+
+4. HOW TO GET PERMISSION
+
+   Any right to use the Software must be granted by the project owner in writing, for a named person or organization, and may be
+   limited in scope and time. Without such a writing you have no right to use it. Installers and release files published from this
+   repository are for the owner and for holders of such a writing.
+
+5. THIRD-PARTY COMPONENTS
+
+   The Software depends on third-party open-source packages (see the lock and requirements files). They stay under their own
+   licenses. Nothing in this license changes them, and this license does not apply to them.
+
+6. TERMINATION AND REMEDIES
+
+   Any use that breaks this license ends every permission you may have had, automatically and without notice. The owner may seek
+   every remedy the law allows, including an injunction.
+
+7. NO WARRANTY, LIMITED LIABILITY
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING MERCHANTABILITY, FITNESS FOR A
+   PARTICULAR PURPOSE AND NON-INFRINGEMENT. TO THE MAXIMUM EXTENT THE LAW ALLOWS, THE OWNER IS NOT LIABLE FOR ANY CLAIM, DAMAGE OR
+   OTHER LIABILITY ARISING FROM, OR IN CONNECTION WITH, THE SOFTWARE OR ITS USE.
+
+8. CONTACT
+
+   Write to the owner through the GitHub account archerhabibi.

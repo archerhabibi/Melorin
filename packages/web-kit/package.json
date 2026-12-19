@@ -1,6 +1,7 @@
 {
   "name": "@melorin/web-kit",
   "private": true,
+  "license": "UNLICENSED",
   "version": "1.0.0",
   "type": "module",
   "description": "Code shared by admin-web and store-web: token store, dialog a11y hook, Google sign-in, text helpers, headless Event Center logic.",
