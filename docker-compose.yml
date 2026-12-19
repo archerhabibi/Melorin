@@ -44,7 +44,11 @@ services:
     volumes: [redis_data:/data]
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
-    cap_add: [CHOWN, SETGID, SETUID]   # entrypoint chowns /data and steps down to `redis`
+    # Run as the image's unprivileged `redis` user from the start. The stock entrypoint only does its root-only
+    # `find . ! -user redis -exec chown` pass when started as uid 0; with cap_drop ALL that pass cannot traverse the
+    # 0700 appendonlydir Redis itself creates, so every restart after the first crash-looped ("find: ./appendonlydir:
+    # Permission denied"). A fresh named volume inherits /data ownership (redis:redis) from the image, so no caps are needed.
+    user: "redis:redis"
     healthcheck: {test: [CMD, redis-cli, ping], interval: 5s, timeout: 3s, retries: 10}
     networks: [backend]
     mem_limit: 256m
