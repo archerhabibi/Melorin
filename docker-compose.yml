@@ -37,7 +37,7 @@ services:
   redis:
     logging: *default-logging
     restart: unless-stopped
-    image: redis:7-alpine@sha256:7b1753b4c5ad8458906c272a8132b8c15f5557b000379eb115fb239706a384b7
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     # Bounded below the container cap so a runaway dataset gives Redis errors (rate limits fail closed, the DB outbox stays the
     # source of truth) instead of an OOM kill. noeviction: never silently drop queue or rate-limit keys.
     command: redis-server --appendonly yes --maxmemory 160mb --maxmemory-policy noeviction
