@@ -36,7 +36,13 @@ def test_revisions_form_one_linear_chain_on_top_of_the_baseline():
     chain = [r.revision for r in script.walk_revisions()][::-1]  # base first
     assert chain[0] == "0001_initial_baseline"
     assert len(script.get_heads()) == 1, "two heads: the chain has branched"
-    assert chain == ["0001_initial_baseline", "0002_backup_runs_history", "0003_tickets_closed_is_final", "0004_store_logos"]
+    assert chain == [
+        "0001_initial_baseline",
+        "0002_backup_runs_history",
+        "0003_tickets_closed_is_final",
+        "0004_store_logos",
+        "0005_upstream_bot_ops",
+    ]
 
 
 def _alembic(url: str, *args: str) -> None:

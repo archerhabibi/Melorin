@@ -59,6 +59,7 @@ async def recreate_on_panel(session: AsyncSession, account: VpnAccount) -> str:
             getattr(product, "max_devices", None),
             getattr(order, "number", None),
             owner=owner,
+            operation_id=str(order.id) if order else None,
         )
         created = await adapter.create_account(spec)
     except PanelError as exc:

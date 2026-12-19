@@ -37,6 +37,9 @@ class Order(IdMixin, TimestampMixin, Base):
     product_snapshot: Mapped[dict] = mapped_column(JSON)
     idempotency_key: Mapped[str | None] = mapped_column(String(100))
     provisioning_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    # Durable provider-side idempotency/recovery state. The upstream-bot adapter writes this through a separate
+    # short-lived DB session before the external confirm click, so a worker crash cannot erase an uncertain purchase.
+    panel_operation_state: Mapped[dict | None] = mapped_column(JSON)
     needs_review: Mapped[bool] = mapped_column(Boolean, default=False)
     last_error: Mapped[str | None] = mapped_column(Text)
     paid_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))

@@ -126,6 +126,7 @@ async def test_provider_error_backs_off_and_stays_pending(gw):
         assert (await payments.reconcile_pending_gateway_payments(s))["checked"] == 0 and gw.inquiries == 1
         await s.refresh(p)
         assert p.status == "pending" and p.meta["reconciliation"]["count"] == 1
+        assert dt.datetime.fromisoformat(p.meta["reconciliation"]["next_at"]) > dt.datetime.now(dt.UTC)
         attempts = (
             await s.scalars(select(PaymentAttempt).where(PaymentAttempt.payment_id == p.id, PaymentAttempt.action == "inquiry"))
         ).all()
@@ -139,6 +140,36 @@ async def test_stale_in_bank_is_escalated_for_review(gw):
         assert (await payments.reconcile_pending_gateway_payments(s))["needs_review"] == 1
         await s.refresh(p)
         assert p.meta["reconciliation"]["reason"] == "stale_in_bank"
+
+
+async def test_due_newer_payment_is_not_starved_by_older_payment_in_backoff(gw):
+    async with open_session() as s:
+        _, _, older = await _pending(s, age=dt.timedelta(hours=3))
+        _, _, newer = await _pending(s, age=dt.timedelta(hours=1))
+        newer_id = newer.id
+        older.meta = {
+            **(older.meta or {}),
+            "reconciliation": {
+                "last_at": (dt.datetime.now(dt.UTC) - dt.timedelta(minutes=1)).isoformat(),
+                "count": 4,
+            },
+        }
+        await s.commit()
+        out = await payments.reconcile_pending_gateway_payments(s, limit=1)
+        assert out["verified"] == 1 and gw.inquiries == 1
+        await s.refresh(older)
+        newer = await s.get(Payment, newer_id, populate_existing=True)
+        assert older.status == "pending"
+        assert newer is not None and newer.status == "succeeded"
+
+
+async def test_reconciliation_backlog_counts_needs_review_and_stale_pending(gw):
+    async with open_session() as s:
+        _, _, p = await _pending(s, age=payments.RECON_STALE_AFTER + dt.timedelta(hours=1))
+        p.meta = {**(p.meta or {}), "reconciliation": {"needs_review": True, "reason": "unknown"}}
+        await s.commit()
+        backlog = await payments.reconciliation_backlog(s)
+        assert backlog == {"needs_review": 1, "stale_pending": 1}
 
 
 async def test_unbound_create_unknown_payments_are_never_inquired(gw):

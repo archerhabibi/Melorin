@@ -160,6 +160,14 @@ class UpstreamBotAdapter:
         except PanelError:
             return False
 
+    def _journal_operation_id(self, operation_id: str) -> str | None:
+        try:
+            self.store._operation_uuid(operation_id)
+        except PanelError:
+            # This adapter can be exercised outside Melorin's Order lifecycle; only Order UUIDs can use the DB journal.
+            return None
+        return operation_id
+
     def capabilities(self) -> Capabilities:
         return Capabilities(
             suspend=False, extend=bool((self.cfg.get("renew") or {}).get("enabled")), subscription_url=True, traffic_reset=False
@@ -170,16 +178,19 @@ class UpstreamBotAdapter:
         if cap <= 0:
             raise PanelError(ErrorKind.PERMANENT, "upstream_bot: config.max_price (toman) must be set before automatic purchases")
         # A previous attempt may have bought and timed out: never pay twice for the same Melorin username.
-        known = await self.store.get(spec.username)
+        operation_id = spec.operation_id
+        if operation_id is None:
+            log.warning("upstream_bot: purchase without an order-scoped operation_id uses cache-only recovery")
+        known = await self.store.get(spec.username, operation_id=operation_id)
         if known and known.get("status") == "active":
             return self._account(spec.username, known)
         async with self._lock() as lease:
             # Another attempt may have finished while this one waited for the chat.
-            known = await self.store.get(spec.username)
+            known = await self.store.get(spec.username, operation_id=operation_id)
             if known and known.get("status") == "active":
                 return self._account(spec.username, known)
             if known and known.get("status") == "pending":
-                recovered = await self._recover(spec.username, lease)
+                recovered = await self._recover(spec.username, lease, operation_id=operation_id)
                 if recovered:
                     return recovered
                 raise PanelError(ErrorKind.UNKNOWN, "upstream_bot: a previous purchase may have succeeded; awaiting delivery")
@@ -226,6 +237,7 @@ class UpstreamBotAdapter:
                     "traffic_limit_bytes": int(plan.traffic_gb * GB),
                 },
                 lease=lease,
+                operation_id=operation_id,
             )
             try:
                 await lease.ensure_owned()
@@ -238,12 +250,14 @@ class UpstreamBotAdapter:
                 raise PanelError(ErrorKind.UNKNOWN, "upstream_bot: purchase confirmation outcome unknown; awaiting delivery") from exc
             if not done:
                 if low:
-                    await self.store.delete(spec.username, lease=lease)
+                    await self.store.delete(spec.username, lease=lease, operation_id=operation_id)
                     raise PanelError(ErrorKind.PERMANENT, "upstream_bot: parent bot wallet balance is too low, top it up")
                 raise PanelError(ErrorKind.UNKNOWN, "upstream_bot: purchase confirmed but no delivery message yet")
-            return await self._finish(spec, done, plan, lease)
+            return await self._finish(spec, done, plan, lease, operation_id=operation_id)
 
-    async def _finish(self, spec: AccountSpec, msg: Msg, plan: parsing.PlanButton, lease: _ChatLock) -> PanelAccount:
+    async def _finish(
+        self, spec: AccountSpec, msg: Msg, plan: parsing.PlanButton, lease: _ChatLock, *, operation_id: str | None = None
+    ) -> PanelAccount:
         res = parsing.parse_purchase_result(msg.text)
         res = require(res, "res")
         data = {
@@ -255,12 +269,12 @@ class UpstreamBotAdapter:
             "price": plan.price,
             "bought_at": time.time(),
         }
-        await self.store.set(spec.username, data, lease=lease)
+        await self.store.set(spec.username, data, lease=lease, operation_id=operation_id)
         return self._account(spec.username, data)
 
-    async def _recover(self, username: str, lease: _ChatLock) -> PanelAccount | None:
+    async def _recover(self, username: str, lease: _ChatLock, *, operation_id: str | None = None) -> PanelAccount | None:
         """After a timeout: look for a delivery message that arrived after the pending purchase started."""
-        rec = await self.store.get(username)
+        rec = await self.store.get(username, operation_id=operation_id)
         if not rec or rec.get("status") != "pending":
             return None
         for m in await self._client().recent(20):
@@ -271,15 +285,15 @@ class UpstreamBotAdapter:
             ):
                 res = parsing.parse_purchase_result(m.text)
                 res = require(res, "res")  # the condition above parsed it
-                if await self._name_taken(res.name):
+                if await self._name_taken(res.name, operation_id=operation_id):
                     continue
                 data = {**rec, "status": "active", "ref": res.name, "subscription_url": res.subscription_url, "bought_at": time.time()}
-                await self.store.set(username, data, lease=lease)
+                await self.store.set(username, data, lease=lease, operation_id=operation_id)
                 return self._account(username, data)
         return None
 
-    async def _name_taken(self, upstream_name: str) -> bool:
-        return await self.store.name_taken(upstream_name)
+    async def _name_taken(self, upstream_name: str, *, operation_id: str | None = None) -> bool:
+        return await self.store.name_taken(upstream_name, operation_id=operation_id)
 
     @staticmethod
     def _account(username: str, d: dict) -> PanelAccount:
@@ -332,7 +346,9 @@ class UpstreamBotAdapter:
             log.warning("upstream_bot: live read failed for %s: %s - serving last known data", username, e.message)
         return self._account(username, d)
 
-    async def _apply_detail(self, username: str, d: dict, det: parsing.AccountDetail, lease: _ChatLock) -> dict:
+    async def _apply_detail(
+        self, username: str, d: dict, det: parsing.AccountDetail, lease: _ChatLock, *, operation_id: str | None = None
+    ) -> dict:
         d = {**d}
         limit = det.used_bytes + det.remaining_bytes if det.remaining_bytes is not None else d.get("traffic_limit_bytes", 0)
         d.update(
@@ -344,7 +360,7 @@ class UpstreamBotAdapter:
         )
         if not d.get("renew_started"):
             d.pop("renew_pending", None)
-        await self.store.set(username, d, lease=lease)
+        await self.store.set(username, d, lease=lease, operation_id=operation_id)
         return d
 
     async def _fetch_link(self, ref: str) -> str | None:
@@ -382,7 +398,8 @@ class UpstreamBotAdapter:
         r = {**cast(dict[str, Any], DEFAULTS["renew"]), **(self.cfg.get("renew") or {})}
         if not r.get("enabled"):
             raise PanelError(ErrorKind.PERMANENT, "upstream_bot: renewal is not enabled (config.renew.enabled); needs manual handling")
-        d = await self.store.get(username)
+        journal_id = self._journal_operation_id(operation_id) if operation_id else None
+        d = await self.store.get(username, operation_id=journal_id)
         if not d or not d.get("ref"):
             raise PanelError(ErrorKind.PERMANENT, "upstream_bot: unknown upstream account for renewal")
         cap = int(self.cfg["max_price"] or 0)
@@ -393,7 +410,7 @@ class UpstreamBotAdapter:
         request_key = f"op:{operation_id}"
         async with self._lock() as lease:
             # Another worker can finish the same request while this one waits for the chat.
-            d = await self.store.get(username)
+            d = await self.store.get(username, operation_id=journal_id)
             if not d or not d.get("ref") or d.get("status") != "active":
                 raise PanelError(ErrorKind.PERMANENT, "upstream_bot: unknown upstream account for renewal")
             completed = self._renew_history(d)
@@ -409,10 +426,10 @@ class UpstreamBotAdapter:
                 if pending_key == request_key and d.get("renew_operation_traffic") != int(traffic_bytes):
                     raise PanelError(ErrorKind.PERMANENT, "upstream_bot: renewal operation id was reused for another volume")
                 if self._renew_landed(d, before):
-                    reconciled = await self._renew_done(username, d, before, lease)
+                    reconciled = await self._renew_done(username, d, before, lease, operation_id=journal_id)
                     if pending_key == request_key:
                         return reconciled
-                    d = await self.store.get(username)
+                    d = await self.store.get(username, operation_id=journal_id)
                     if not d:
                         raise PanelError(ErrorKind.UNKNOWN, "upstream_bot: reconciled renewal state disappeared")
                 else:
@@ -475,7 +492,7 @@ class UpstreamBotAdapter:
                 renew_before_renewed=before.renewed_at.isoformat() if before.renewed_at else None,
                 renew_price=opt.price,
             )
-            await self.store.set(username, d, lease=lease)
+            await self.store.set(username, d, lease=lease, operation_id=journal_id)
             mark3 = await self._top_id()
             await lease.ensure_owned()
             await c.click(conf, ok)  # --- point of no return: from here a failure is UNKNOWN, never TRANSIENT ---
@@ -497,7 +514,7 @@ class UpstreamBotAdapter:
             _, _, after = await self._open_detail(ref)  # trust the account screen, not our own arithmetic
             if not self._renew_landed(d, after):
                 raise PanelError(ErrorKind.UNKNOWN, "upstream_bot: success message seen but the account screen did not change")
-            return await self._renew_done(username, d, after, lease)
+            return await self._renew_done(username, d, after, lease, operation_id=journal_id)
 
     @staticmethod
     def _renew_history(d: dict) -> dict:
@@ -516,8 +533,9 @@ class UpstreamBotAdapter:
     async def reconcile_renewal(self, username: str, operation_id: str) -> PanelAccount | None:
         """Read the result of this renewal without starting another paid operation."""
         request_key = f"op:{operation_id}"
+        journal_id = self._journal_operation_id(operation_id)
         async with self._lock() as lease:
-            d = await self.store.get(username)
+            d = await self.store.get(username, operation_id=journal_id)
             if not d or d.get("status") != "active" or not d.get("ref"):
                 return None
             if request_key in self._renew_history(d):
@@ -528,7 +546,7 @@ class UpstreamBotAdapter:
                 return None
             _, _, detail = await self._open_detail(d["ref"])
             if self._renew_landed(d, detail):
-                return await self._renew_done(username, d, detail, lease)
+                return await self._renew_done(username, d, detail, lease, operation_id=journal_id)
             return None
 
     @staticmethod
@@ -539,10 +557,12 @@ class UpstreamBotAdapter:
             return True
         return det.renewed_at is not None and det.renewed_at.isoformat() != br
 
-    async def _renew_done(self, username: str, d: dict, det: parsing.AccountDetail, lease: _ChatLock) -> PanelAccount:
+    async def _renew_done(
+        self, username: str, d: dict, det: parsing.AccountDetail, lease: _ChatLock, *, operation_id: str | None = None
+    ) -> PanelAccount:
         request_key = self._pending_renewal_key(d)
         completed = dict(self._renew_history(d))
-        d = await self._apply_detail(username, d, det, lease)
+        d = await self._apply_detail(username, d, det, lease, operation_id=operation_id)
         completed[request_key] = int(d["renew_operation_traffic"])
         d["renew_completed"] = completed
         for k in (
@@ -555,7 +575,7 @@ class UpstreamBotAdapter:
         ):
             d.pop(k, None)
         d["renewed_at_ts"] = time.time()
-        await self.store.set(username, d, lease=lease)
+        await self.store.set(username, d, lease=lease, operation_id=operation_id)
         return self._account(username, d)
 
     async def _balance_after(self, mark: int) -> int | None:

@@ -3,8 +3,15 @@
 import asyncio
 import datetime as dt
 import time
+import uuid
 
 import pytest
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from melorin.core import db
+from melorin.kernel.models.orders import Order
+from melorin.modules.orders.provisioning import _clear_panel_operation_journal
+from tests._db import make_order, make_product, make_store, make_user, open_schema_engine
 
 from melorin.modules.panel_integrations.adapters.base import GB, AccountSpec, ErrorKind, PanelError
 from melorin.modules.panel_integrations.adapters.upstream_bot import UpstreamBotAdapter, parsing, state
@@ -201,8 +208,8 @@ def make(bot, **cfg):
     return UpstreamBotAdapter("https://t.me/AjdarNetPlusbot", {}, config, chat=bot)
 
 
-def spec(name="Mel_10G1", gb=10, days=30):
-    return AccountSpec(name, dt.datetime.now(dt.UTC) + dt.timedelta(days=days), gb * GB)
+def spec(name="Mel_10G1", gb=10, days=30, operation_id=None):
+    return AccountSpec(name, dt.datetime.now(dt.UTC) + dt.timedelta(days=days), gb * GB, operation_id=operation_id)
 
 
 @pytest.fixture(autouse=True)
@@ -228,6 +235,173 @@ async def test_retry_never_pays_twice():
     await a.create_account(spec())
     await a.create_account(spec())  # provisioning retry of the same Melorin username
     assert bot.purchases == 1
+
+
+async def test_order_scoped_lookup_does_not_fall_back_to_stale_redis_state(monkeypatch):
+    async with open_schema_engine() as engine:
+        maker = async_sessionmaker(engine, expire_on_commit=False)
+        monkeypatch.setattr(db, "session_factory", lambda: maker)
+        async with maker() as session:
+            user = await make_user(session)
+            store = await make_store(session, owner=user)
+            product = await make_product(session)
+            order = await make_order(session, user=user, store=store, product=product, number="OPSTA1")
+            operation_id = str(order.id)
+            await session.commit()
+
+        store_state = state._Store("ajdarnetplusbot")
+        state._MEM[store_state._k("Mel_OPSTA1")] = '{"status":"pending","ref":"stale-old-order"}'
+        monkeypatch.setattr(state, "_redis", lambda: None)
+        assert await store_state.get("Mel_OPSTA1", operation_id=operation_id) is None
+
+
+async def test_completion_clears_durable_journal_loaded_by_an_independent_session():
+    async with open_schema_engine() as engine:
+        maker = async_sessionmaker(engine, expire_on_commit=False)
+        async with maker() as seed:
+            user = await make_user(seed)
+            store = await make_store(seed, owner=user)
+            product = await make_product(seed)
+            order = await make_order(seed, user=user, store=store, product=product, number="OPCLR1")
+            order_id = order.id
+            await seed.commit()
+
+        async with maker() as provisioning_session:
+            order = await provisioning_session.get(Order, order_id)
+            assert order is not None and order.panel_operation_state is None
+            async with maker() as adapter_session:
+                durable_order = await adapter_session.get(Order, order_id)
+                durable_order.panel_operation_state = {
+                    "provider": "upstream_bot",
+                    "bot": "ajdarnetplusbot",
+                    "username": "Mel_OPCLR1",
+                    "state": {"status": "active", "ref": "eg1_2001"},
+                }
+                await adapter_session.commit()
+
+            # This is intentionally a pre-loaded Order object, mirroring provision_order's long-lived session.
+            assert order.panel_operation_state is None
+            await _clear_panel_operation_journal(provisioning_session, order)
+            await provisioning_session.commit()
+
+        async with maker() as verify:
+            saved = await verify.get(Order, order_id)
+            assert saved is not None and saved.panel_operation_state is None
+
+
+async def test_corrupt_durable_order_journal_fails_closed(monkeypatch):
+    async with open_schema_engine() as engine:
+        maker = async_sessionmaker(engine, expire_on_commit=False)
+        monkeypatch.setattr(db, "session_factory", lambda: maker)
+        async with maker() as session:
+            user = await make_user(session)
+            store = await make_store(session, owner=user)
+            product = await make_product(session)
+            order = await make_order(session, user=user, store=store, product=product, number="OPBAD1")
+            operation_id = str(order.id)
+            order.panel_operation_state = ["not", "an", "object"]
+            await session.commit()
+
+        with pytest.raises(PanelError) as exc:
+            await state._Store("ajdarnetplusbot").get("Mel_OPBAD1", operation_id=operation_id)
+        assert exc.value.kind == ErrorKind.UNKNOWN and "corrupt" in exc.value.message
+
+
+async def test_order_scoped_purchase_journal_survives_adapter_restart_and_redis_flush(monkeypatch):
+    async with open_schema_engine() as engine:
+        maker = async_sessionmaker(engine, expire_on_commit=False)
+        monkeypatch.setattr(db, "session_factory", lambda: maker)
+        async with maker() as session:
+            user = await make_user(session)
+            store = await make_store(session, owner=user)
+            product = await make_product(session)
+            order = await make_order(session, user=user, store=store, product=product, number="OP1234")
+            operation_id = str(order.id)
+            await session.commit()
+
+        class SilentPaidBot(FakeParentBot):
+            async def click(self, msg, button):
+                if "تایید خرید" in button.text:
+                    self.purchases += 1
+                    self.accounts["eg1_1068"] = "active"
+                    return
+                return await super().click(msg, button)
+
+        bot = SilentPaidBot()
+        first = make(bot)
+        request = spec(operation_id=operation_id)
+        with pytest.raises(PanelError) as first_error:
+            await first.create_account(request)
+        assert first_error.value.kind == ErrorKind.UNKNOWN and bot.purchases == 1, first_error.value.message
+
+        # Simulate both a worker restart (new adapter instance) and an empty Redis/process cache.
+        state._MEM.clear()
+        restarted = make(bot)
+        with pytest.raises(PanelError) as waiting:
+            await restarted.create_account(request)
+        assert waiting.value.kind == ErrorKind.UNKNOWN and bot.purchases == 1
+
+        # The late delivery is reconciled from the committed Order journal, without a second purchase.
+        bot._add(DELIVERY)
+        state._MEM.clear()
+        recovered = await make(bot).create_account(request)
+        assert recovered.ref == "eg1_1068" and bot.purchases == 1
+
+        # Even another fresh adapter reads the durable completed state before consulting Redis.
+        state._MEM.clear()
+        again = await make(bot).create_account(request)
+        assert again.ref == "eg1_1068" and bot.purchases == 1
+
+        async with maker() as session:
+            saved = await session.get(Order, uuid.UUID(operation_id))
+            assert saved is not None
+            assert saved.panel_operation_state["provider"] == "upstream_bot"
+            assert saved.panel_operation_state["state"]["status"] == "active"
+
+        with pytest.raises(PanelError) as wrong_username:
+            await make(bot).store.get("different-melorin-account", operation_id=operation_id)
+        assert wrong_username.value.kind == ErrorKind.UNKNOWN and "bound" in wrong_username.value.message
+
+
+async def test_order_scoped_renewal_journal_survives_redis_flush_and_reconciles_without_repayment(monkeypatch):
+    async with open_schema_engine() as engine:
+        maker = async_sessionmaker(engine, expire_on_commit=False)
+        monkeypatch.setattr(db, "session_factory", lambda: maker)
+        async with maker() as session:
+            user = await make_user(session)
+            store = await make_store(session, owner=user)
+            product = await make_product(session)
+            order = await make_order(session, user=user, store=store, product=product, number="OPREN1")
+            operation_id = str(order.id)
+            await session.commit()
+
+        bot = FakeParentBot(renew_ack=False)
+        adapter = make(bot)
+        await adapter.create_account(spec())
+        # Provisioning re-seeds the existing VpnAccount mapping before a renewal attempt.
+        adapter.remember("Mel_10G1", "eg1_1068", "https://example.test/sub/eg1_1068")
+        target = dt.datetime(2026, 12, 25, tzinfo=dt.UTC)
+        with pytest.raises(PanelError) as outcome:
+            await adapter.extend_account("Mel_10G1", expire_at=target, traffic_bytes=10 * GB, operation_id=operation_id)
+        assert outcome.value.kind == ErrorKind.UNKNOWN and bot.renew_confirms == 1, outcome.value.message
+
+        async with maker() as session:
+            saved = await session.get(Order, uuid.UUID(operation_id))
+            assert saved is not None
+            assert saved.panel_operation_state["state"]["renew_pending"] is True
+            assert saved.panel_operation_state["state"]["renew_operation_key"] == f"op:{operation_id}"
+
+        # A new worker has no process/Redis mapping. It settles the same provider operation by reading the journal.
+        state._MEM.clear()
+        recovered = await make(bot).reconcile_renewal("Mel_10G1", operation_id)
+        assert recovered is not None and recovered.expire_at is not None
+        assert bot.renew_confirms == 1
+
+        async with maker() as session:
+            saved = await session.get(Order, uuid.UUID(operation_id))
+            journal = saved.panel_operation_state["state"]
+            assert journal["renew_completed"][f"op:{operation_id}"] == 10 * GB
+            assert "renew_started" not in journal and "renew_operation_key" not in journal
 
 
 async def test_timeout_after_confirm_is_unknown_then_recovered():
@@ -542,8 +716,8 @@ async def test_get_account_rechecks_after_waiting_for_an_inflight_purchase(monke
     adapter = make(bot)
     original_get = adapter.store.get
 
-    async def observe_pending(username):
-        value = await original_get(username)
+    async def observe_pending(username, **kwargs):
+        value = await original_get(username, **kwargs)
         if value and value.get("status") == "pending":
             pending_seen.set()
         return value
@@ -817,9 +991,9 @@ async def test_concurrent_renewal_with_same_operation_does_not_pay_twice(monkeyp
     ready = asyncio.Event()
     readers = 0
 
-    async def simultaneous_get(username):
+    async def simultaneous_get(username, **kwargs):
         nonlocal readers
-        value = await original_get(username)
+        value = await original_get(username, **kwargs)
         if readers < 2:
             readers += 1
             if readers == 2:
@@ -881,8 +1055,8 @@ async def test_waiting_flow_rechecks_account_state_under_the_chat_lock(monkeypat
     original_get = adapter.store.get
     loaded = asyncio.Event()
 
-    async def observed_get(username):
-        result = await original_get(username)
+    async def observed_get(username, **kwargs):
+        result = await original_get(username, **kwargs)
         loaded.set()
         return result
 

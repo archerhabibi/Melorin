@@ -1,7 +1,7 @@
 # Audit report — AI-07 DevOps & Reliability
 
 ## 1. Executive summary
-- Status: in progress. OPS-001 through OPS-003 are fixed; the remaining CI, deployment and recovery review is not complete.
+- Status: in progress. OPS-001 through OPS-004 are fixed; off-host restore evidence, SSH host fingerprint verification and the remaining deployment/recovery review are not complete.
 - Base: `audit/06-worker-db-retry-20261124` at `920b939`.
 
 ## 2. Reviewed
@@ -35,6 +35,15 @@
 - Cause: main retention selected every expired file recursively; panel retention selected matching files recursively.
 - Fix: restrict each job to its own archive and checksum patterns at the top level of the backup directory. Regression tests use synthetic backups and verify both pruning and preservation.
 
+### OPS-004 — Release tag trigger and provenance checks are unreliable
+- Severity: High. Status: Fixed in follow-up PR #225 (92d01b7).
+- File / symbol: .github/workflows/release.yml; scripts/check_release_version.py; tests/contracts/test_release_guards.py.
+- Evidence: the workflow used a regex-like version expression inside a GitHub Actions glob filter and queried workflow runs with status=success; the Actions runs API filters by run status (for example completed), while success is the run conclusion.
+- Impact: a canonical vX.Y.Z tag might not reliably trigger the workflow or locate the successful CI run for the exact tagged commit.
+- Fix: use the broad v* trigger; enforce strict canonical version equality in check_release_version.py; require the tagged commit to be an ancestor of origin/main; query completed CI runs and require a successful push run whose head_sha equals the tag SHA.
+- Regression: contract test validates the trigger, main ancestry check, exact-SHA and successful-push predicate. The release guard accepts v0.1.0 and rejects v0.1.1 against canonical project version 0.1.0.
+- Limits: this is a code-level release gate. It does not provide production deployment, provider sandbox or backup/restore evidence.
+
 ## 5. Changes
 - `.github/workflows/ci.yml` integration-step environment. No application schema or runtime change.
 - Isolated restore-drill resources and added failure, cleanup and simultaneous-run regressions to the existing CI shell test.
@@ -47,7 +56,9 @@
 - On isolated PostgreSQL with synthetic data and real age encryption: a forced database collision preserved the existing row; two concurrent restores passed using different databases and left no temporary databases or dumps.
 
 ## 7. Residual risks
-- GitHub Actions itself must still run the updated workflow. The broader operations, backup and restore audit is not complete; no production backup was restored in this test.
+- Off-host backup restore is not yet proven. Restore drill run 46453660091 reported a skip because BACKUP_OFFSITE_URI, RCLONE_CONFIG and BACKUP_AGE_IDENTITY were absent; local restore tests are not a substitute for restoring an actual offsite archive.
+- Deploy run 47086060908 failed because the SSH host key recorded by DEPLOY_KNOWN_HOSTS differs from the remote host. The server fingerprint must be verified out-of-band through the trusted provider console/channel before that variable is updated; do not bypass strict host checking.
+- The current exact-SHA CI workflow for PR #225 must complete successfully. No production backup was restored and no live provider was contacted as part of this audit.
 
 ## 8. Needs a human decision
 - None for the test-only service configuration.

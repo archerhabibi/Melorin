@@ -283,22 +283,26 @@ async def reverse(
     return new
 
 
-async def ledger_audit(session: AsyncSession, *, limit: int = 100) -> dict:
+async def ledger_audit(session: AsyncSession, *, limit: int = 100, offset: int = 0) -> dict:
     """Read-only reconciliation of the ledger (PRE-007). Never writes; safe to run any time.
 
     * ``unbalanced_transactions``: transactions whose entries do not sum to zero.
     * ``wallet_drift``: wallets whose projected ``balance`` differs from the sum of their ledger entries.
     * ``reversal_mismatch``: reversals whose per-wallet totals are not the exact negation of the reversed transaction.
 
-    Each list is capped at ``limit`` rows; ``ok`` is true only when all three are empty. The DB trigger makes the first
-    list empty by construction on PostgreSQL; it stays here to catch history written before the guard or by raw SQL.
+    Each list returns one stable page of ``limit`` rows; pass ``offset`` to inspect subsequent pages. The DB trigger makes
+    the first list empty by construction on PostgreSQL; it stays here to catch history written before the guard or by raw SQL.
     """
+    if limit < 1 or offset < 0:
+        raise ValueError("ledger audit limit must be positive and offset non-negative")
     unbalanced = (
         await session.execute(
             select(LedgerEntry.transaction_id, func.sum(LedgerEntry.amount))
             .group_by(LedgerEntry.transaction_id)
             .having(func.sum(LedgerEntry.amount) != 0)
+            .order_by(LedgerEntry.transaction_id)
             .limit(limit)
+            .offset(offset)
         )
     ).all()
     sums = (
@@ -312,13 +316,19 @@ async def ledger_audit(session: AsyncSession, *, limit: int = 100) -> dict:
             select(Wallet.id, Wallet.balance, func.coalesce(sums.c.total, 0))
             .outerjoin(sums, sums.c.wallet_id == Wallet.id)
             .where(Wallet.balance != func.coalesce(sums.c.total, 0))
+            .order_by(Wallet.id)
             .limit(limit)
+            .offset(offset)
         )
     ).all()
     mismatch: list[uuid.UUID] = []
     reversals = (
         await session.execute(
-            select(LedgerTransaction.id, LedgerTransaction.reverses_id).where(LedgerTransaction.reverses_id.is_not(None)).limit(limit)
+            select(LedgerTransaction.id, LedgerTransaction.reverses_id)
+            .where(LedgerTransaction.reverses_id.is_not(None))
+            .order_by(LedgerTransaction.id)
+            .limit(limit)
+            .offset(offset)
         )
     ).all()
     for rev_id, orig_id in reversals:

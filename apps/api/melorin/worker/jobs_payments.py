@@ -86,7 +86,26 @@ async def payment_inquiry_reconcile_job(ctx=None):
 
     async with session_factory()() as s:
         try:
+            from melorin.core.metrics import set_alert, set_gauge
+
             out = await service.reconcile_pending_gateway_payments(s)
+            backlog = await service.reconciliation_backlog(s)
+            set_gauge("melorin_payment_reconciliation_needs_review", float(backlog["needs_review"]))
+            set_gauge("melorin_payment_reconciliation_stale_pending", float(backlog["stale_pending"]))
+            set_alert(
+                "MelorinPaymentReconciliationNeedsReview",
+                backlog["needs_review"] > 0,
+                summary="Gateway payments require manual reconciliation",
+                severity="critical",
+                details=str(backlog["needs_review"]),
+            )
+            set_alert(
+                "MelorinPaymentReconciliationStalePending",
+                backlog["stale_pending"] > 0,
+                summary="Gateway payments remain pending beyond 24 hours",
+                severity="warning",
+                details=str(backlog["stale_pending"]),
+            )
         except (SQLAlchemyError, AppError):
             await s.rollback()
             item_failed("payment_inquiry_reconcile_job")
@@ -105,13 +124,36 @@ async def ledger_audit_job(ctx=None):
 
     async with session_factory()() as s:
         try:
-            out = await wallet.ledger_audit(s)
+            from melorin.core.metrics import set_alert, set_gauge
+
+            page_size = 100
+            offset = 0
+            totals = {"unbalanced_transactions": 0, "wallet_drift": 0, "reversal_mismatch": 0}
+            while True:
+                out = await wallet.ledger_audit(s, limit=page_size, offset=offset)
+                page = {key: len(out[key]) for key in totals}
+                for key, count in page.items():
+                    totals[key] += count
+                if all(count < page_size for count in page.values()):
+                    break
+                offset += page_size
+            findings = sum(totals.values())
+            set_gauge("melorin_ledger_audit_findings", float(findings))
+            set_gauge("melorin_ledger_unbalanced_transactions", float(totals["unbalanced_transactions"]))
+            set_gauge("melorin_ledger_wallet_drift", float(totals["wallet_drift"]))
+            set_gauge("melorin_ledger_reversal_mismatch", float(totals["reversal_mismatch"]))
+            set_alert(
+                "MelorinFinancialAuditFailed",
+                findings > 0,
+                summary="Financial reconciliation found inconsistent records",
+                severity="critical",
+                details=str(totals),
+            )
         except (SQLAlchemyError, AppError):
             await s.rollback()
             item_failed("ledger_audit_job")
             log.warning("ledger audit failed", exc_info=True)
             return 0
-        findings = len(out["unbalanced_transactions"]) + len(out["wallet_drift"]) + len(out["reversal_mismatch"])
         if findings:
-            log.error("LEDGER AUDIT FAILED: %s", out)
+            log.error("LEDGER AUDIT FAILED: %s", totals)
         return findings

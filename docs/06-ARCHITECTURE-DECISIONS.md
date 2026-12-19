@@ -677,6 +677,27 @@ Existing IRR records are not rewritten. A migration or financial reconciliation
 is required before changing any existing Store currency. Provider sandbox
 verification is still required before release.
 
+### I67: مالیات عملیاتی، صف تطبیق و انتشار امن / Financial reconciliation and release gates
+
+- **Before:** payment inquiry selected a fixed prefix of the oldest pending rows and filtered exponential backoff in Python; a large backlog could starve newer due payments. The daily ledger audit inspected only the first 100 rows per category, without a pagination path. Worker logs could contain financial findings without a Prometheus alert.
+- **Problem:** a successful scheduled job did not prove that the entire outstanding financial queue had been inspected or that findings reached the operator.
+- **Action:** persist `next_at` in payment reconciliation metadata and filter due rows in SQL, including translating the existing `last_at`/`count` backoff of legacy rows into due-time predicates; expose durable backlog gauges and alerts from the worker metrics endpoint; add stable ordered pagination to ledger audit and consume every page in the daily job. Align the upstream-bot local fallback scan with `get()`. Require release tags to point to a main-ancestry commit with a successful CI push run for that exact SHA. Exclude the local `.venv` from source secret scanning so the documented install-then-quality-gate workflow does not inspect vendored test/development dependencies.
+- **After:** regression tests cover backoff starvation (including legacy rows), Redis-flush local mapping consistency, and ledger audit pagination beyond 100 rows. The secret scanner checks source/config rather than the local Python environment. CI remains the authority for test status; provider and production evidence remain separate.
+
+### I68: ژورنال پایدار عملیات پنل بالادستی / Durable upstream-panel operation journal
+
+- **Before:** upstream-bot purchase and paid-renewal state (pending delivery/renewal, upstream reference and subscription URL) existed in Redis plus a process-local fallback. The Melorin `Order` already had a stable UUID, but the operation state was not durable after Redis loss or a worker restart.
+- **Problem:** a parent-bot confirmation could have charged the provider while the delivery response was delayed or the worker died. Losing the Redis record could make a retry unable to distinguish an uncertain charge from a purchase that had never started.
+- **Action:** add nullable `orders.panel_operation_state` in Alembic revision `0005_upstream_bot_ops`. Order-scoped purchases and paid renewals use the order UUID; PostgreSQL is authoritative and commits the pending intent before the external confirm click, then stores the delivered account state or renewal evidence. The independent DB write uses the shared `core.uow.unit_of_work`; a missing/corrupt journal fails closed and never falls back to stale Redis for an order-scoped call. Provisioning retries reuse the username recorded in the journal even when an earlier stub `VpnAccount` was archived. An unresolved journal also pins the order to the upstream-bot provider; an allocator change to another adapter is sent to review instead of provisioning a second external account. Unknown first-purchase outcomes with a durable pending/active journal are held for manual review after bounded retries rather than auto-refunded. On provisioning completion, refresh the journal attribute and clear it in the same transaction that persists `VpnAccount.panel_ref` and completion events. Redis remains a cache and chat lock, not the source of truth.
+- **After:** PostgreSQL tests cover worker restart + Redis flush, delayed purchase delivery and renewal reconciliation without duplicate payment, corrupt journal fail-closed behavior, stale cache isolation, username/order binding, stable username across provisioning retries, provider-allocation pinning, review-not-refund for unresolved paid purchases, and clearing a journal when the main provisioning session had loaded a stale Order instance. The migration is verified against an empty PostgreSQL database and the schema/model diff remains clean.
+
+### I69: محرک امن انتشار و نسخه / Release trigger and exact-SHA verification
+
+- **Before:** the release workflow used a regex-like tag filter in a GitHub Actions glob field, queried workflow runs with `status=success`, and only validated the tag/version after the workflow started.
+- **Problem:** ordinary `vX.Y.Z` tags may not match the glob as intended, and `success` is a conclusion rather than a run status in the Actions workflow-runs API. The release gate could fail to start or fail to find the successful CI run.
+- **Action:** trigger on `v*`, let `check_release_version.py` enforce the strict canonical `vX.Y.Z` tag, query completed runs, and require a successful `push` run for the exact tag SHA plus ancestry from `origin/main`.
+- **After:** a regression contract checks the broad tag trigger, main ancestry and exact-SHA successful CI predicate.
+
 ## منابع و ارجاع‌ها / References
 
 - کد و تست‌های مرتبط در `apps/` و `scripts/`؛ سند فهرست: [00](00-DOCUMENTATION-INDEX.md).
