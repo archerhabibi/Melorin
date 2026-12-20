@@ -9,8 +9,8 @@ release-oriented summary. Until v0.1.0 the project was pre-release and breaking 
 First release. The dated entries below are the pre-release development history, newest first.
 
 ### Known limitations (0.1.0)
-- **Not verified end to end in this release:** the Zarinpal gateway against its Sandbox, the Telegram bots against live Telegram, off-site (S3) backup delivery, and a restore on a physically separate host. A restore on a "new server" (fresh age/signing keys, other encryption key and JWT secret) is covered on one host by `make e2e-restore-full`. Treat the rest as unproven until a later release records evidence.
-- **Live scenarios not run by `scripts/e2e_smoke.py`:** renewal and the store logo are covered by unit/service/HTTP tests (run in CI), not by the live smoke.
+- **Verified by hand by the owner (2026-12-20):** creating a panel, three products and a package; enabling card-to-card; topping up a Telegram account, sending a receipt image and approving it by hand; buying a product; renewing a service; the Telegram bot buttons; backup and restore.
+- **Not verified end to end in this release:** the Zarinpal gateway against its Sandbox, Telegram login, the store logo on a live install (unit/service/HTTP tests cover it), off-site (S3) backup delivery, and a restore on a physically separate host. A restore on a "new server" (fresh age/signing keys, other encryption key and JWT secret) is covered on one host by `make e2e-restore-full`. Treat these as unproven until a later release records evidence.
 - **Reseller API path.** The reseller API is versioned on its own, so its routes read `/api/v1/reseller-api/v1/...` (5 of 414 paths). It may be renamed in a MINOR release before 1.0.0 (listed as **Breaking**).
 - **Provisional receipt approval** (off by default): a `blocked` mark is sticky and temporary reasons are not released automatically, so they need a human review; the duplicate-reference check looks at a store's last 400 payments only.
 - **Dependencies:** major upgrades (for example Vite 8, ESLint 10, Redis 8, Prometheus 3) are deliberately deferred to a later release.
