@@ -138,7 +138,9 @@ step "restore --keep-previous keeps the way back open; --commit then drops it"
 damage DAMAGE-A
 mel restore "$BK1" --yes --keep-previous
 expect_restored "restore --keep-previous"
-bash ./melorin.sh restore --status 2>&1 | grep -q '"phase": "swapped"' || fail "--keep-previous: the restore is not reported as pending (swapped)"
+# capture first: under pipefail `cmd | grep -q` fails with SIGPIPE when grep closes the pipe before cmd has finished writing, even on a match
+pend_status="$(bash ./melorin.sh restore --status 2>&1)" || true
+case "$pend_status" in *'"phase": "swapped"'*) ;; *) fail "--keep-previous: the restore is not reported as pending (swapped); --status said: $pend_status" ;; esac
 [ "$(psql -c "select count(*) from pg_database where datname like 'melorin\_pre\_restore\_%'")" = "1" ] || fail "--keep-previous: the previous database was not kept"
 api 'ls -d /app/var/storage.pre-restore-* >/dev/null 2>&1' || fail "--keep-previous: the previous uploads were not kept"
 mel restore --commit
