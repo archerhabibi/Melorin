@@ -3,7 +3,7 @@
 (Structure follows section 7 of the execution plan.)
 
 ## 1. Executive summary
-- Status: first pass over mail, storage, payment adapters, bank-SMS ingestion, receipt OCR and outgoing webhooks done. INT-001..INT-014 fixed, including upstream-bot state fencing, bounded vision responses and panel adapter cleanup. Remaining panel adapter paths and bank-SMS code are still to review (follow-up commits on this branch).
+- Status: first pass over mail, storage, payment adapters, bank-SMS ingestion, receipt OCR and outgoing webhooks done. INT-001..INT-015 fixed, including upstream-bot purchase/renewal durability, state fencing, bounded vision responses and panel adapter cleanup. Remaining panel adapter paths and bank-SMS code are still to review (follow-up commits on this branch).
 - Base: stacked on `audit/03-database-finance` (`4537ca7`). Date: 2026-11-23.
 
 ## 2. Reviewed
@@ -106,7 +106,7 @@
 - Fix: configured Redis read, write, delete and scan failures return UNKNOWN rather than falling back. The local copy changes only after a successful shared write or delete. Malformed mappings are rejected; no confirmation follows a failed pending write.
 - Regression: shared-state tests, fake bot tests and an isolated real Redis instance cover write failure, malformed state, cross-client reads and recovery.
 - Compatibility: Redis errors now stop automatic bot actions; no API or database schema change. With Redis intentionally absent in development the local-only mode remains.
-- Remaining work: Redis persistence loss is not solved by this change; INT-010 addresses chat lease expiry.
+- Remaining work at the time of this finding: Redis persistence loss was not solved by INT-009; it is now addressed by INT-015 below. INT-010 separately addresses chat lease expiry.
 
 ### INT-010 — Chat leases expire while a paid bot flow is still active
 - Severity: High. Status: Fixed. Base: PR #199.
@@ -124,7 +124,7 @@
 - Fix: pass the order id to the adapter, serialize and retain completed renewal ids, require identifiable pending state, and reconcile only evidence tied to the same order. Unresolved confirmations do not expire into a second payment; exhausted upstream-bot renewal retries are held for review. Pending renewals block upstream refunds.
 - Compatibility: upstream-bot paid renewals require a stable operation id. Generic adjustments, bulk changes and rollback calls without one are refused rather than treated as paid renewals; legacy unidentified pending renewals require manual reconciliation. The former settle-window setting no longer authorizes retrying an unconfirmed charge.
 - Verification: 115 focused adapter, lock, provisioning and renewal tests passed; nine new cases failed before their fixes. No live Telegram peer was contacted.
-- Residual risk: operation history is stored in Redis and can be lost. An upstream screen change can also have an external cause, so without provider-side idempotency and durable reconciliation exactly-once charges are not guaranteed.
+- Residual risk at the time of this finding: operation history was stored in Redis and could be lost. INT-015 below moves order-scoped purchase/renewal history to PostgreSQL. An upstream screen change can still have an external cause, so provider-side idempotency is not available; ambiguous cases remain fail-closed and require review.
 
 ### INT-012 — A former chat owner can change its successor's purchase state
 - Severity: High. Status: Fixed. Base: PR #201.
@@ -149,6 +149,17 @@
 - Fix: retain each adapter through its complete operation and reconciliation, and attempt to close it in `finally` on all exits. Cleanup errors are logged without masking the operation outcome.
 - Verification: 116 focused provisioning, manual-assignment, worker and adapter tests passed; `make lint` and targeted mypy passed. The full backend suite is running on the test server.
 - Limits: no API or schema change and no live panel was contacted. A provider whose own close fails can still leave its connection open; the failure is logged.
+
+### INT-015 — Upstream-bot purchase and paid-renewal recovery is not durable across Redis loss / worker restart
+- Severity: High. Status: Fixed in follow-up PR #225 (92d01b7).
+- Files / symbols: kernel/models/orders.py: Order.panel_operation_state; Alembic 0002_upstream_bot_ops; adapters/upstream_bot/state.py: _Store; adapter.py: create_account, extend_account, reconcile_renewal; modules/orders/provisioning.py.
+- Evidence: pending purchase and renewal state previously lived in Redis plus a process-local fallback. A Redis flush or worker restart between the provider confirmation click and the recorded delivery/success state could leave an external charge without a durable Melorin operation record.
+- Impact: a retry could not reliably distinguish an operation that had never started from a charged but unanswered purchase/renewal.
+- Root cause: order identity was passed to renewal logic, but the operation state/history itself was not persisted with the order.
+- Fix: add nullable orders.panel_operation_state; order-scoped purchase and paid-renewal calls commit intent before external confirmation and persist provider result/reconciliation against the same order UUID. PostgreSQL is authoritative for order-scoped calls; Redis remains the chat lock/cache. Missing, malformed, provider/bot-mismatched or username-mismatched journals fail closed. Provisioning clears the temporary journal in the same transaction that stores the final account reference and completion events. Existing-account state is used for a first renewal only when explicitly re-seeded from the persisted VpnAccount mapping.
+- Regression tests: test_order_scoped_purchase_journal_survives_adapter_restart_and_redis_flush, test_order_scoped_renewal_journal_survives_redis_flush_and_reconciles_without_repayment, test_completion_clears_durable_journal_loaded_by_an_independent_session, corruption and stale-cache tests; `test_provisioning_db.py` covers stable identity across retries, provider pinning and no-auto-refund for unresolved purchases. Latest focused PostgreSQL suite before the orchestration follow-up: 84 passed; provisioning service tests after the retry-safety follow-up: 30 passed; migration tests: 3 passed.
+- Compatibility: new Alembic revision 0002_upstream_bot_ops; migration must be applied before running the updated API/worker. No change to public API or the modular-monolith boundaries.
+- Limits: the external Telegram provider does not offer a provider-side idempotency key. A Telegram action already sent cannot be transactionally rolled back; ambiguous outcomes remain UNKNOWN and require read-back/reconciliation. No real Telegram account was charged during these tests.
 
 ### Checked and not a defect
 - Every outbound call in scope goes through `outbound_client` (bounded timeout, redirects off, per-purpose metrics); no `verify=False` in the scope. The Pasarguard ops client reads `verify` from the panel config: reviewed with the panel adapters.

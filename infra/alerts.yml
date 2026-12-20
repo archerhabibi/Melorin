@@ -110,6 +110,21 @@ groups:
         for: 10m
         labels: {severity: critical}
         annotations: {summary: "No successful backup within 36 hours", summary_fa: "در ۳۶ ساعت گذشته هیچ بکاپ موفقی گرفته نشده", hint_fa: "بکاپ خودکار هر شب ساعت ۰۲:۰۰ UTC (۰۵:۳۰ تهران) اجرا می‌شود؛ لاگ کانتینر backup را ببینید."}
+      - alert: MelorinPaymentReconciliationNeedsReview
+        expr: melorin_payment_reconciliation_needs_review > 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "Gateway payments require manual reconciliation", summary_fa: "پرداخت‌هایی وجود دارند که نیازمند بررسی دستی هستند", hint_fa: "صف تطبیق پرداخت‌ها را بررسی کنید؛ تا تأیید دستی، هیچ اعتبار جدیدی ثبت نکنید."}
+      - alert: MelorinPaymentReconciliationStalePending
+        expr: melorin_payment_reconciliation_stale_pending > 0
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "Gateway payments remain pending beyond 24 hours", summary_fa: "پرداخت‌هایی بیش از ۲۴ ساعت در وضعیت معلق مانده‌اند", hint_fa: "وضعیت درگاه و سوابق inquiry را بررسی کنید."}
+      - alert: MelorinFinancialAuditFailed
+        expr: melorin_ledger_audit_findings > 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "Financial reconciliation found inconsistent records", summary_fa: "ممیزی مالی مغایرت پیدا کرده است", hint_fa: "تراکنش‌ها و موجودی کیف پول را بررسی کنید؛ تا روشن‌شدن علت، اصلاح دستی موجودی انجام ندهید."}
   # PG-14/15/16: the PasarGuard panels themselves. Series are labelled by panel / server name; a metric with no data is not emitted.
   - name: melorin-panels
     rules:

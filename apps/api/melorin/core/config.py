@@ -34,13 +34,23 @@ def _is_https_url(url: str) -> bool:
     return bool(url and parsed.scheme == "https" and parsed.netloc)
 
 
+# Markers carried by the values shipped in ``.env.example`` and the development defaults. A value that still
+# contains one is a template that anyone can read in the repository, not a secret, however long it is.
+_PLACEHOLDER_MARKERS = ("replace-", "change-me", "changeme", "dev-insecure", "generate-with")
+
+
+def is_placeholder_value(value: str) -> bool:
+    lowered = value.lower()
+    return any(marker in lowered for marker in _PLACEHOLDER_MARKERS)
+
+
 def _weak_secret(value: str, *, minimum: int = 32, placeholders: frozenset[str] = frozenset()) -> bool:
-    return value in placeholders or len(value) < minimum
+    return value in placeholders or len(value) < minimum or is_placeholder_value(value)
 
 
 def _runner_secrets_invalid(s: "Settings") -> bool:
     per_runner = [v for v in (s.main_bot_secret, s.reseller_bot_secret) if v]
-    too_short = any(len(v) < 32 for v in per_runner)
+    too_short = any(_weak_secret(v) for v in per_runner)
     not_distinct = len({*per_runner, s.bot_service_secret}) != len(per_runner) + 1
     return too_short or not_distinct
 
@@ -66,7 +76,7 @@ _NON_DEV_RULES: tuple[_Rule, ...] = (
 # local backups are always encrypted, so the age recipient file stays mandatory.
 _HOSTED_RULES: tuple[_Rule, ...] = (
     (
-        lambda s: "change-me" in s.database_url or "melorin:melorin@" in s.database_url,
+        lambda s: is_placeholder_value(s.database_url) or "melorin:melorin@" in s.database_url,
         "MELORIN_DATABASE_URL contains a weak/default credential",
     ),
     (

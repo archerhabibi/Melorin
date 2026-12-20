@@ -1,14 +1,30 @@
 # Changelog
 
-- `@melorin/api-client`: متد `raw(path, init)`؛ `authFetch` و `useCall` در admin-web روی آن اجرا می‌شوند (ترنسپورت واحد).
-
 All notable changes to Melorin. The detailed, dated engineering log lives in
 [docs/06-ARCHITECTURE-DECISIONS.md](docs/06-ARCHITECTURE-DECISIONS.md) ("Melorin Change Log"); this file is the short,
-release-oriented summary. The project is pre-release: breaking changes are allowed.
+release-oriented summary. Until v0.1.0 the project was pre-release and breaking changes were allowed; from v0.1.0 on, schema changes are forward-only Alembic migrations and the HTTP API is kept compatible. Versions follow [Semantic Versioning](https://semver.org) (`vMAJOR.MINOR.PATCH`; the policy and the release steps are in [docs/20](docs/20-TESTING-QUALITY-RELEASE.md)); before 1.0.0 a breaking change may only ship in a MINOR release and is always listed here under **Breaking**.
 
-## [Unreleased] - 2026-12-19
+## [0.1.0] - 2026-12-20
 
-### Store logo: the main store and every reseller set, replace and remove their own logo
+First release. The dated entries below are the pre-release development history, newest first.
+
+### Known limitations (0.1.0)
+- **Verified by hand by the owner (2026-12-20):** creating a panel, three products and a package; enabling card-to-card; topping up a Telegram account, sending a receipt image and approving it by hand; buying a product; renewing a service; the Telegram bot buttons; backup and restore.
+- **Not verified end to end in this release:** the Zarinpal gateway against its Sandbox, Telegram login, the store logo on a live install (unit/service/HTTP tests cover it), off-site (S3) backup delivery, and a restore on a physically separate host. A restore on a "new server" (fresh age/signing keys, other encryption key and JWT secret) is covered on one host by `make e2e-restore-full`. Treat these as unproven until a later release records evidence.
+- **Reseller API path.** The reseller API is versioned on its own, so its routes read `/api/v1/reseller-api/v1/...` (5 of 414 paths). It may be renamed in a MINOR release before 1.0.0 (listed as **Breaking**).
+- **Provisional receipt approval** (off by default): a `blocked` mark is sticky and temporary reasons are not released automatically, so they need a human review; the duplicate-reference check looks at a store's last 400 payments only.
+- **Dependencies:** major upgrades (for example Vite 8, ESLint 10, Redis 8, Prometheus 3) are deliberately deferred to a later release.
+
+### Release preparation
+- **License.** Proprietary, all rights reserved (owner: archerhabibi); package metadata is `UNLICENSED` / `LicenseRef-Melorin-Proprietary`.
+- **Repository.** Renamed from `melorin-py` to `Melorin`; installers, README and docs use the new URLs (the old ones redirect).
+- **Payments / upstream bot.** Financial reconciliation hardening and a durable PostgreSQL purchase journal for the upstream-bot adapter (new migration `0005_upstream_bot_ops`, `orders.panel_operation_state`); database errors on that journal are caught narrowly (`SQLAlchemyError`, `OSError`).
+- **Operations.** `scripts/ops_watch.sh` no longer logs a phantom "new container" entry every five minutes; the Deploy workflow runs through a restricted SSH key with a forced command.
+- **Security.** The whole git history was scanned with gitleaks: five findings, all false positives, recorded in `.gitleaksignore`.
+- **Security.** Outside development, a secret, token, database password or first-admin password that still carries a template marker from `.env.example` (`replace-…`, `change-me`, …) is now refused at start-up and at bootstrap, however long it is. Before, the template JWT secret, metrics/health tokens, database password and admin password passed the length check.
+- `@melorin/api-client`: متد `raw(path, init)`؛ `authFetch` و `useCall` در admin-web روی آن اجرا می‌شوند (ترنسپورت واحد).
+
+### 2026-12-19 — Store logo: the main store and every reseller set, replace and remove their own logo
 - **Website.** The header badge, footer, login card and hero card show the store's logo; the browser tab icon (favicon) and the home-screen icon come from it too. A store without a logo keeps the first-letter badge and a neutral tab icon, so nothing changes until a logo is uploaded.
 - **Admin panel.** The main store's drawer has a «لوگوی فروشگاه» card: choose a PNG/JPG/WebP, see it live on a light and a dark badge and as the tab icon, pick whole logo (contain) or square crop (cover), save or remove it. It only talks to `admin/stores/main/logo`.
 - **Reseller panel.** A reseller sets their own store's logo from «تنظیمات» with the same live preview; one reseller can neither see nor change another store's logo.
@@ -17,24 +33,18 @@ release-oriented summary. The project is pre-release: breaking changes are allow
 - **Security.** SVG is refused (it is code). The real content is decoded, never trusted by extension, then re-encoded to square PNG renditions with no metadata; file names are random and the original upload is never stored.
 - **Database.** New `store_logos` table and `stores.logo_version` (migration `0004_store_logos`).
 
-## [Unreleased] - 2026-12-02
-
-### Product pictures: the admin gives each product a picture, the store's main page shows it
+### 2026-12-02 — Product pictures: the admin gives each product a picture, the store's main page shows it
 - **Admin panel.** The product drawer has a «تصویر محصول» section: choose or drop a JPG/PNG/WebP, see it in the 4:3 box of the store card, replace it, remove it, or back out; it is applied with the drawer's save button («ذخیره تغییرات» / «ساخت محصول»). «نحوه‌ی نمایش در کارت فروشگاه» decides how the card frames it: «پر کردن کادر» (crop, with a horizontal and/or vertical slider for the part that stays in view - only for the axis the picture really loses) or «نمایش کامل تصویر» (whole picture over a blurred copy of itself, for logos, flags and posters). Changing only the framing sends one `PATCH` and uploads nothing; a replacement starts from the default framing (fill, centred), never the old picture's. Product cards and the product table show the picture. Checks the API would make anyway (type, 5 MB, 200 px, pixel count) run before the upload; a failed upload never creates a second product. Documented in the Help Center (topic «محصولات VPN»).
 - **Store.** Package cards in the «سرویس‌ها» section of the main page show the picture edge to edge in a reserved 4:3 box (no layout shift), lazy-loaded, with an 800 px / 1600 px `srcset`, framed the way the admin chose. A product without a picture (or whose file cannot be loaded) never shows a broken icon: next to cards that have a picture it gets a quiet same-size placeholder so the grid stays level, and while no product has a picture the store looks exactly as before. Reseller domains use the same cards, so they show it too.
 - **API.** `PUT` / `PATCH` / `DELETE /admin/products/{id}/image` (catalog write, row-locked, audited as `product.image_set` / `_replaced` / `_framed` / `_removed`) and the public `GET /products/{id}/image/{card|full}?v=` (WebP renditions, ETag, one-year immutable cache per version). Products and catalog items carry an `image` object (`url`, `full_url`, `version`, sizes, `fit`, `focus_x`, `focus_y`). Uploads are fully decoded without exhausting a worker (JPEG at reduced scale, bounded to 40 MP; PNG/WebP to 16 MP), converted to sRGB, stripped of EXIF/GPS and re-encoded; only the renditions are stored, as `file_objects` rows, and are removed with the picture or the product.
 - **Database.** A new `product_images` table (one row per product, `fit` / `focus` check constraints) is part of the `0001_initial_baseline` migration (pre-release, edited in place): recreate pre-release development databases.
 
-## [Unreleased] - 2026-11-30
-
-### Admin panel: Help Center («راهنما»)
+### 2026-11-30 — Admin panel: Help Center («راهنما»)
 - **Persian help for every page, tab and drawer** of the web admin panel: 26 topics (one per menu entry, with each hub tab and each drawer explained on its own), 11 guides (getting started, how the system works, roles and access, money flow, daily routine, troubleshooting, sign-in and access recovery, first sign-in with an invitation link, shortcuts, security, reseller journey) and a glossary of the terms the panel shows. Each topic has what-it-is, field/status tables, step-by-step common tasks, FAQ, pitfalls and the role access matrix.
 - **Reachable from anywhere:** the «راهنما» button in the top bar, `?` / `F1` (help of the current page and tab, or of the open drawer), the «راهنمای این بخش» button beside hub tabs, the full page `#/help`, and Persian search (`Ctrl K`). The sign-in screen has a «ورود نمی‌شود؟» button that opens the sign-in and recovery guide without a session, and the invitation page (`#/accept-invite`) has «راهنمای این صفحه» for the invitee's first sign-in. Help opened before sign-in is standalone: no link to the Help Center, no «go to the screen» button and no F1 hint, because anything that changes the URL hash there would drop the one-time invitation token and the half-finished set-up. Deep links: `#/help?topic=<slug>&anchor=<id>`.
 - **Cannot rot silently:** `tests/help-content` fails on a menu entry, `?tab=` value or `<Drawer>` without help and checks every quoted «label» against the real UI text. Content schema and authoring rules: `apps/admin-web/src/help/README.md`; design notes in docs/09.
 
-## [Unreleased] - 2026-11-27
-
-### Prelaunch hardening
+### 2026-11-27 — Prelaunch hardening
 - **Read-only ledger audit (PRE-007).** `wallet.ledger_audit` reports unbalanced transactions, wallet balance drift against the sum of entries, and reversals that are not the exact negation of the original; `ledger_audit_job` runs it daily (00:20 Tehran) and logs `LEDGER AUDIT FAILED` as an error (alert on it). It never writes. Tests on SQLite plus a real-PostgreSQL check after concurrent refunds.
 - **Ledger/payment invariants in the database (PRE-007).** Baseline (pre-release, edited in place) adds `ck_ledger_entries_amount_nonzero`, `ck_ledger_transactions_not_self_reversal`, `ck_payments_amount_positive`, `ck_payments_status_valid`, `ck_wallets_status_valid`, and on PostgreSQL a deferred constraint trigger `ledger_entries_balanced` that rejects, at COMMIT, any ledger transaction whose entries do not sum to zero. `tests/postgres/test_ledger_db_constraints.py` proves each guard against a real PostgreSQL built from the baseline. Recreate pre-release development databases from the baseline.
 - **Reproducible install (PRE-011).** New `release.yml`: pushing a plain `vX.Y.Z` tag runs `scripts/check_release_version.py` (tag must equal the canonical API version) and publishes a GitHub Release with `get.sh`, `melorin.sh` and `SHA256SUMS`. Both READMEs now show download -> `sha256sum -c` -> `get.sh --ref vX.Y.Z` instead of piping `main`. `get.sh` already refuses moving `main` once a tag exists. No tag has been created yet: tagging `v0.1.0` is the owner's release decision.
@@ -128,9 +138,7 @@ release-oriented summary. The project is pre-release: breaking changes are allow
 - Eighth pass (V-022 remainder, V01 V-21/V-22 regressions): the grace-credit sweep now also refuses a receipt whose uploader network (keyed HMAC tag of the IPv4 / IPv6 /64, never the raw address; website sessions only, because a bot session arrives from the bot container) already holds `max_open_per_origin` (default 2) open provisional credits or a revoked one (`origin_open_limit`, `origin_revoked_before`), closing the "fresh account bypasses the per-user guard" gap; admin panel field added. A known duplicate-image verdict now wins over `ocr_pending`, and the receipt tests no longer depend on `tesseract` being installed (conftest forces the OCR engine off).
 - Ninth pass (V-023/V-024, no Docker daemon was available to run containers, so only statically verifiable parts were done): Postgres, Redis and both web containers now drop every capability (`cap_drop: [ALL]`, plus only the documented `cap_add` set), refuse privilege gain, and the web containers run with a read-only root and tmpfs for nginx state; the bridge subnet is `MELORIN_SUBNET` (default `172.28.0.0/16`) and the installer picks the first candidate that overlaps no host route and writes the matching `MELORIN_TRUSTED_PROXY_IPS`; a weekly Trivy workflow (`image-scan.yml`) reports fixable HIGH/CRITICAL findings in the pinned base images next to Dependabot's digest bumps. Not done on purpose: swapping nginx for `nginx-unprivileged` (no digest could be resolved offline) and narrowing `env_file: .env` per service (every service validates the full production settings, so it needs a live Compose run). `docker compose up` on a real host is the first test of the cap sets.
 
-## [Unreleased] - 2026-11-18
-
-### Security / reliability
+### 2026-11-18 — Security / reliability
 - Local rate-limit fallback is bounded (monotonic clock, per-key window, sweep, 10,000-key cap) (audit M-04).
 - `/health` reports `rate_limit: fail_closed` in staging/production when Redis is down (M-11).
 

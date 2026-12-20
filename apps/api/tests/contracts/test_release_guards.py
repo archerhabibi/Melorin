@@ -72,6 +72,19 @@ def test_dockerfile_guard_flags_tooling_in_runtime_stage():
     assert guard.api_dockerfile_problems("FROM python:3.12\n")  # single stage is rejected
 
 
+def test_release_workflow_requires_main_ancestry_and_exact_sha_successful_ci():
+    import yaml
+
+    workflow = yaml.load((ROOT / ".github/workflows/release.yml").read_text(), Loader=yaml.BaseLoader)
+    assert workflow["on"]["push"]["tags"] == ["v*"]  # broad trigger; the strict vX.Y.Z guard runs inside the job
+    steps = workflow["jobs"]["release"]["steps"]
+    gate = next(step for step in steps if step.get("name") == "Require a tested main commit")["run"]
+    assert 'git merge-base --is-ancestor "$SHA" origin/main' in gate
+    assert "runs?head_sha=${SHA}&status=completed" in gate
+    assert '.head_sha == $sha and .event == "push" and .conclusion == "success"' in gate
+    assert 'test "$count" -gt 0' in gate
+
+
 def test_pin_images_finds_every_image_and_skips_stage_aliases(tmp_path):
     pin = _load_script("pin_images")
     (tmp_path / "apps/x").mkdir(parents=True)

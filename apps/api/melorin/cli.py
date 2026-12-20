@@ -10,7 +10,7 @@ import getpass
 
 from sqlalchemy import select
 
-from melorin.core.config import get_settings
+from melorin.core.config import get_settings, is_placeholder_value
 from melorin.core.db import session_factory
 from melorin.core.security import hash_password
 from melorin.core.crypto import encrypt
@@ -40,7 +40,11 @@ async def bootstrap() -> None:
             f"MELORIN_BOOTSTRAP_ADMIN_EMAIL is not accepted by the login validator ({exc}). "
             "Use a real address on a public domain (not .test/.local/.invalid/.example)."
         ) from exc
-    if len(settings.bootstrap_admin_password) < 24 or settings.bootstrap_admin_password in {"change-me-now", "password"}:
+    if (
+        len(settings.bootstrap_admin_password) < 24
+        or settings.bootstrap_admin_password in {"change-me-now", "password"}
+        or is_placeholder_value(settings.bootstrap_admin_password)
+    ):
         raise SystemExit("MELORIN_BOOTSTRAP_ADMIN_PASSWORD must be a strong one-time credential")
     totp_secret = (settings.bootstrap_admin_totp_secret or "").strip().upper()
     try:

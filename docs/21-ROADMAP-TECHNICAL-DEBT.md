@@ -253,6 +253,15 @@ Status verified against the current code, not the audit text.
 - [x] E. decided: session proof + last-method guard for accounts with no password and no e-mail (docs/06-ARCHITECTURE-DECISIONS.md); a stronger proof is future work
 - [x] F. README.fa.md has no matching identity row, nothing to mirror
 
+## Decisions for the 0.x line (2026-12-20)
+Taken by Claude on the owner's instruction to decide for the best design; revisit each before 1.0.0.
+- **Reseller API path.** Kept as `/api/v1/reseller-api/v1/...` in 0.1.0 (5 of 414 paths). The reseller API is a separately versioned contract; renaming it is a breaking change that cannot be exercised live here (renewal and bot flows are not covered by the live smoke), so it is not done in the release candidate. Candidate for a MINOR release (marked **Breaking**) before 1.0.0.
+- **`reseller/api_keys.rotate` on a `disabled` key** returns a new `active` key. Only the store owner manages the store's keys (`OwnerCtx`; no admin-side suspension exists), so this is the owner's own action, not an escalation. If admin-side suspension of reseller keys is ever added, make `rotate` refuse (or inherit `disabled`) in the same change.
+- **Provisional receipt approval** (`payments/provisional.py`): the `blocked` mark is sticky since the first commit of the feature; kept (a human review is the intended outcome). The duplicate-reference check sees only a store's last 400 payments; the feature is off by default. Document, do not change, in 0.1.0.
+- **Git history is not rewritten.** gitleaks found no real secret; the repository stays public, so forks and caches already hold the history and a force-push would not un-publish it, while it would break PR links and Dependabot. Rotate an operational identifier instead if it ever matters.
+- **Dependabot after the release:** first the 17-package Python group (#252), then react (#248), then each major on its own with every gate green; Node 25 is not an LTS and is skipped.
+- **Part of a larger project:** Melorin stays self-contained. Integrate through its HTTP API (OpenAPI snapshot and the generated `@melorin/api-client`) and webhooks, not by importing internals; the import-linter contracts keep the module boundaries.
+
 ## Cannot be verified here
 Docker/Compose (no docker on the test server), real Telegram bots, payment gateways, PasarGuard, TLS/Caddy.
 

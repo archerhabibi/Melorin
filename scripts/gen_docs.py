@@ -124,7 +124,7 @@ def test_counts() -> tuple[int, int]:
     files = sorted((API / "tests").rglob("test_*.py"))
     funcs = 0
     for f in files:
-        for node in ast.walk(ast.parse(f.read_text())):
+        for node in ast.walk(ast.parse(f.read_text(), filename=str(f))):
             if isinstance(
                 node, (ast.FunctionDef, ast.AsyncFunctionDef)
             ) and node.name.startswith("test_"):

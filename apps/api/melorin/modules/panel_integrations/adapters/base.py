@@ -29,6 +29,7 @@ class AccountSpec:
     max_devices: int | None = None
     note: str | None = None
     owner: str | None = None  # panel admin that must own the new account (PasarGuard: the store's Operator admin)
+    operation_id: str | None = None  # stable idempotency key (usually the Melorin order UUID) across provisioning retries
 
 
 @dataclass

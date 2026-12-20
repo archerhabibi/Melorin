@@ -1,8 +1,56 @@
 # تست، کیفیت و انتشار / Testing, Quality & Release
 
 > **وضعیت / Status:** مرجع جاری / Current canonical
-> **آخرین بازبینی / Last review:** 2026-11-16
+> **آخرین بازبینی / Last review:** 2026-12-19
 > **فهرست / Index:** [00](00-DOCUMENTATION-INDEX.md)
+
+## ارزیابی فعلی انتشار / Current release assessment — 2026-12-20
+
+**تصمیم فعلی: نسخهٔ `v0.1.0` با merge شاخهٔ `release/v0.1.0-prep` (PR #262) به `main` و زدن تگ `v0.1.0` روی commit سبز `main` منتشر می‌شود؛ مالک شمارهٔ نسخه را تأیید کرده است.** وضعیت نهایی را GitHub Release و `CHANGELOG.md` ثبت می‌کنند. این ارزیابی شواهد قابل مشاهده را در تاریخ بالا ثبت می‌کند؛ سبز بودن CI به‌تنهایی تأیید عملیاتی نیست.
+
+### شواهد تأییدشده
+- نسخهٔ API: `0.1.0` در `apps/api/pyproject.toml`؛ نسخه‌های بعدی طبق SemVer (بخش «نسخه‌گذاری و فرایند انتشار» همین سند). پیش از این release تگ `vX.Y.Z` وجود نداشت؛ `docs-history-2026-10-22` و `pre-cleanup-2026-10-22` فقط snapshotهای تاریخی مستنداتند.
+- CI: اجرای push و pull_request روی commit کاندید با `quality-suite`، `postgres-lane`، `web-e2e` و `quality` سبز است؛ merge فقط با CI سبز انجام می‌شود.
+- مایگریشن: `make migration-smoke` روی دیتابیس خالی (`0001`→`0005`، یک head) و `alembic check` (در CI) بدون تفاوت با مدل‌ها. دیتابیس زنده پیش از این release روی `0004_store_logos` است؛ `0005_upstream_bot_ops` فقط یک ستون nullable (`orders.panel_operation_state`) اضافه می‌کند.
+- Backup/restore: `make e2e-restore-full` (با `E2E_EXTERNAL_PROXY=1`) روی استک Docker جدا «E2E FULL OK» داد (2026-12-20): `--keep-previous` با `--commit` و `--rollback`، رد بستهٔ خراب و بستهٔ امضاشده با کلید بیگانه، و ریستور روی «سرور جدید» (کلیدهای تازه، روی همان میزبان).
+- آزمون دستی مالک (2026-12-20؛ گزارش مالک، نه خروجی خودکار): ساخت پنل، سه محصول و بسته؛ فعال‌سازی کارت‌به‌کارت؛ شارژ حساب تلگرام، ارسال تصویر رسید و تأیید دستی؛ خرید؛ تمدید؛ دکمه‌های ربات تلگرام؛ backup و restore.
+- Deploy: اجرای دستی `50519410583` روی `c05ffc44` موفق شد. اجراهای خودکار پیش از آن در مرحلهٔ «Check the deploy configuration and SSH reachability» شکست خورده بودند (تنظیمات/SSH، نه کد). تا زمان نگارش، اجرای خودکار بعد از آن اصلاح دیده نشده است؛ از این پس هر CI سبز روی `main` خودکار استک زنده را به‌روز می‌کند.
+- امنیت وابستگی‌ها و اسرار: `gitleaks` روی کل تاریخچه ۵ مورد داد که همه false positive بودند (`.gitleaksignore`)؛ `pip-audit` (requirements و requirements-dev) و `npm audit` (هر دو اپ وب) آسیب‌پذیری شناخته‌شده‌ای نشان ندادند.
+- Branch protection روی `main`: check الزامی `quality` است و همهٔ lane‌ها (`quality-suite`، `postgres-lane`، `web-e2e`) را الزامی می‌کند (با API بررسی شد).
+- بازبینی کد: مسیرهای تازهٔ لوگوی فروشگاه، migration `0004` و reconciliation پنل ایستا بازبینی شده‌اند و بازبینی خودکار الگوهای پرخطر (TLS، shell، SQL رشته‌ای، مقایسهٔ رازها) یافتهٔ تازه‌ای نداشت؛ این‌ها جایگزین بازبینی کامل همهٔ ماژول‌ها نیستند.
+
+### موارد باز (مانع این release نیستند)
+1. **اثبات‌نشده:** Sandbox یا درگاه واقعی زرین‌پال، ورود با تلگرام، لوگوی فروشگاه روی نصب زنده (تست‌های unit/service/HTTP پوشش می‌دهند)، ارسال Off-site/S3، بازیابی روی میزبان فیزیکی جدا و ارسال موفق Alert.
+2. **نقش محیط:** سند پذیرش Staging، `MELORIN_ENV=production` را روی میزبانی با برچسب Staging ثبت کرده است؛ نقش واقعی محیط باید مشخص شود.
+3. **بازبینی ریسک‌محور:** ledgerهای referral و loyalty، consolidation حساب‌ها، بقیهٔ ماژول‌های panelops، فرانت‌اند و adapterهای پنل هنوز بازبینی عمیق نشده‌اند.
+4. **وابستگی‌ها:** ارتقاهای Major بعد از release و هر کدام جداگانه (ترتیب در `docs/21-ROADMAP-TECHNICAL-DEBT.md`).
+5. **GitHub:** روشن‌بودن Private vulnerability reporting (مورد اشاره در `SECURITY.md`) باید تأیید شود.
+
+### دامنهٔ انتشار
+این مخزن یک محصول Self-hosted چندسرویسی است، نه یک کتابخانهٔ Python آمادهٔ انتشار در PyPI. Workflow فعلی GitHub Release، اسکریپت‌های نصب و checksum را منتشر می‌کند؛ انتشار Wheel/Sdist یا انتشار `melorin-api` در PyPI در دامنهٔ این Release نیست و به طراحی Packaging مستقل نیاز دارد.
+
+**Historical note:** ماتریس تفصیلی قدیمی‌تر در ادامهٔ این سند، شواهد تا 2026-11-16 را منعکس می‌کند و سابقهٔ تاریخی است؛ برای تصمیم فعلی باید این ارزیابی و سند پذیرش Staging مورخ 2026-12-19 خوانده شوند.
+
+## نسخه‌گذاری و فرایند انتشار / Versioning & release process
+
+**تصمیم مالک (2026-12-20):** نخستین release با نام `v0.1.0` منتشر می‌شود و از آن به بعد نسخه‌ها طبق [Semantic Versioning](https://semver.org) و به قالب `vMAJOR.MINOR.PATCH` شماره‌گذاری می‌شوند.
+
+| نسخه | معنی |
+|---|---|
+| `v0.1.0` | نخستین release |
+| `v0.1.1` | فقط رفع باگ و رفع امنیتی؛ بدون قابلیت جدید، بدون تغییر قرارداد API |
+| `v0.2.0`، `v0.3.0` | قابلیت جدید و توسعهٔ بیشتر؛ تا پیش از 1.0.0 تنها جایی که تغییر ناسازگار مجاز است، و همیشه با برچسب **Breaking** در `CHANGELOG.md` |
+| `v1.0.0` | نخستین نسخهٔ پایدار و رسمی؛ از آن به بعد تغییر ناسازگار فقط با افزایش MAJOR |
+
+قواعد:
+1. تگ دقیقاً `vX.Y.Z` است (بدون پسوند مثل `-rc1`). `scripts/check_release_version.py` آن را با `[project].version` در `apps/api/pyproject.toml` (نسخهٔ canonical) تطبیق می‌دهد و `release.yml` فقط روی SHA‌ای اجرا می‌شود که CI سبز دارد.
+2. مایگریشن‌های Alembic فقط رو به جلو هستند؛ revision منتشرشده هرگز ویرایش نمی‌شود و اصلاح یعنی revision جدید.
+3. هر release: نسخه را در `pyproject.toml` بالا ببر ← `python scripts/gen_api_client.py` و `python scripts/gen_docs.py` ← ورودی `## [X.Y.Z] - YYYY-MM-DD` در `CHANGELOG.md` ← PR با CI سبز ← merge ← تگ `vX.Y.Z` روی commit سبز `main` ← تماشای `release.yml`.
+4. فقط آخرین خط release پشتیبانی می‌شود (`SECURITY.md`)؛ پس PATCHها از `main` بریده می‌شوند.
+
+**Owner decision (2026-12-20):** the first release is `v0.1.0`; later versions follow Semantic Versioning (`vMAJOR.MINOR.PATCH`). PATCH (`v0.1.1`) = bug and security fixes only; MINOR (`v0.2.0`, `v0.3.0`) = new features and, before 1.0.0, the only place a breaking change may ship, always listed as **Breaking** in `CHANGELOG.md`; `v1.0.0` = the first stable release, after which a breaking change needs a MAJOR bump.
+
+Steps for every release: bump `[project].version` in `apps/api/pyproject.toml`, rerun `python scripts/gen_api_client.py` and `python scripts/gen_docs.py`, add a `## [X.Y.Z] - YYYY-MM-DD` entry to `CHANGELOG.md`, open a PR with green CI, merge, then tag `vX.Y.Z` on the green `main` commit. Tags are plain `vX.Y.Z` (no `-rc` suffix; `scripts/check_release_version.py` refuses anything else). Alembic migrations are forward-only: a released revision is never edited. Only the latest release line is supported (`SECURITY.md`), so PATCH releases are cut from `main`.
 
 ## بخش فارسی
 

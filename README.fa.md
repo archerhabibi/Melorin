@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-پلتفرم فروش و مدیریت VPN: فروشگاه اصلی، فروشگاه نمایندگان، ربات‌های تلگرام، پنل ادمین و API مرکزی (FastAPI، PostgreSQL، Redis؛ فرانت React). معماری Modular Monolith. **منتشر نشده است.**
+پلتفرم فروش و مدیریت VPN: فروشگاه اصلی، فروشگاه نمایندگان، ربات‌های تلگرام، پنل ادمین و API مرکزی (FastAPI، PostgreSQL، Redis؛ فرانت React). معماری Modular Monolith. **نسخهٔ 0.1.0 (نخستین release).**
 
 ## شروع سریع
 
@@ -10,11 +10,11 @@
 
 پروداکشن (سرور تازهٔ Ubuntu 22.04+ / Debian 12+ با root و ۴ گیگ رم): یک خط؛ پرچم‌ها (`install --yes`، `doctor`، `--external-proxy`) در docs/18.
 
-نصب تکرارپذیر: از tag انتشار استفاده کنید، نه از `main` متحرک. نصب‌کننده و `SHA256SUMS` را از release گیت‌هاب بگیرید، تأیید کنید و سپس با همان tag اجرا کنید (`vX.Y.Z` را جایگزین کنید؛ تا قبل از اولین release از `--commit <SHA ۴۰ کاراکتری>` استفاده کنید):
+نصب تکرارپذیر: از tag انتشار استفاده کنید، نه از `main` متحرک. نصب‌کننده و `SHA256SUMS` را از release گیت‌هاب بگیرید، تأیید کنید و سپس با همان tag اجرا کنید (نخستین نسخه `v0.1.0` است؛ وقتی نسخهٔ جدیدتری آمد tag را عوض کنید):
 
 ```bash
-TAG=vX.Y.Z
-BASE=https://github.com/archerhabibi/melorin-py/releases/download/$TAG
+TAG=v0.1.0
+BASE=https://github.com/archerhabibi/Melorin/releases/download/$TAG
 curl -fsSLO $BASE/get.sh && curl -fsSLO $BASE/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS && sudo bash get.sh --ref $TAG
 ```
@@ -22,7 +22,7 @@ sha256sum -c --ignore-missing SHA256SUMS && sudo bash get.sh --ref $TAG
 توسعه / از روی clone:
 
 ```bash
-git clone https://github.com/archerhabibi/melorin-py.git && cd melorin-py
+git clone https://github.com/archerhabibi/Melorin.git && cd Melorin
 sudo bash melorin.sh install        # production install from a clone (docs/18)
 # development
 cd apps/api && python -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
@@ -36,7 +36,7 @@ alembic upgrade head && pytest -q
 - سرور پیشنهادی: 4 GB RAM (بودجهٔ حافظهٔ compose برابر 3584 MiB). با پراکسی خارجی: `EXTERNAL_PROXY=true` و `127.0.0.1:18080`: `docker compose -f docker-compose.yml -f docker-compose.external.yml up -d --build`.
 - مراحل دستی: `alembic upgrade head` سپس Admin bootstrap (ساخت اولین ادمین) و افزودن پنل‌ها/روش‌های پرداخت در Admin panel؛ ابزارهای اختیاری (S3، ورود Google/Telegram) در اسناد زیر.
 
-- پایگاه داده: baseline مهاجرت تغییر کرد (جدول جدید `refund_operations`)؛ دیتابیس توسعهٔ قبل از انتشار را از نو و با `alembic upgrade head` روی پایگاه خالی بسازید.
+- پایگاه داده: baseline مهاجرت (`0001_initial_baseline`) در دورهٔ پیش از انتشار درجا ویرایش می‌شد؛ دیتابیس توسعهٔ ساخته‌شده قبل از v0.1.0 را از نو و با `alembic upgrade head` روی پایگاه خالی بسازید. از v0.1.0 به بعد baseline دوباره ویرایش نمی‌شود و هر تغییر طرح، یک مایگریشن جدیدِ روبه‌جلو است.
 - استرداد (Refund): استرداد درگاه یک گردش پایدار است (ثبت عملیات ← تماس با درگاه بدون قفل ← معکوس‌سازی دفتر کل). `refund_recovery_job` موارد نیمه‌کاره را ترمیم می‌کند و روش‌های بدون استرداد خودکار (کارت‌به‌کارت) به `manual_review` می‌روند. جزئیات: [docs/15](docs/15-PAYMENTS-WALLET-FINANCE.md).
 - گیت کیفیت: `make guards`. `npm audit` برای وابستگی‌های runtime روی `high` و برای ابزار توسعه روی `critical` مسدودکننده است (ADR-R2 در [docs/06](docs/06-ARCHITECTURE-DECISIONS.md)). E2E مرورگر یک job اجباری CI است.
 
@@ -60,3 +60,7 @@ alembic upgrade head && pytest -q
 ## مشارکت
 
 [CONTRIBUTING.md](CONTRIBUTING.md). نسخهٔ کامل قبلی README در [docs/01-PRODUCT-OVERVIEW.md](docs/01-PRODUCT-OVERVIEW.md) حفظ شده است.
+
+## مجوز
+
+اختصاصی و **با حفظ همهٔ حقوق** (متن کامل در [LICENSE](LICENSE)، متن انگلیسی معتبر است). کد برای خواندن عمومی است ولی متن‌باز نیست و خواندنش هیچ حقی برای استفاده، کپی، تغییر، میزبانی یا بازتوزیع نمی‌دهد. استفاده فقط با مجوز کتبی جداگانه از مالک ممکن است. وابستگی‌های شخص ثالث مجوز خودشان را دارند.

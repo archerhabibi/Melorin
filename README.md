@@ -2,7 +2,7 @@
 
 [فارسی](README.fa.md)
 
-VPN sales and management platform: main store, reseller stores, Telegram bots, admin panel and a central API (FastAPI, PostgreSQL, Redis; React front ends). Modular Monolith. **Unreleased.**
+VPN sales and management platform: main store, reseller stores, Telegram bots, admin panel and a central API (FastAPI, PostgreSQL, Redis; React front ends). Modular Monolith. **Version 0.1.0 (first release).**
 
 ## Quick start
 
@@ -10,11 +10,11 @@ Prerequisites: Docker with Compose v2 (production) or Python 3.12 + Node 22 + Po
 
 Production (a fresh Ubuntu 22.04+/Debian 12+ server, as root; 4 GB RAM): one line, see docs/18 for flags (`install --yes`, `doctor`, `--external-proxy`).
 
-Reproducible install: use a release tag, never the moving `main`. Download the installer and `SHA256SUMS` from the GitHub release, verify, then run it pinned to that tag (replace `vX.Y.Z`; before the first release exists, use `--commit <40-char SHA>` instead):
+Reproducible install: use a release tag, never the moving `main`. Download the installer and `SHA256SUMS` from the GitHub release, verify, then run it pinned to that tag (the first release is `v0.1.0`; use a newer tag once one exists):
 
 ```bash
-TAG=vX.Y.Z
-BASE=https://github.com/archerhabibi/melorin-py/releases/download/$TAG
+TAG=v0.1.0
+BASE=https://github.com/archerhabibi/Melorin/releases/download/$TAG
 curl -fsSLO $BASE/get.sh && curl -fsSLO $BASE/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS && sudo bash get.sh --ref $TAG
 ```
@@ -22,7 +22,7 @@ sha256sum -c --ignore-missing SHA256SUMS && sudo bash get.sh --ref $TAG
 Development / from a clone:
 
 ```bash
-git clone https://github.com/archerhabibi/melorin-py.git && cd melorin-py
+git clone https://github.com/archerhabibi/Melorin.git && cd Melorin
 sudo bash melorin.sh install        # production install from a clone (docs/18)
 # development
 cd apps/api && python -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
@@ -36,7 +36,7 @@ Full install, deployment, backup/restore and local development: [docs/18-OPERATI
 - Recommended server: 4 GB RAM (the compose memory budget is 3584 MiB). With an external reverse proxy use `EXTERNAL_PROXY=true` and bind to `127.0.0.1:18080`: `docker compose -f docker-compose.yml -f docker-compose.external.yml up -d --build`.
 - Manual steps: `alembic upgrade head`, then the Admin bootstrap (create the first admin) and add panels / payment methods in the Admin panel; optional integrations (S3 backups, Google/Telegram login) are described in the docs below.
 
-- Database: this release changed the Alembic baseline (new `refund_operations` table). A pre-release development database must be recreated from the baseline (`alembic upgrade head` on an empty DB).
+- Database: during pre-release development the Alembic baseline (`0001_initial_baseline`) was edited in place, so a development database created before v0.1.0 must be recreated (`alembic upgrade head` on an empty DB). From v0.1.0 on the baseline is not edited again: every schema change is a new forward migration.
 - Refunds: gateway refunds run as a durable workflow (claim -> gateway call without locks -> ledger reversal); the worker's `refund_recovery_job` repairs interrupted ones, and providers without refund support (manual card) end in `manual_review`. Details: [docs/15-PAYMENTS-WALLET-FINANCE.md](docs/15-PAYMENTS-WALLET-FINANCE.md).
 - Quality gate: `make guards` / `scripts/run_quality_gate.sh`. `npm audit` blocks runtime dependencies at `high` and dev tooling at `critical` (ADR-R2 in [docs/06](docs/06-ARCHITECTURE-DECISIONS.md)). Browser E2E (`e2e/`) is a blocking CI job.
 
@@ -60,3 +60,7 @@ All reference documents are bilingual (Persian first, then English). Start at [d
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). The previous long README is preserved in [docs/01-PRODUCT-OVERVIEW.md](docs/01-PRODUCT-OVERVIEW.md).
+
+## License
+
+Proprietary, **all rights reserved** (see [LICENSE](LICENSE)). The source is public so it can be read; it is not open source, and reading it grants no right to use, copy, modify, host or redistribute it. Use needs a separate written license from the owner. Third-party dependencies keep their own licenses.

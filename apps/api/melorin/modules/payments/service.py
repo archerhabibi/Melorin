@@ -3,7 +3,7 @@ import json
 import logging
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -649,6 +649,16 @@ def _recon_state(p: Payment) -> dict:
 
 def _recon_due(p: Payment, now: dt.datetime) -> bool:
     st = _recon_state(p)
+    next_at = st.get("next_at")
+    if next_at:
+        try:
+            due_at = dt.datetime.fromisoformat(next_at)
+        except ValueError:
+            due_at = None
+        if due_at is not None:
+            if due_at.tzinfo is None:
+                due_at = due_at.replace(tzinfo=dt.UTC)
+            return now >= due_at
     last = st.get("last_at")
     if not last:
         return True
@@ -673,12 +683,31 @@ async def reconcile_pending_gateway_payments(session: AsyncSession, *, limit: in
     """
     now = utcnow()
     out = {"checked": 0, "verified": 0, "failed": 0, "needs_review": 0, "pending": 0, "errors": 0}
+    # Query the due timestamp in SQL. Filtering only the oldest `limit * 4` rows in Python can starve newer
+    # due payments behind a large backlog of older rows still inside exponential backoff. Missing next_at is
+    # treated as due so rows written before this field existed remain eligible.
+    next_at = Payment.meta["reconciliation"]["next_at"].as_string()
+    last_at = Payment.meta["reconciliation"]["last_at"].as_string()
+    count = Payment.meta["reconciliation"]["count"].as_integer()
+    # Backward compatibility: old rows have last_at/count but no next_at. Translate their existing
+    # exponential backoff into SQL predicates, otherwise the same oldest legacy rows could occupy every batch.
+    legacy_due = [and_(next_at.is_(None), last_at.is_(None))]
+    for attempts in range(6):
+        wait = min(RECON_BACKOFF_BASE * (2**attempts), RECON_BACKOFF_MAX)
+        count_match = or_(count.is_(None), count <= 0) if attempts == 0 else count == attempts
+        legacy_due.append(and_(next_at.is_(None), count_match, last_at <= (now - wait).isoformat()))
+    legacy_due.append(and_(next_at.is_(None), count >= 6, last_at <= (now - RECON_BACKOFF_MAX).isoformat()))
     ids = (
         await session.scalars(
             select(Payment.id)
-            .where(Payment.status == P.PENDING, Payment.external_ref.is_not(None), Payment.created_at < now - RECON_MIN_AGE)
-            .order_by(Payment.created_at)
-            .limit(limit * 4)
+            .where(
+                Payment.status == P.PENDING,
+                Payment.external_ref.is_not(None),
+                Payment.created_at < now - RECON_MIN_AGE,
+                or_(next_at <= now.isoformat(), *legacy_due),
+            )
+            .order_by(Payment.created_at, Payment.id)
+            .limit(limit)
         )
     ).all()
     for pid in ids:
@@ -704,7 +733,9 @@ async def reconcile_pending_gateway_payments(session: AsyncSession, *, limit: in
             await session.rollback()
             continue
         st = _recon_state(p)
-        st.update(last_at=now.isoformat(), count=int(st.get("count", 0)) + 1)
+        count = int(st.get("count", 0)) + 1
+        wait = min(RECON_BACKOFF_BASE * (2 ** min(count, 10)), RECON_BACKOFF_MAX)
+        st.update(last_at=now.isoformat(), count=count, next_at=(now + wait).isoformat())
         p.meta = {**meta, "reconciliation": st}
         provider, store_id, ref, age = (
             p.provider,
@@ -747,6 +778,23 @@ async def reconcile_pending_gateway_payments(session: AsyncSession, *, limit: in
             await _flag_needs_review(session, pid, reason=f"provider_status={status}" if status != "IN_BANK" else "stale_in_bank")
             out["needs_review"] += 1
     return out
+
+
+async def reconciliation_backlog(session: AsyncSession, now: dt.datetime | None = None) -> dict[str, int]:
+    """Count unresolved gateway payments for worker metrics; status is read from the durable Payment rows."""
+    now = now or utcnow()
+    rows = (
+        await session.execute(
+            select(Payment.created_at, Payment.meta).where(Payment.status == P.PENDING, Payment.external_ref.is_not(None))
+        )
+    ).all()
+    needs_review = stale_pending = 0
+    for created_at, meta in rows:
+        state = (meta or {}).get("reconciliation") or {}
+        needs_review += int(bool(state.get("needs_review")))
+        created_at = created_at if created_at.tzinfo else created_at.replace(tzinfo=dt.UTC)
+        stale_pending += int(now - created_at >= RECON_STALE_AFTER)
+    return {"needs_review": needs_review, "stale_pending": stale_pending}
 
 
 async def _flag_needs_review(session: AsyncSession, payment_id: uuid.UUID, *, reason: str) -> None:

@@ -70,3 +70,31 @@ CI-green; the open items above are release-blockers only insofar as they need
 real-provider sandbox evidence (AUD-006) and a production deploy path
 (AUD-005). The owner decides when to start the release process; no production
 deploy was made.
+
+
+## Addendum — 2026-12-06 (follow-up PR #225)
+
+The 2026-11-26 report above remains the historical result of the original 46-PR audit chain. The following follow-up work is not part of that merge count and is tracked in the current open PR #225 (audit/financial-reliability-hardening), base main.
+
+### Verified code changes
+
+- Payment reconciliation selects due work by due-time predicates (including legacy exponential-backoff rows) to avoid starvation; reconciliation backlog/manual-review/stale-pending metrics and worker alerts are added.
+- Ledger audit now paginates stably instead of stopping at the first 100 rows; daily audit consumes all pages and financial findings emit metrics/alerts.
+- Upstream-bot purchase and paid-renewal state now has an order-scoped PostgreSQL journal (orders.panel_operation_state, Alembic 0002_upstream_bot_ops). Intent is committed before the provider confirmation click; delayed responses can be reconciled after Redis flush/worker restart without another charge. Redis remains the lock/cache. Journal/provider/bot/username mismatches fail closed; provisioning clears the journal atomically with account-reference and completion persistence.
+- Release workflow now triggers on v*, then enforces canonical vX.Y.Z, ancestry from main, and a successful completed CI push run for the exact tagged SHA.
+- Source secret scanning excludes the local .venv; ADRs I68/I69 and the integration/DevOps reports are updated.
+
+### Follow-up verification
+
+- Full non-integration SQLite suite: 3,449 passed, 56 skipped.
+- Focused PostgreSQL suite: 84 passed. Migration/upgrade tests: 3 passed. Integration suite with temporary PostgreSQL 16 + Redis 7: 14 passed, 2 skipped.
+- mypy: 401 source files, no issues. make lint, make guards and source secret scan passed.
+- Previous PR head 351b428750ef2c4fdf1ed611d8f9a5d14b45b251 passed both push and pull-request CI. GitHub Actions for the latest head 92d01b73542a9874f2463300ba01e71323604166 were still in progress at the time of this addendum; do not treat them as green until their final conclusions are read.
+
+### Still not release-ready
+
+- No real Telegram, Zarinpal, Sanaei or PasarGuard sandbox transaction was run; provider-side behaviour still requires controlled staging verification.
+- Off-host restore drill 46453660091 skipped because its offsite storage/identity secrets were missing. A real isolated restore from an offsite archive remains open.
+- Deploy pre-check run 47086060908 failed on an SSH host-key mismatch. Verify the remote fingerprint independently before updating DEPLOY_KNOWN_HOSTS; do not disable strict host checking.
+- License selection remains an owner decision; privacy policy and terms must be verified before SaaS go-live.
+- The last provisioning retry-safety follow-up adds two integration regressions; the 29-test provisioning service module passes locally. GitHub CI for the updated source head must still complete before merge. No merge, tag/release, production deploy or production data migration was performed.

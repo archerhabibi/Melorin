@@ -266,6 +266,79 @@ async def test_retry_after_a_transient_failure_succeeds_without_duplicate_accoun
         assert len(panel.created) == 1 and order.last_error is None
 
 
+async def test_upstream_bot_purchase_retry_reuses_the_username_from_its_durable_journal(panel_factory):
+    async with open_session() as s:
+        w = await _world(s)
+        order = await s.get(Order, w["order"].id)
+        w["panel"].kind = "upstream_bot"
+        pinned_username = "upstream_m_P00001_abc1"
+        order.panel_operation_state = {
+            "provider": "upstream_bot",
+            "bot": "ajdarnetplusbot",
+            "username": pinned_username,
+            "state": {"status": "pending", "started": 1, "after_id": 0},
+        }
+        await s.commit()
+        panel = panel_factory(ScriptedPanel([PanelError(ErrorKind.UNKNOWN, "purchase confirmation timed out")]))
+        panel.kind = "upstream_bot"
+
+        assert await vpn.provision_order(s, order.id) == "retry_scheduled"
+        archived = await s.scalar(select(VpnAccount).where(VpnAccount.status == "archived"))
+        assert archived is not None and archived.username != pinned_username
+        assert order.panel_operation_state["username"] == pinned_username
+
+        assert await vpn.provision_order(s, order.id) == "completed"
+        assert len(panel.created) == 1 and panel.created[0].username == pinned_username
+        assert panel.created[0].operation_id == str(order.id)
+        active = await s.scalar(select(VpnAccount).where(VpnAccount.status == "active", VpnAccount.order_id == order.id))
+        assert active is not None and active.username == pinned_username
+        assert order.panel_operation_state is None
+
+
+async def test_unresolved_upstream_bot_journal_cannot_be_reallocated_to_a_different_provider(panel_factory):
+    async with open_session() as s:
+        w = await _world(s)
+        order = await s.get(Order, w["order"].id)
+        order.panel_operation_state = {
+            "provider": "upstream_bot",
+            "bot": "ajdarnetplusbot",
+            "username": "upstream_m_P00001_abc3",
+            "state": {"status": "pending", "started": 1, "after_id": 0},
+        }
+        await s.commit()
+        panel = panel_factory(ScriptedPanel())
+        panel.kind = "mock"  # allocation moved away from the provider holding the uncertain purchase
+
+        assert await vpn.provision_order(s, order.id) == "needs_review"
+        assert order.needs_review is True and order.status == "provisioning_failed"
+        assert panel.created == []
+        assert await wallet.find_tx(s, f"order:{order.id}:refund") is None
+
+
+async def test_unresolved_upstream_bot_purchase_goes_to_review_instead_of_auto_refund(panel_factory):
+    async with open_session() as s:
+        w = await _world(s)
+        order = await s.get(Order, w["order"].id)
+        w["panel"].kind = "upstream_bot"
+        order.panel_operation_state = {
+            "provider": "upstream_bot",
+            "bot": "ajdarnetplusbot",
+            "username": "upstream_m_P00001_abc2",
+            "state": {"status": "pending", "started": 1, "after_id": 0},
+        }
+        await s.commit()
+        panel = panel_factory(ScriptedPanel([PanelError(ErrorKind.UNKNOWN, "purchase outcome still unknown")] * 4))
+        panel.kind = "upstream_bot"
+
+        results = [await vpn.provision_order(s, order.id) for _ in range(4)]
+        assert results == ["retry_scheduled", "retry_scheduled", "retry_scheduled", "needs_review"]
+        assert order.status == "provisioning_failed" and order.needs_review is True
+        await s.refresh(w["wallet"])
+        assert w["wallet"].balance == 0  # keep the customer's debit while provider payment is ambiguous
+        assert await wallet.find_tx(s, f"order:{order.id}:refund") is None
+        assert panel.created == []
+
+
 async def test_exhausted_retries_trigger_an_automatic_refund_and_an_admin_notification(panel_factory):
     async with open_session() as s:
         w = await _world(s)

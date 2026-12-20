@@ -185,6 +185,9 @@ def test_m76_alert_rules_exist_with_severity_and_summary():
         "MelorinProvisioningFailures",
         "MelorinResellerBotUnhealthy",
         "MelorinBackupStale",
+        "MelorinPaymentReconciliationNeedsReview",
+        "MelorinPaymentReconciliationStalePending",
+        "MelorinFinancialAuditFailed",
     ):
         assert name in rules, name
         assert rules[name]["labels"]["severity"] in {"warning", "critical"}

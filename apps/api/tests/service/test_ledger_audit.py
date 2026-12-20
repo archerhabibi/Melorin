@@ -47,6 +47,20 @@ async def test_unbalanced_history_is_reported():
         assert out["ok"] is False and out["unbalanced_transactions"] == [(str(tx.id), 7)]
 
 
+async def test_ledger_audit_pages_past_the_first_hundred_unbalanced_transactions():
+    async with open_session() as s:
+        rows = [LedgerTransaction(kind="audit", idempotency_key=f"audit-page:{i}", currency="IRT") for i in range(101)]
+        s.add_all(rows)
+        await s.flush()
+        s.add_all([LedgerEntry(transaction_id=row.id, account="rogue", wallet_id=None, amount=1) for row in rows])
+        await s.commit()
+        first = await wallet.ledger_audit(s, limit=100, offset=0)
+        second = await wallet.ledger_audit(s, limit=100, offset=100)
+        assert len(first["unbalanced_transactions"]) == 100
+        assert len(second["unbalanced_transactions"]) == 1
+        assert first["unbalanced_transactions"][0][0] != second["unbalanced_transactions"][0][0]
+
+
 async def test_reversal_that_is_not_the_exact_negation_is_reported():
     async with open_session() as s:
         store, user, w, tx = await _fund(s, 5_000)

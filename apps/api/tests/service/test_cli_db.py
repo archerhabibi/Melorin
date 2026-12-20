@@ -117,6 +117,7 @@ async def test_bootstrap_refuses_an_unusable_store_name_before_touching_the_data
         ({"bootstrap_admin_email": ""}, "are required"),
         ({"bootstrap_admin_password": ""}, "are required"),
         ({"bootstrap_admin_password": "short"}, "strong one-time"),
+        ({"bootstrap_admin_password": "replace-with-a-long-random-password"}, "strong one-time"),  # .env.example value
         ({"bootstrap_admin_totp_secret": ""}, "TOTP_SECRET is required"),
         ({"bootstrap_admin_totp_secret": "TOOSHORT"}, "TOTP_SECRET is required"),
         ({"bootstrap_admin_totp_secret": "1" * 16}, "TOTP_SECRET is required"),  # not valid base32

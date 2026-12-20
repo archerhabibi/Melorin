@@ -139,7 +139,9 @@ async def test_guards_block_amount_cap_exposure_and_revoked_customers():
         q = (await c.get(f"{ADMIN}/stores/{main.id}/receipt-review", headers=admin)).json()
         assert q["waiting"][0]["block"] == "over_amount_cap"
         await _enable(c, admin, main.id, max_amount_rial=5_000_000)
-        async with maker() as s:  # the blocked marker is informational: raising the cap releases it
+        # the blocked marker is sticky (a human review clears it): clear it by hand,
+        # then the next sweep approves under the raised cap
+        async with maker() as s:
             p = await s.get(Payment, uuid.UUID(pid))
             p.meta = {**p.meta, "provisional": None}
             await s.commit()

@@ -100,3 +100,19 @@ This run does **not** prove that the latest deployment succeeded. The owner has 
 The owner-reported core business flows (panel/catalog/package setup, manual receipt payment, purchase, renewal, Telegram interactions, backup and restore) are recorded as passing. The staging infrastructure and health checks were also observed healthy at the time of review.
 
 No version tag or GitHub Release is created by this record. The planned small changes should be completed first; then update this file with their test evidence, confirm a successful deployment of the exact candidate commit, close or explicitly accept the remaining release risks, and only then prepare the first release.
+
+
+## 8. Post-review update — 2026-12-19
+
+The following observations were made after the initial record above; they do not upgrade any owner-reported item into an independently witnessed test.
+
+| Item | Post-review observation |
+|---|---|
+| Repository main | `c05ffc44f1492d656c107d2cbe7debd05cda5b8e` |
+| CI | Run [CI #2822](https://github.com/archerhabibi/melorin-py/actions/runs/50509024723) completed successfully; all four jobs (`quality-suite`, `postgres-lane`, `web-e2e`, `quality`) passed for the current main commit. |
+| Server checkout | The application checkout at `/opt/melorin` was at `f35d14ec77a6ff57a3ccff68cdac879f49d81763`, not the current main commit. The difference includes the store-logo feature and migration `0004_store_logos`. |
+| Running containers | The inspected API, worker and main Telegram containers were running; Docker health alone does not establish that they run the current main commit. |
+| Latest Deploy | [Deploy #208](https://github.com/archerhabibi/melorin-py/actions/runs/50510839805) failed at SSH reachability. The deploy step was skipped; no successful deployment of the current main commit is evidenced. |
+| Release tags | No semantic version tag (for example `v0.1.0`) was present. The two existing tags are historical documentation snapshots. |
+
+No production/staging configuration, running container, database, secret, or service was changed during this review.

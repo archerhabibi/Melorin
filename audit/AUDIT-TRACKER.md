@@ -3,6 +3,9 @@
 ## Decisions
 | Date | Decision | By |
 |---|---|---|
+| 2026-12-06 | INT-015: upstream-bot purchases and paid renewals use the order-scoped PostgreSQL journal; retry reuses the journaled account username, unresolved orders cannot switch providers, and paid purchases go to review, not auto-refund. Redis is cache/lock only. Migration 0002_upstream_bot_ops; PostgreSQL restart/Redis-flush tests cover no-duplicate recovery. | AI-04 |
+| 2026-12-06 | OPS-004: release workflow now triggers on v*, enforces canonical vX.Y.Z, requires a main-ancestry commit and a successful completed CI push run for the exact tag SHA. | AI-07 |
+| 2026-12-06 | PR #225 (92d01b7) carries financial queue/ledger/alerts, upstream-bot operation durability and release provenance hardening. Local full suite, focused PostgreSQL, migration, integration, mypy, lint, guards and secret scan pass; GitHub CI for this exact head is still running. No merge, release or production deploy was performed. | AI-00 |
 | 2026-11-29 | Pre-release architecture review added at `audit/PRELAUNCH-ARCHITECTURE-REVIEW.fa.md`; license selection is intentionally deferred by the owner. CI's stable `quality` context aggregates backend, PostgreSQL and browser lanes and passed on PR #217. | AI-00 |
 | 2026-11-29 | Zarinpal adapter now performs read-only `inquiry.json` status queries with strict response validation; scheduled callback-loss reconciliation remains an open follow-up. | AI-00 |\n| 2026-11-29 | Receipt OCR now rejects malformed, animated and oversized image headers before invoking an engine; skipped receipts remain human-reviewable and do not consume the vision budget. | AI-00 |
 | 2026-11-22 | Project is unreleased with no users: breaking changes and redesign are allowed; the single Alembic baseline may be regenerated. | Owner |
@@ -58,10 +61,10 @@
 | AI-01 | 3 | BE-001 fixed (PR #161); BE-002 through BE-012 fixed in follow-ups; broader business-logic review continues |
 | AI-02 | 3 | SEC-001 through SEC-005 fixed; authorization matrix test added; 9 `PENDING` bounds closed; broader security review continues |
 | AI-03 | 3 | DB-001..DB-007 fixed; order, bank-SMS and consolidation/refund concurrency tested; broader ledger reconciliation and CHECK constraints still to review |
-| AI-04 | 3 | INT-001..INT-014 fixed; Zarinpal provider inquiry and OCR pixel/frame guard added in pre-release follow-ups; scheduled callback-loss reconciliation, per-process OCR memory ceiling, remaining panel paths, bank SMS and Redis durability still open |
+| AI-04 | 3 | INT-001..INT-015 fixed; Zarinpal provider inquiry and OCR pixel/frame guard added in pre-release follow-ups; real provider sandbox verification, per-process OCR memory ceiling, remaining panel paths and bank-SMS review remain open; Redis durability for paid upstream-bot operations is now closed |
 | AI-05 | 3 | FE-001..FE-008 addressed; the reconciled recovery and atomic retry follow-ups are included in the integration branch; frontend audit continues |
 | AI-06 | 3 | WRK-001 and WRK-002 fixed; worker and bot review continues |
-| AI-07 | 3 | OPS-001 through OPS-003 fixed; CI and operations review continues |
+| AI-07 | 3 | OPS-001 through OPS-004 fixed; off-host restore evidence, SSH host fingerprint verification and wider release/operations review remain open |
 | AI-08 | 5 | QA-001..QA-006 fixed; broader test strategy, integration and performance review continues |
 
 ## Scope / ownership exceptions

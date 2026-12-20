@@ -1,0 +1,12 @@
+# Reviewed gitleaks findings over the full git history (2026-12-19, release/v0.1.0-prep): all false positives.
+# Format: <commit>:<file>:<rule>:<line> (gitleaks fingerprint). A real finding must NOT be listed here: rotate the secret instead.
+# type annotation `key: Ed25519PrivateKey | Ed25519PublicKey` in a function signature; no key material
+08bd89ce925da87931f1e162c6c47c962d74f4ab:apps/api/melorin/backup/signing.py:generic-api-key:40
+# type annotation `key: Ed25519PrivateKey | Ed25519PublicKey` in a function signature; no key material
+d4aea99a93b9bcae256da629c829e9182fbb193c:apps/api/melorin/backup/signing.py:generic-api-key:40
+# example Idempotency-Key header value in a spec snippet
+83f189f3b6927d0ed8e180f25c31c7890dbd73c5:specifications/00-product-requirements.md:generic-api-key:334
+# prose comment ("never the DB password, JWT/encryption keys"), not a value
+052e6eea4275a6197d0bc4895e1546f9c9cbab7f:docker-compose.yml:generic-api-key:74
+# prose comment ("never the DB password, JWT/encryption keys"), not a value
+61c263a1e0c9f5d610d24e8985870ecabda100e1:docker-compose.yml:generic-api-key:74

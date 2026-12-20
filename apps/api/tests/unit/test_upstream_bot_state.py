@@ -75,6 +75,26 @@ async def test_inactive_or_other_chat_lease_cannot_change_state(monkeypatch):
     assert await store.get("name") is None
 
 
+async def test_name_taken_uses_the_same_local_fallback_as_get_after_redis_flush(monkeypatch):
+    class EmptyRedis:
+        async def get(self, key):
+            return None
+
+        async def scan_iter(self, pattern):
+            if False:
+                yield pattern
+
+    store = state._Store("redis-flush-fallback")
+    key = store._k("melorin-user")
+    state._MEM[key] = json.dumps({"status": "active", "ref": "upstream-account"})
+    monkeypatch.setattr(state, "_redis", lambda: EmptyRedis())
+    try:
+        assert (await store.get("melorin-user"))["ref"] == "upstream-account"
+        assert await store.name_taken("upstream-account") is True
+    finally:
+        state._MEM.pop(key, None)
+
+
 async def test_failed_name_scan_does_not_treat_a_mapping_as_free(monkeypatch):
     class OfflineRedis:
         async def scan_iter(self, pattern):
