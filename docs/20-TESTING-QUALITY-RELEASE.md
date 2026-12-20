@@ -31,6 +31,27 @@
 
 **Historical note:** ماتریس تفصیلی قدیمی‌تر در ادامهٔ این سند، شواهد تا 2026-11-16 را منعکس می‌کند و سابقهٔ تاریخی است؛ برای تصمیم فعلی باید این ارزیابی و سند پذیرش Staging مورخ 2026-12-19 خوانده شوند.
 
+## نسخه‌گذاری و فرایند انتشار / Versioning & release process
+
+**تصمیم مالک (2026-12-20):** نخستین release با نام `v0.1.0` منتشر می‌شود و از آن به بعد نسخه‌ها طبق [Semantic Versioning](https://semver.org) و به قالب `vMAJOR.MINOR.PATCH` شماره‌گذاری می‌شوند.
+
+| نسخه | معنی |
+|---|---|
+| `v0.1.0` | نخستین release |
+| `v0.1.1` | فقط رفع باگ و رفع امنیتی؛ بدون قابلیت جدید، بدون تغییر قرارداد API |
+| `v0.2.0`، `v0.3.0` | قابلیت جدید و توسعهٔ بیشتر؛ تا پیش از 1.0.0 تنها جایی که تغییر ناسازگار مجاز است، و همیشه با برچسب **Breaking** در `CHANGELOG.md` |
+| `v1.0.0` | نخستین نسخهٔ پایدار و رسمی؛ از آن به بعد تغییر ناسازگار فقط با افزایش MAJOR |
+
+قواعد:
+1. تگ دقیقاً `vX.Y.Z` است (بدون پسوند مثل `-rc1`). `scripts/check_release_version.py` آن را با `[project].version` در `apps/api/pyproject.toml` (نسخهٔ canonical) تطبیق می‌دهد و `release.yml` فقط روی SHA‌ای اجرا می‌شود که CI سبز دارد.
+2. مایگریشن‌های Alembic فقط رو به جلو هستند؛ revision منتشرشده هرگز ویرایش نمی‌شود و اصلاح یعنی revision جدید.
+3. هر release: نسخه را در `pyproject.toml` بالا ببر ← `python scripts/gen_api_client.py` و `python scripts/gen_docs.py` ← ورودی `## [X.Y.Z] - YYYY-MM-DD` در `CHANGELOG.md` ← PR با CI سبز ← merge ← تگ `vX.Y.Z` روی commit سبز `main` ← تماشای `release.yml`.
+4. فقط آخرین خط release پشتیبانی می‌شود (`SECURITY.md`)؛ پس PATCHها از `main` بریده می‌شوند.
+
+**Owner decision (2026-12-20):** the first release is `v0.1.0`; later versions follow Semantic Versioning (`vMAJOR.MINOR.PATCH`). PATCH (`v0.1.1`) = bug and security fixes only; MINOR (`v0.2.0`, `v0.3.0`) = new features and, before 1.0.0, the only place a breaking change may ship, always listed as **Breaking** in `CHANGELOG.md`; `v1.0.0` = the first stable release, after which a breaking change needs a MAJOR bump.
+
+Steps for every release: bump `[project].version` in `apps/api/pyproject.toml`, rerun `python scripts/gen_api_client.py` and `python scripts/gen_docs.py`, add a `## [X.Y.Z] - YYYY-MM-DD` entry to `CHANGELOG.md`, open a PR with green CI, merge, then tag `vX.Y.Z` on the green `main` commit. Tags are plain `vX.Y.Z` (no `-rc` suffix; `scripts/check_release_version.py` refuses anything else). Alembic migrations are forward-only: a released revision is never edited. Only the latest release line is supported (`SECURITY.md`), so PATCH releases are cut from `main`.
+
 ## بخش فارسی
 
 **هدف:** تست‌ها، CI، کیفیت و شواهد انتشار.
