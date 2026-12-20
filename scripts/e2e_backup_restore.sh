@@ -16,8 +16,10 @@
 # another MELORIN_ENCRYPTION_KEY / MELORIN_JWT_SECRET, bundle given with --from and the operator's old identity (the backup's key must
 # land in MELORIN_ENCRYPTION_KEY_PREVIOUS, the signing secret must come back, the undo point must open with the new identity). About 15 more minutes: every restore restarts the whole front.
 # Needs docker + docker compose + openssl + age-keygen + rsync + python3 (cryptography) on the host, free ports 80/443 (the restore
-# starts the whole front, caddy included) and about 4 GB of RAM / 10 minutes for the image builds. Nothing outside the temp directory
-# and its own compose project is touched.
+# starts the whole front, caddy included) and about 4 GB of RAM / 10 minutes for the image builds.
+# E2E_EXTERNAL_PROXY=1 runs the same scenarios in the external-proxy install mode instead (no caddy; api/store_web/admin_web are published on
+# 127.0.0.1:18000/18080/18081), so the test can run next to a live stack that owns 80/443. Use COMPOSE_PARALLEL_LIMIT=1 on a small host.
+# Nothing outside the temp directory and its own compose project is touched.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -42,6 +44,11 @@ rsync -a --exclude .git --exclude node_modules --exclude .hypothesis --exclude .
 # a restrictive umask on the host would make infra files unreadable for the non-root users inside the images (alertmanager runs as nobody)
 chmod -R go+rX "$WORK"
 cd "$WORK"
+if [ "${E2E_EXTERNAL_PROXY:-0}" = 1 ]; then
+  # melorin.sh reads the install mode from $APP_DIR/var (not copied above): external proxy = no caddy, no 80/443
+  mkdir -p var
+  printf 'EXTERNAL_PROXY=true\n' > var/install-mode
+fi
 
 step "generating a throw-away .env and age key"
 PW="$(openssl rand -hex 16)"
