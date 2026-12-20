@@ -8,16 +8,28 @@
 
 پیش‌نیاز: Docker با Compose v2 (پروداکشن) یا Python 3.12 + Node 22 + PostgreSQL + Redis (توسعه).
 
-پروداکشن (سرور تازهٔ Ubuntu 22.04+ / Debian 12+ با root و ۴ گیگ رم): یک خط؛ پرچم‌ها (`install --yes`، `doctor`، `--external-proxy`) در docs/18.
-
-نصب تکرارپذیر: از tag انتشار استفاده کنید، نه از `main` متحرک. نصب‌کننده و `SHA256SUMS` را از release گیت‌هاب بگیرید، تأیید کنید و سپس با همان tag اجرا کنید (نخستین نسخه `v0.1.0` است؛ وقتی نسخهٔ جدیدتری آمد tag را عوض کنید):
+پروداکشن (سرور تازهٔ Ubuntu 22.04+ / Debian 12+ با ۴ گیگ رم؛ با root یا با کاربر دارای sudo اجرا کنید: نصاب خودش sudo می‌خواهد). ابتدا رکورد A هر دو دامنه (فروشگاه و ادمین) را به آی‌پی سرور بدهید (نصاب آن‌ها را بررسی می‌کند)، سپس یک خط:
 
 ```bash
-TAG=v0.1.0
-BASE=https://github.com/archerhabibi/Melorin/releases/download/$TAG
-curl -fsSLO $BASE/get.sh && curl -fsSLO $BASE/SHA256SUMS
-sha256sum -c --ignore-missing SHA256SUMS && sudo bash get.sh --ref $TAG
+bash <(curl -fsSL https://github.com/archerhabibi/Melorin/releases/latest/download/get.sh)
 ```
+
+این دستور جدیدترین **release** را نصب می‌کند (نه `main` متحرک)، پروژه را در `/opt/melorin` می‌گذارد، دستور `melorin` را می‌سازد و منو را باز می‌کند: گزینهٔ **1) Install** را بزنید. در پایان نصاب رمز یک‌بارمصرف ادمین و seed مربوط به TOTP را چاپ می‌کند؛ همان لحظه هر دو را ذخیره کنید. نصب بدون سؤال (اتوماسیون، cloud-init) و بررسی فقط‌خواندنی سرور:
+
+```bash
+export MAIN_BOT_TOKEN='123456:ABC...'   # اختیاری؛ توکن را هرگز روی خط فرمان نگذارید
+bash <(curl -fsSL https://github.com/archerhabibi/Melorin/releases/latest/download/get.sh) \
+  install --domain shop.example.com --admin-domain admin.example.com --email you@example.com --yes
+bash <(curl -fsSL https://github.com/archerhabibi/Melorin/releases/latest/download/get.sh) doctor   # فقط بررسی: هیچ جزء ملورینی نصب نمی‌کند
+```
+
+نصب تکرارپذیر (برای پروداکشن پیشنهاد می‌شود): یک release مشخص را پین کنید و پیش از اجرا checksum آن را تأیید کنید؛ اگر تأیید شکست بخورد چیزی اجرا نمی‌شود. نخستین نسخه `v0.1.0` است؛ وقتی نسخهٔ جدیدتری آمد tag را عوض کنید:
+
+```bash
+TAG=v0.1.0; B=https://github.com/archerhabibi/Melorin/releases/download/$TAG; ( cd "$(mktemp -d)" && curl -fsSLO "$B/get.sh" -O "$B/SHA256SUMS" && sha256sum -c --ignore-missing SHA256SUMS && bash get.sh --ref "$TAG" )
+```
+
+برای پین‌کردن دقیق commit هم، `--commit <SHA کامل ۴۰ حرفی>` را اضافه کنید (برای `v0.1.0` برابر `651b3267bb899c2d19b3d38885bcf9c3f349f7ae` است). همهٔ پرچم‌ها (`install --yes`، `doctor`، `--external-proxy`، `--ref`، `--commit`): docs/18.
 
 توسعه / از روی clone:
 
