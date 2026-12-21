@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 HOST_KEYS = ("domain", "admin_domain")  # the store (sales site) and the admin panel
 ENV_NAMES = {"domain": "MELORIN_DOMAIN", "admin_domain": "MELORIN_ADMIN_DOMAIN"}  # the ``.env`` line each one lives on
@@ -41,3 +42,32 @@ def parse_host(value: object) -> dict[str, str]:
             raise ValueError(f"host.{key} is not a valid host name")
         host[key] = value[key]
     return host
+
+
+DOMAIN_CHOICES = ("keep", "backup")  # keep = this server's domains stay (the default); backup = the backup's domains are written to .env
+
+
+@dataclass(frozen=True)
+class HostPlan:
+    """What a restore does about the domains. ``action``: ``unknown`` (nothing to compare: the backup records no domain, or this server has
+    none), ``same`` (nothing to decide), or the choice that was made while they differ (``keep`` or ``backup``)."""
+
+    action: str
+    backup: dict[str, str] = field(default_factory=dict)
+    server: dict[str, str] = field(default_factory=dict)
+    env_updates: dict[str, str] = field(default_factory=dict)
+
+
+def plan_hosts(backup: Mapping[str, str], server: Mapping[str, str], choice: str = "keep") -> HostPlan:
+    """Compare the backup's domains with this server's. Only a name both sides know can differ; when none does, nothing is asked and
+    this server's stay. ``env_updates`` is empty unless the backup's are chosen, and then holds only the names that differ."""
+    if choice not in DOMAIN_CHOICES:
+        raise ValueError(f"domain choice must be one of {', '.join(DOMAIN_CHOICES)}, got {choice!r}")
+    known = [key for key in HOST_KEYS if key in backup and key in server]
+    if not known:
+        return HostPlan("unknown", dict(backup), dict(server))
+    differing = [key for key in known if backup[key] != server[key]]
+    if not differing:
+        return HostPlan("same", dict(backup), dict(server))
+    updates = {ENV_NAMES[key]: backup[key] for key in differing} if choice == "backup" else {}
+    return HostPlan(choice, dict(backup), dict(server), updates)
