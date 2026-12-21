@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# Moving to a new server: the guided path (`melorin move`, menu Backups -> 6) and the "what now" box after a restore of a backup that
+# came from another server.
+#
+# The guide never reaches into the OLD server: it prints the commands to run there and waits. On THIS server it asks for the two files
+# and then calls the normal restore with --start-paused, so the domain choice, the checks and the way back are the restore's own.
+#
+# A backup does NOT carry .env: only the data-encryption key(s), the signing secret and (on request) the domains are taken over. The bot
+# token and the other settings typed into the old .env have to be set here, and the guide says so before anything is stopped.
+#
+# Sourced by melorin.sh after lib/backup_cli.sh (do_restore, bk_path, bk_is_tty, bk_ssh_addr), lib/backup_domains.sh and
+# lib/backup_pause.sh. installed, env_get, server_ip, do_status, info, ok, warn, err and APP_DIR are melorin.sh's.
+
+BK_MOVE_DIR="${BK_MOVE_DIR:-/root/melorin-move}"   # where the guide expects the two files from the old server
+
+bk_rule() { printf '  %s\n' "--------------------------------------------------------------------------------"; }
+bk_move_title() { echo; bk_rule; printf '  %s%s%s\n' "${CB:-}" "$1" "${C0:-}"; bk_rule; }
+bk_move_wait() { # bk_move_wait PROMPT -> 1 when the operator wants to stop (q, or end of input)
+  local a
+  read -r -p "$1 (q = stop here): " a || return 1
+  [[ ! "$a" =~ ^[Qq]$ ]]
+}
+bk_secrets_sha() { grep '^AGE-SECRET-KEY-' "$1" 2>/dev/null | sha256sum; }   # compares two key files without ever showing a key
+
+# The newest backup file in the folder: the name carries the UTC time, so the last one by name is the newest (scp resets mtimes).
+# shellcheck disable=SC2012  # our own melorin-<UTC>.mbk.age names: no spaces, no newlines
+bk_move_newest() { ls -1 "$BK_MOVE_DIR"/melorin-*.mbk.age 2>/dev/null | sort | tail -n1; }
+
+bk_move_ask_file() { # bk_move_ask_file LABEL DEFAULT -> prints the absolute path of an existing file; 1 when the operator stops
+  local label="$1" def="$2" c f
+  while true; do
+    read -r -p "$label${def:+ [$def]}: " c || return 1
+    [[ ! "$c" =~ ^[Qq]$ ]] || return 1
+    [ -n "$c" ] || c="$def"
+    [ -n "$c" ] || { warn "Give the path of the file (q = stop here)."; continue; }
+    f="$(bk_path "$c")"
+    if [ -f "$f" ]; then printf '%s\n' "$f"; return 0; fi
+    err "File not found: $f"
+  done
+}
+
+usage_move() {
+  cat <<'HELP'
+melorin move
+  Guided move of a Melorin installation to THIS server: what to run on the old server, how to copy the two files, then a restore that
+  starts paused (the bots and jobs stay down until 'melorin resume'). Needs a terminal.
+  Unattended: melorin restore --from FILE --identity OLD-KEY-FILE --start-paused --yes
+HELP
+}
+
+do_move() {
+  case "${1:-}" in
+    -h|--help|help) usage_move; return 0 ;;
+    "") ;;
+    *) err "unknown option: $1"; usage_move >&2; return 2 ;;
+  esac
+  installed || { err "Not installed yet. Install Melorin on this server first (melorin install), then run: melorin move"; return 1; }
+  if [ "${NONINTERACTIVE:-0}" = 1 ] || ! bk_is_tty; then err "The guide asks questions and needs a terminal."; usage_move >&2; return 2; fi
+
+  local old="" host port from="" idf=""
+  bk_move_title "MOVE FROM ANOTHER SERVER - to this one, in 5 steps"
+  echo "  Before you start:"
+  echo "   - A backup carries the database, the uploaded files and the encryption key, but NOT the .env file. Set here what you set there:"
+  echo "     the bot token (melorin -> 3) Edit .env), and anything you added by hand (payment OCR key, alerts, off-site backup address)."
+  echo "   - Everything on THIS server is replaced by the old server's data."
+  echo
+  read -r -p "Address of the OLD server, to fill in the commands (Enter to skip): " old || return 0
+  if [[ -n "$old" && ! "$old" =~ ^[A-Za-z0-9._:-]+$ ]]; then warn "That is not a host name or an IP address; the commands show OLD-SERVER."; old=""; fi
+  old="${old:-OLD-SERVER}"
+  [[ "$old" != *:* ]] || old="[$old]"
+
+  bk_move_title "Step 1 of 5 - on the OLD server: stop writing, then take the last backup"
+  cat <<EOF
+  Run these on the OLD server. From the first line on, its store, panel and bots are offline: nothing may be written after the backup.
+
+      cd /opt/melorin
+      docker compose stop telegram_main telegram_reseller worker backup api
+      melorin backup now
+      mkdir -p $BK_MOVE_DIR
+      melorin backup download NAME $BK_MOVE_DIR        # NAME: the one 'backup now' printed
+
+  Changed your mind later? On the old server: docker compose start api worker backup telegram_main telegram_reseller
+EOF
+  bk_move_wait "Press Enter when the last backup is made" || return 0
+
+  bk_move_title "Step 2 of 5 - bring the backup file and the old key to THIS server"
+  read -r host port <<<"$(bk_ssh_addr)"
+  cat <<EOF
+  Run these in another terminal on THIS server (ssh asks for the old server's password):
+
+      mkdir -p -m 700 $BK_MOVE_DIR
+      scp 'root@$old:$BK_MOVE_DIR/melorin-*.mbk.age' $BK_MOVE_DIR/
+      scp root@$old:/opt/melorin/secrets/backup/age-identity.txt $BK_MOVE_DIR/
+
+  Or copy both through your computer (WinSCP, FileZilla, scp) into $BK_MOVE_DIR on this server (root@$host, port $port).
+  If you removed the key from the old server, use the copy you saved.
+EOF
+  bk_move_wait "Press Enter when both files are here" || return 0
+
+  bk_move_title "Step 3 of 5 - the two files"
+  from="$(bk_move_ask_file "Backup file" "$(bk_move_newest)")" || { info "Stopped; nothing was changed here."; return 0; }
+  idf="$BK_MOVE_DIR/age-identity.txt"; [ -f "$idf" ] || idf=""
+  idf="$(bk_move_ask_file "Key file of the OLD server" "$idf")" || { info "Stopped; nothing was changed here."; return 0; }
+
+  bk_move_title "Step 4 of 5 - restore (paused: the bots and jobs stay down until you say so)"
+  echo "  The backup is checked first; nothing changes before you type RESTORE. If the old server had other domains you are asked which to keep."
+  BK_NEXT_HOLD=1; BK_NEXT=()
+  if ! do_restore --from "$from" --identity "$idf" --start-paused; then
+    BK_NEXT_HOLD=0
+    echo; warn "The restore did not finish (the reason is above). The old server can be started again with the command from step 1."
+    return 1
+  fi
+  BK_NEXT_HOLD=0
+  # a cancelled restore returns non-zero above; a finished one has left what the box needs
+  [ "${#BK_NEXT[@]}" -gt 0 ] || return 0
+
+  bk_move_title "Step 5 of 5 - health check"
+  do_status
+  bk_next_steps "${BK_NEXT[@]}"
+}
+
+# Called by the restore when it succeeded: shows the box for a backup that came from another server (or a paused restore), or keeps the
+# facts for the guide, which shows it after its health check.
+bk_next_offer() { # bk_next_offer IDENTITY PAUSED KEY_ACTION
+  local idf="$1" paused="$2" key_action="$3" own="$APP_DIR/secrets/backup/age-identity.txt" foreign_key=0 added=0
+  [ "$key_action" != add_previous ] || added=1
+  if [ -s "$own" ] && [ "$(bk_secrets_sha "$idf")" != "$(bk_secrets_sha "$own")" ]; then foreign_key=1; fi
+  [ "$paused" = 1 ] || [ "$added" = 1 ] || [ "$foreign_key" = 1 ] || return 0
+  if [ "${BK_NEXT_HOLD:-0}" = 1 ]; then BK_NEXT=("$idf" "$paused" "$added" "$foreign_key"); return 0; fi
+  bk_next_steps "$idf" "$paused" "$added" "$foreign_key"
+}
+
+bk_next_steps() { # bk_next_steps IDENTITY PAUSED KEY_ADDED FOREIGN_KEY
+  local idf="$1" paused="$2" added="$3" foreign_key="$4" n=0 ip
+  ip="$(server_ip)" || ip=""
+  bk_move_title "WHAT TO DO NOW"
+  bk_step() { n=$((n + 1)); printf '  %s) %s\n' "$n" "$1"; }
+  bk_step "Switch the OLD server off, or keep its bots stopped: two servers on one bot token make Telegram answer 409."
+  bk_step "Point the DNS records here: $(env_get MELORIN_DOMAIN) and $(env_get MELORIN_ADMIN_DOMAIN) -> ${ip:-the public IP of this server}"
+  [ "$paused" != 1 ] || bk_step "Then start the bots and background jobs:   melorin resume"
+  bk_step "Make the first backup from this server:    melorin backup now"
+  if [ "$foreign_key" = 1 ]; then
+    bk_step "Save THIS server's backup key:             melorin backup key"
+    echo "     Keep the old server's key too: the backups made there open only with it."
+    case "$idf" in "$APP_DIR/secrets/backup/"*) ;; *) bk_step "When it is saved elsewhere, remove the copy used here:   rm $idf" ;; esac
+  fi
+  [ "$added" != 1 ] || bk_step "Later, re-encrypt the stored secrets with this server's key:   cd $APP_DIR && docker compose exec api python -m melorin.cli rotate-encryption-key"
+  bk_rule
+  unset -f bk_step
+}

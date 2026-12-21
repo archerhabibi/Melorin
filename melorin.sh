@@ -11,7 +11,7 @@
 #   9) Backups    back up now / list / verify / restore
 #   0) Exit
 #
-# Shortcuts:  melorin install|update|status|doctor|restart|logs|panel|backup|restore|help
+# Shortcuts:  melorin install|update|status|doctor|restart|logs|panel|backup|restore|resume|domain|move|help
 #
 # Unattended install (no questions; for automation, ssh without a terminal, cloud-init):
 #   melorin install --domain shop.example.com --admin-domain admin.example.com --email you@example.com --yes
@@ -43,6 +43,8 @@ fi
 . "$APP_DIR/scripts/lib/backup_pause.sh"
 # shellcheck source=scripts/lib/domain_cmd.sh
 . "$APP_DIR/scripts/lib/domain_cmd.sh"
+# shellcheck source=scripts/lib/backup_move.sh
+. "$APP_DIR/scripts/lib/backup_move.sh"
 REPO_URL="${MELORIN_REPO_URL:-https://github.com/archerhabibi/Melorin.git}"
 LINK="/usr/local/bin/melorin"
 trap ':' INT   # Ctrl-C stops a running child (e.g. logs) but keeps the menu alive
@@ -751,6 +753,7 @@ melorin - manage this Melorin server
   melorin backup [now|list|verify|prune|pin|unpin|download|key]   encrypted backups (melorin backup help)
   melorin restore [NAME|latest] [--from FILE] [--identity FILE] [--yes]   put a backup back (checks first, rolls back on failure)
   melorin resume                start the Telegram bots and background jobs after 'restore --start-paused'
+  melorin move                  guided move of an installation from another server to this one
   melorin domain [show|set]     change the store / admin domain without the menu (melorin domain help)
   melorin restart | logs [service]
 EOF
@@ -809,6 +812,7 @@ case "$cmd" in
   restart) installed && bk_locked bk_restart ;;
   resume)  do_resume "$@"; exit $? ;;
   domain)  do_domain "$@"; exit $? ;;
+  move)    do_move "$@"; exit $? ;;
   logs)    installed && compose logs --tail=150 -f ${1:+"$1"} ;;
   help|-h|--help) usage ;;
   *) usage >&2; exit 2 ;;

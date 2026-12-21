@@ -145,6 +145,7 @@ melorin restore [NAME|latest] [--from FILE] [--identity FILE] [--yes] [--no-safe
                                      make Telegram answer 409). The restore stays pending meanwhile, so it can still be undone.
 melorin restore --status | --commit | --rollback
 melorin resume [--yes] [--keep-previous]   start the bots and jobs after --start-paused
+melorin move                       guided move from another server to this one (menu: Backups -> 6)
 HELP
 }
 
@@ -233,13 +234,17 @@ bk_key_state() { # saved | unconfirmed | stale | removed | missing
   fi
 }
 bk_is_tty() { [ -t 0 ] && [ -t 1 ]; }
-bk_scp_hint() { # the command the operator runs ON THEIR COMPUTER to fetch the key (the address they used to reach this server)
-  local host="" port="" opt="" id="$APP_DIR/secrets/backup/age-identity.txt"
+bk_ssh_addr() { # "HOST PORT": the address the operator used to reach this server
+  local host="" port=""
   if [ -n "${SSH_CONNECTION:-}" ]; then read -r _ _ host port <<<"$SSH_CONNECTION"; fi
   [ -n "$host" ] || host="$(hostname -I 2>/dev/null | awk '{print $1}')"
-  [ -n "$host" ] || host="YOUR-SERVER-ADDRESS"
+  printf '%s %s\n' "${host:-YOUR-SERVER-ADDRESS}" "${port:-22}"
+}
+bk_scp_hint() { # the command the operator runs ON THEIR COMPUTER to fetch the key
+  local host port opt="" id="$APP_DIR/secrets/backup/age-identity.txt"
+  read -r host port <<<"$(bk_ssh_addr)"
   if [[ "$host" == *:* ]]; then host="[$host]"; fi
-  if [ -n "$port" ] && [ "$port" != 22 ]; then opt="-P $port "; fi
+  if [ "$port" != 22 ]; then opt="-P $port "; fi
   printf 'scp %sroot@%s:%s ./age-identity.txt\n' "$opt" "$host" "$id"
 }
 bk_key_status_line() { # one line for `melorin status`
@@ -513,6 +518,7 @@ _do_restore() {
     add_previous) echo "  Encryption    the backup's key will be added to MELORIN_ENCRYPTION_KEY_PREVIOUS" ;;
     unreadable) warn "the encryption key differs and is not in the backup: secrets stored encrypted will be unreadable" ;;
   esac
+  local key_action; key_action="$(printf '%s' "$plan" | bk_json_get key_action)"
   local interactive=1
   if [ "$yes" = 1 ] || [ "${NONINTERACTIVE:-0}" = 1 ]; then interactive=0; fi
   bk_domain_plan "$plan" "$domain" "$skip_dns" "$interactive" || return 1
@@ -560,7 +566,7 @@ _do_restore() {
 
   info "Starting the services (the background jobs wait until the restored data is verified)..."
   if bk_front_start && bk_wait_core_ready "${BK_READY_TIMEOUT:-180}" && bk_engine restore verify-live >/dev/null; then
-    if [ "$paused" = 1 ]; then bk_restore_paused "$out"; return $?; fi
+    if [ "$paused" = 1 ]; then bk_restore_paused "$out" || return $?; bk_next_offer "$idf" 1 "$key_action"; return 0; fi
     if bk_jobs_start; then bk_pause_clear   # the jobs run now: a mark left by an earlier paused restore would only be wrong
     else warn "Some background services did not start; check: melorin status"; fi
     # The data is verified. Now that the jobs run, the full readiness (worker heartbeat included) must follow. If it does not, the data is not
@@ -581,6 +587,7 @@ _do_restore() {
     fi
     local safety; safety="$(printf '%s' "$out" | sed -n 's/^RESULT .*"safety_backup": "\([^"]*\)".*/\1/p')"
     if [ -n "$safety" ]; then info "Undo point: a backup of the state before the restore is $safety (melorin restore $safety)."; fi
+    bk_next_offer "$idf" 0 "$key_action"
     return 0
   fi
   err "The restored system did not become healthy - rolling back."
@@ -676,7 +683,8 @@ backup_menu() {
   while true; do
     echo
     echo "   1) Back up now        2) List backups       3) Verify latest (deep)"
-    echo "   4) Restore a backup   5) Backup key         0) Back"
+    echo "   4) Restore a backup   5) Backup key         6) Move from another server"
+    echo "   0) Back"
     read -r -p "Select: " c || return 0
     case "$c" in
       1) do_backup now; pause ;;
@@ -684,6 +692,7 @@ backup_menu() {
       3) do_backup verify latest --deep; pause ;;
       4) bk_menu_restore; pause ;;
       5) bk_key_menu; pause ;;
+      6) do_move; pause ;;
       0|q|"") return 0 ;;
       *) warn "Invalid choice." ;;
     esac
