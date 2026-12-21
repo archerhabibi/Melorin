@@ -90,6 +90,14 @@ async def test_truncated_bundle_is_refused(env: Env):
     assert exc.value.code in {"bundle_damaged", "decrypt_failed", "bundle_truncated"}
 
 
+async def test_the_backup_notes_the_domains_of_its_server_and_a_backup_without_them_still_opens(env: Env):
+    cfg = dataclasses.replace(env.cfg, host_domain="shop.example.com", host_admin_domain="admin.example.com")
+    noted = read_bundle((await create.create_backup(cfg)).entry.path, env.identity, None, extract_storage=False)
+    assert noted.manifest.host == {"domain": "shop.example.com", "admin_domain": "admin.example.com"}
+    bare = read_bundle((await create.create_backup(env.cfg)).entry.path, env.identity, None, extract_storage=False)
+    assert bare.manifest.host == {}  # an install without a valid domain in its environment (a dev stack, a drill runner) records none
+
+
 async def test_without_keys_flag_leaves_keys_out(env: Env):
     cfg = dataclasses.replace(env.cfg, include_keys=False)
     entry = (await create.create_backup(cfg)).entry

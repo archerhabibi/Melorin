@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from melorin.backup.errors import BackupError
+from melorin.backup.host import parse_host
 
 FORMAT = "melorin-backup"
 FORMAT_VERSION = 2  # 2: the manifest is signed (``manifest.sig``) and carries the checksum of the key file
@@ -64,6 +65,7 @@ class Manifest:
     key_fingerprints: list[str] = field(default_factory=list)  # current key first, then the previous ones
     db_bytes: int = 0  # pg_database_size at backup time: what a restore needs on disk (the dump is compressed; 0 = a bundle without it)
     keys_sha256: str = ""  # sha256 of keys/encryption.json (empty when the bundle carries none): the signature then covers the key file too
+    host: dict[str, str] = field(default_factory=dict)  # optional, no secret: store and admin domain of the server; {} = unknown
     note: str | None = None
     format_version: int = FORMAT_VERSION
 
@@ -116,6 +118,7 @@ class Manifest:
                 key_fingerprints=[str(x) for x in data.get("key_fingerprints", [])],
                 db_bytes=_count(data.get("db_bytes", 0), "db_bytes"),
                 keys_sha256=str(data.get("keys_sha256", "")),
+                host=parse_host(data.get("host", {})),
                 note=None if data.get("note") is None else str(data["note"]),
                 format_version=version,
             )

@@ -312,6 +312,7 @@ async def _create_backup(cfg: BackupConfig, *, kind: str, note: str | None, now:
             keys_sha256=hashlib.sha256(keys_bytes).hexdigest() if keys_bytes is not None else "",
             keys_included=keys_bytes is not None,
             key_fingerprints=prints,
+            host=cfg.host(),
             note=note,
         )
         name = _unique_name(cfg.backup_dir, f"{created:%Y%m%dT%H%M%SZ}")
