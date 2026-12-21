@@ -64,7 +64,7 @@ order() { # order A B -> A appears before B in the log
   local a b; a="$(grep -n -- "$1" "$LOG" | head -n1 | cut -d: -f1)"; b="$(grep -n -- "$2" "$LOG" | head -n1 | cut -d: -f1)"
   [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
 }
-reset() { unset FRONT_RC PLAN_RC APPLY_RC VERIFY_RC ROLLBACK_RC READY_RC JOBS_RC PHASE STATUS_EMPTY APPLY_ENV COMMIT_RC PRE_PHASE; cp "$T/env.orig" .env 2>/dev/null || true; rm -f var/env.before-restore; }
+reset() { unset IMPORT_ERR PLAN_ERR FRONT_RC PLAN_RC APPLY_RC VERIFY_RC ROLLBACK_RC READY_RC JOBS_RC PHASE STATUS_EMPTY APPLY_ENV COMMIT_RC PRE_PHASE; cp "$T/env.orig" .env 2>/dev/null || true; rm -f var/env.before-restore; }
 
 # 1 a refused plan changes nothing: the services are never stopped
 PLAN_RC=2 run do_restore latest --yes
@@ -147,7 +147,11 @@ eval "base_${compose_orig}"
 compose() {
   case "$*" in
     *"cat > "*) echo "compose $*" >> "$LOG"; cat > "$T/incoming"; return 0 ;;
-    *"melorin.backup import"*) echo "compose $*" >> "$LOG"; cat >/dev/null; echo "$fake_import_name"; return 0 ;;
+    *"melorin.backup import"*)
+      echo "compose $*" >> "$LOG"; cat >/dev/null
+      [ -z "${IMPORT_ERR:-}" ] || { echo "error [$IMPORT_ERR]: engine says no" >&2; return 1; }
+      echo "$fake_import_name"; return 0 ;;
+    *"restore plan"*) [ -z "${PLAN_ERR:-}" ] || { echo "compose $*" >> "$LOG"; cat >/dev/null; echo "error [$PLAN_ERR]: engine says no" >&2; return 1; } ;;
   esac
   base_compose "$@"
 }
@@ -327,15 +331,37 @@ run bk_download melorin-20261201T020000Z.mbk.age
   || fail "the download landed in the wrong folder: $(ls "$CALLER" "$APP_DIR")"
 echo "ok 29 backup download without a folder saves into the operator's current folder"; reset
 # 30 the menu understands a name, a bare file name in the operator's folder, and tells a missing path from a missing name
-rm -f "$T/incoming"; ASSUME_YES=1 run bk_menu_restore <<<"rel.age"
+rm -f "$T/incoming"; ASSUME_YES=1 run bk_menu_restore < <(printf 'rel.age\n\n')
 [ "$RC" = 0 ] && cmp -s "$CALLER/rel.age" "$T/incoming" || fail "menu: a file in the operator's folder was not used: $(cat "$LOG" "$T/err.log")"
 reset
 run bk_menu_restore <<<"missing/rel.age"
 grep -q "File not found: $CALLER/missing/rel.age" "$T/err.log" && ! called "compose up" || fail "menu: a missing path must say so: $(cat "$T/err.log")"
 reset
-ASSUME_YES=1 run bk_menu_restore <<<""
+ASSUME_YES=1 run bk_menu_restore < <(printf '\n\n')
 called "restore apply" || fail "menu: Enter must restore the latest backup: $(cat "$LOG")"
 echo "ok 30 the restore menu: file in the current folder, missing path reported, Enter = latest"; reset
+# 30b the menu asks for the key: another server's key file (relative to the operator's folder) reaches the engine
+rm -f "$T/identity.received"; ASSUME_YES=1 run bk_menu_restore < <(printf 'rel.age\nid.txt\n')
+[ "$RC" = 0 ] && cmp -s "$CALLER/id.txt" "$T/identity.received" || fail "menu: the given key file was not used: $(cat "$LOG" "$T/err.log")"
+reset
+ASSUME_YES=1 run bk_menu_restore < <(printf 'rel.age\nnokey.txt\n')
+[ "$RC" = 1 ] && grep -q "not found: $CALLER/nokey.txt" "$T/err.log" && ! called "compose up" && ! called "compose stop" \
+  || fail "menu: a missing key file must stop first and say where it looked: $(cat "$T/err.log")"
+reset
+ASSUME_YES=1 run bk_menu_restore <<<"rel.age"
+! called "compose up" || fail "menu: end of input at the key question must cancel"
+echo "ok 30b the restore menu asks which key and uses it"; reset
+# 30c a key that cannot open the bundle is explained: it is another server's backup, or a key without the verify line
+IMPORT_ERR=identity_mismatch run do_restore --from rel.age --yes
+[ "$RC" = 1 ] && grep -q "ANOTHER server" "$T/err.log" && grep -q "identity_mismatch" "$T/out.log" && ! called "compose stop" \
+  || fail "no explanation for a wrong key on --from: $(cat "$T/err.log" "$T/out.log")"
+PLAN_ERR=identity_mismatch run do_restore latest --yes
+[ "$RC" = 1 ] && grep -q "ANOTHER server" "$T/err.log" && ! called "compose stop" || fail "no explanation for a wrong key at the plan"
+IMPORT_ERR=bundle_unauthentic run do_restore --from rel.age --yes
+grep -q "melorin-backup-verify-key" "$T/err.log" && grep -q "do not restore" "$T/err.log" || fail "no explanation for an untrusted signature"
+IMPORT_ERR=disk_full run do_restore --from rel.age --yes
+[ "$RC" = 1 ] && ! grep -q "ANOTHER server\|verify-key" "$T/err.log" && grep -q "disk_full" "$T/out.log" || fail "another failure must not be blamed on the key"
+echo "ok 30c a wrong or incomplete key is explained, other failures are not blamed on it"; reset
 # 31 the key guide: where the key is, its sha256, the exact scp line for THIS server (address and port the operator used) - never the secret
 rm -f var/backup-key-saved; printf 'AGE-SECRET-KEY-1GUIDE\n' > secrets/backup/age-identity.txt
 SHA="$(sha256sum secrets/backup/age-identity.txt | awk '{print $1}')"

@@ -180,7 +180,7 @@ bk_verify() {
   if [ "$deep" = 1 ] || [ "$drill" = 1 ]; then
     idf="$(bk_identity "$idf")" || return 1
     if [ "$drill" = 1 ]; then args+=(--drill); fi
-    bk_engine_id "$idf" verify "$name" "${args[@]}"
+    bk_opening bk_engine_id "$idf" verify "$name" "${args[@]}"
     return
   fi
   bk_engine verify "$name"
@@ -392,6 +392,32 @@ bk_import() { # bk_import IDENTITY FILE -> prints the catalog name of the import
   [ "$rc" = 0 ] && [ -n "$name" ] && printf '%s\n' "$name"
 }
 
+# What a failed attempt to open a bundle most likely means, in the operator's terms. $1 = the engine's messages, as captured.
+bk_key_hint() {
+  if grep -q '\[identity_mismatch\]' "$1"; then
+    err "This key cannot open that backup. A backup made on ANOTHER server opens only with THAT server's key:"
+    err "  take secrets/backup/age-identity.txt from the old server (or your saved copy), put it on this server, then run"
+    err "  melorin restore --from BACKUP-FILE --identity /path/to/old-age-identity.txt   (menu: give that path as 'Key file')"
+  elif grep -q '\[bundle_unauthentic\]' "$1"; then
+    err "That key file does not vouch for the signature of this backup. If it comes from another server, use that server's"
+    err "  complete key FILE: it has '# melorin-backup-verify-key:' lines that the AGE-SECRET-KEY line alone does not carry."
+    err "  If that does not apply, do not restore this file: it may have been altered."
+  elif grep -q '\[identity_missing\]' "$1"; then
+    err "That is not an age key file (no AGE-SECRET-KEY line). Give the age-identity.txt of the server that made the backup."
+  fi
+}
+# bk_opening COMMAND... : run an engine call that opens a bundle. Its stdout passes through; its messages are shown when it ends,
+# followed on failure by what they mean.
+bk_opening() {
+  local errf rc=0
+  errf="$(mktemp)" || { "$@"; return; }
+  "$@" 2>"$errf" || rc=$?
+  cat "$errf" >&2
+  [ "$rc" = 0 ] || bk_key_hint "$errf"
+  rm -f "$errf"
+  return "$rc"
+}
+
 _do_restore() {
   installed || { err "Not installed yet. Install first (melorin install), then restore."; return 1; }
   local ref="latest" idf="" from="" yes="${ASSUME_YES:-0}" keep_prev=0 action="apply" flags=()
@@ -451,12 +477,12 @@ _do_restore() {
   esac
   if [ -n "$from" ]; then
     info "Importing $from ..."
-    ref="$(bk_import "$idf" "$from")" || { err "Could not import that file (wrong key, or not a Melorin backup)."; return 1; }
+    ref="$(bk_opening bk_import "$idf" "$from")" || { err "Could not import that file (the reason is above). Nothing was changed."; return 1; }
   fi
 
   info "Checking the backup (decrypting and verifying everything; nothing is changed yet)..."
   local plan
-  plan="$(bk_engine_id "$idf" restore plan "$ref" "${flags[@]}")" || { err "The backup was refused (reason above). Nothing was changed."; return 1; }
+  plan="$(bk_opening bk_engine_id "$idf" restore plan "$ref" "${flags[@]}")" || { err "The backup was refused (reason above). Nothing was changed."; return 1; }
   # From here on use the exact file that was just checked and is shown below. `latest` is resolved again by every engine call, and the
   # services keep running while the operator reads the summary: a scheduled backup finishing meanwhile (of the very damage being undone)
   # would otherwise be restored in its place.
@@ -591,14 +617,22 @@ bk_after_crash() {
   return 2
 }
 
-bk_menu_restore() { # asks which backup; a name from the list, or the path of a file (relative paths: from where melorin was started)
-  local c f
+bk_menu_restore() { # asks which backup (a name from the list, or the path of a file) and which key; relative paths: from ORIG_PWD
+  local c f k what="this server's key" args=()
   read -r -p "Backup name (Enter = latest) or the path of a backup file: " c || return 0
-  [ -n "$c" ] || { do_restore latest; return; }
-  f="$(bk_path "$c")"
-  if [ -f "$f" ]; then do_restore --from "$f"
-  elif [[ "$c" == */* ]]; then err "File not found: $f"; err "  (a relative path is taken from the folder you ran melorin in: ${ORIG_PWD:-$PWD})"
-  else do_restore "$c"; fi
+  if [ -z "$c" ]; then args=(latest)
+  else
+    f="$(bk_path "$c")"
+    if [ -f "$f" ]; then args=(--from "$f")
+    elif [[ "$c" == */* ]]; then
+      err "File not found: $f"; err "  (a relative path is taken from the folder you ran melorin in: ${ORIG_PWD:-$PWD})"; return 0
+    else args=("$c"); fi
+  fi
+  echo "A backup made on another server opens only with THAT server's key file (age-identity.txt)."
+  [ -s "$APP_DIR/secrets/backup/age-identity.txt" ] || what="this server has none, so give the path of your copy"
+  read -r -p "Key file (Enter = $what): " k || return 0
+  [ -z "$k" ] || args+=(--identity "$(bk_path "$k")")
+  do_restore "${args[@]}"
 }
 
 backup_menu() {
