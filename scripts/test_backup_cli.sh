@@ -829,5 +829,31 @@ PLAN_OVERRIDE="${PLAN/add_previous/none}" APPLY_ENV="" run do_restore latest --y
 [ "$RC" = 0 ] && [ "$(boxes)" = 1 ] && ! grep -q "rotate-encryption-key" "$T/out.log" && ! grep -q "melorin resume" "$T/out.log" || fail "box for another server's key, not paused (rc=$RC)"
 echo "ok 70 the next steps appear only when they apply"; reset
 
+# 71 the box speaks about the old address only when the system did not end up on it
+PLAN_OVERRIDE="" run do_restore latest --yes --identity "$BK_MOVE_DIR/age-identity.txt"
+grep -q "live events" "$T/out.log" && grep -q "Reseller stores" "$T/out.log" && grep -q "OLD server's accounts" "$T/out.log" \
+  || fail "the box lacks the address / reseller / sign-in lines: $(sed -n '/WHAT TO DO/,$p' "$T/out.log")"
+reset
+PLAN_OVERRIDE="${PLAN/\"add_previous\"/\"add_previous\",
+  \"domain_action\": \"same\"}" run do_restore latest --yes --identity "$BK_MOVE_DIR/age-identity.txt"
+[ "$RC" = 0 ] && [ "$(boxes)" = 1 ] && ! grep -q "live events" "$T/out.log" || fail "same domains must not ask to reconnect anything (rc=$RC)"
+echo "ok 71 reconnect advice only when the address changed"; reset
+
+# 72 a changed store address says what still points at the old one; an admin-only change does not
+NONINTERACTIVE=1 ds --store moved.example.com --skip-dns-check --no-apply
+[ "$RC" = 0 ] && grep -q "live events" "$T/info.log" || fail "a new store address did not mention the panels (rc=$RC)"
+reset
+NONINTERACTIVE=1 ds --admin moved-admin.example.com --skip-dns-check --no-apply
+[ "$RC" = 0 ] && ! grep -q "live events" "$T/info.log" || fail "an admin-only change mentioned the panels (rc=$RC)"
+echo "ok 72 a changed store address names what has to follow"; reset
+
+# 73 melorin install on a paused system would start the bots: refused before anything is asked or run
+eval "$(sed -n '/^do_install() {/,/^}/p' "$SRC/melorin.sh")"
+: > var/paused
+EXTERNAL_PROXY=false OPT_EXT="" ASSUME_YES=1 run do_install
+[ "$RC" = 1 ] && [ ! -s "$LOG" ] && grep -q "PAUSED" "$T/err.log" || fail "install on a paused system (rc=$RC): $(cat "$T/err.log" "$LOG")"
+grep -q '\[ ! -f var/paused \] || fail' "$SRC/scripts/install_server.sh" || fail "install_server.sh lost its pause guard"
+echo "ok 73 no install on a paused system"; reset
+
 rm -f var/backup-key-saved; printf 'AGE-SECRET-KEY-1TEST\n' > secrets/backup/age-identity.txt
 echo "backup CLI tests passed"

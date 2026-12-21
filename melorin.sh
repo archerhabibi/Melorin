@@ -314,6 +314,8 @@ do_install() {
   [ -n "$OPT_EXT" ] && ext="$OPT_EXT"
 
   if installed; then
+    # the installer starts every service: on a paused system that would start the bots the operator is keeping down
+    if bk_paused; then err "This system is PAUSED (bots and background jobs held back after a restore). Run 'melorin resume' first."; return 1; fi
     warn "Melorin is already installed (.env exists); it will never be overwritten."
     if [ "$ASSUME_YES" != 1 ]; then
       confirm "Re-run the installer to repair/re-apply the stack with the existing settings?" n || return 0

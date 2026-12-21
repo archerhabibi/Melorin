@@ -523,6 +523,8 @@ _do_restore() {
   if [ "$yes" = 1 ] || [ "${NONINTERACTIVE:-0}" = 1 ]; then interactive=0; fi
   bk_domain_plan "$plan" "$domain" "$skip_dns" "$interactive" || return 1
   if [ "$BK_DOMAIN" = backup ] && [ -z "$domain" ]; then flags+=(--domain backup); fi   # chosen at the prompt; an explicit --domain is in flags already
+  local same_address=0   # 1: the system ends up on the domains of the server that made the backup (for the next-steps box)
+  case "$(printf '%s' "$plan" | bk_json_get domain_action):$BK_DOMAIN" in same:*|backup:*|keep:backup) same_address=1 ;; esac
   echo
   if [ "$yes" != 1 ]; then
     if [ "${NONINTERACTIVE:-0}" = 1 ]; then err "Refusing to restore without a terminal; add --yes to confirm."; return 1; fi
@@ -566,7 +568,7 @@ _do_restore() {
 
   info "Starting the services (the background jobs wait until the restored data is verified)..."
   if bk_front_start && bk_wait_core_ready "${BK_READY_TIMEOUT:-180}" && bk_engine restore verify-live >/dev/null; then
-    if [ "$paused" = 1 ]; then bk_restore_paused "$out" || return $?; bk_next_offer "$idf" 1 "$key_action"; return 0; fi
+    if [ "$paused" = 1 ]; then bk_restore_paused "$out" || return $?; bk_next_offer "$idf" 1 "$key_action" "$same_address"; return 0; fi
     if bk_jobs_start; then bk_pause_clear   # the jobs run now: a mark left by an earlier paused restore would only be wrong
     else warn "Some background services did not start; check: melorin status"; fi
     # The data is verified. Now that the jobs run, the full readiness (worker heartbeat included) must follow. If it does not, the data is not
@@ -587,7 +589,7 @@ _do_restore() {
     fi
     local safety; safety="$(printf '%s' "$out" | sed -n 's/^RESULT .*"safety_backup": "\([^"]*\)".*/\1/p')"
     if [ -n "$safety" ]; then info "Undo point: a backup of the state before the restore is $safety (melorin restore $safety)."; fi
-    bk_next_offer "$idf" 0 "$key_action"
+    bk_next_offer "$idf" 0 "$key_action" "$same_address"
     return 0
   fi
   err "The restored system did not become healthy - rolling back."

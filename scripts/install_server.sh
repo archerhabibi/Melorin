@@ -80,6 +80,8 @@ if [ ! -d "$APP_DIR/.git" ]; then
   retry 4 5 git clone --quiet "$REPO_URL" "$APP_DIR" || fail "git clone of $REPO_URL failed (network?)."
 fi
 cd "$APP_DIR"
+# The installer starts every service: on a system held back by `melorin restore --start-paused` that would start the bots and jobs.
+[ ! -f var/paused ] || fail "This system is PAUSED (var/paused). Run 'melorin resume' first, then the installer."
 # Permissions are managed here (chmod below); without this git reports every changed mode bit as a local edit.
 git config core.fileMode false
 # Never deploy an unreviewed moving branch. Fetch EVERYTHING (the old `fetch origin main` missed any other branch) and check out the ref.

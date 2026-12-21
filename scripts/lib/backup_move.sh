@@ -122,23 +122,31 @@ EOF
 
 # Called by the restore when it succeeded: shows the box for a backup that came from another server (or a paused restore), or keeps the
 # facts for the guide, which shows it after its health check.
-bk_next_offer() { # bk_next_offer IDENTITY PAUSED KEY_ACTION
-  local idf="$1" paused="$2" key_action="$3" own="$APP_DIR/secrets/backup/age-identity.txt" foreign_key=0 added=0
+bk_next_offer() { # bk_next_offer IDENTITY PAUSED KEY_ACTION SAME_ADDRESS
+  local idf="$1" paused="$2" key_action="$3" same="${4:-0}" own="$APP_DIR/secrets/backup/age-identity.txt" foreign_key=0 added=0
   [ "$key_action" != add_previous ] || added=1
   if [ -s "$own" ] && [ "$(bk_secrets_sha "$idf")" != "$(bk_secrets_sha "$own")" ]; then foreign_key=1; fi
   [ "$paused" = 1 ] || [ "$added" = 1 ] || [ "$foreign_key" = 1 ] || return 0
-  if [ "${BK_NEXT_HOLD:-0}" = 1 ]; then BK_NEXT=("$idf" "$paused" "$added" "$foreign_key"); return 0; fi
-  bk_next_steps "$idf" "$paused" "$added" "$foreign_key"
+  if [ "${BK_NEXT_HOLD:-0}" = 1 ]; then BK_NEXT=("$idf" "$paused" "$added" "$foreign_key" "$same"); return 0; fi
+  bk_next_steps "$idf" "$paused" "$added" "$foreign_key" "$same"
 }
 
-bk_next_steps() { # bk_next_steps IDENTITY PAUSED KEY_ADDED FOREIGN_KEY
-  local idf="$1" paused="$2" added="$3" foreign_key="$4" n=0 ip
+bk_next_steps() { # bk_next_steps IDENTITY PAUSED KEY_ADDED FOREIGN_KEY SAME_ADDRESS
+  local idf="$1" paused="$2" added="$3" foreign_key="$4" same="${5:-0}" n=0 ip
   ip="$(server_ip)" || ip=""
   bk_move_title "WHAT TO DO NOW"
   bk_step() { n=$((n + 1)); printf '  %s) %s\n' "$n" "$1"; }
-  bk_step "Switch the OLD server off, or keep its bots stopped: two servers on one bot token make Telegram answer 409."
+  bk_step "If the OLD server still runs, switch it off or keep its bots stopped: two servers on one bot token make Telegram answer 409."
   bk_step "Point the DNS records here: $(env_get MELORIN_DOMAIN) and $(env_get MELORIN_ADMIN_DOMAIN) -> ${ip:-the public IP of this server}"
+  echo "     Reseller stores with their own domain need those records moved here too."
   [ "$paused" != 1 ] || bk_step "Then start the bots and background jobs:   melorin resume"
+  if [ "$same" != 1 ]; then
+    bk_step "If this address differs from the old server's: reconnect the live events of each PasarGuard panel that uses them"
+    echo "     (admin panel -> the panel -> live events -> rotate secret) and update the payment gateway and Google / Telegram login."
+  fi
+  if [ "$added" = 1 ] || [ "$foreign_key" = 1 ]; then
+    bk_step "Sign in to the admin panel with the OLD server's accounts: its database replaced the one made during this install."
+  fi
   bk_step "Make the first backup from this server:    melorin backup now"
   if [ "$foreign_key" = 1 ]; then
     bk_step "Save THIS server's backup key:             melorin backup key"

@@ -11,12 +11,17 @@
 # set_cors, check_dns, confirm, apply_env, installed, info, ok, warn, err, NONINTERACTIVE and OPT_SKIP_DNS are melorin.sh's.
 
 write_domain() { # write_domain store|admin DOMAIN
+  local was=""
   case "$1" in
-    store) env_set MELORIN_DOMAIN "$2" && env_set MELORIN_STORE_WEB_URL "https://$2" && env_set MELORIN_PUBLIC_API_URL "https://$2" || return 1 ;;
+    store) was="$(env_get MELORIN_DOMAIN)"
+      env_set MELORIN_DOMAIN "$2" && env_set MELORIN_STORE_WEB_URL "https://$2" && env_set MELORIN_PUBLIC_API_URL "https://$2" || return 1 ;;
     admin) env_set MELORIN_ADMIN_DOMAIN "$2" || return 1 ;;
     *) return 2 ;;
   esac
-  set_cors
+  set_cors || return 1
+  # PasarGuard panels were given the old public API address when live events were connected; nothing re-writes it by itself
+  [ -z "$was" ] || [ "$was" = "$2" ] \
+    || info "New store address: reconnect the live events of each PasarGuard panel that uses them (admin panel -> the panel -> live events -> rotate secret), and update whatever knows the old address (payment gateway, Google / Telegram login)."
 }
 
 usage_domain() {
