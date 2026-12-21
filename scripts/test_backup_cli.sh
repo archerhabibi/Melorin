@@ -8,15 +8,29 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 fail() { echo "FAIL: $*"; exit 1; }
 
 APP_DIR="$T/app"; mkdir -p "$APP_DIR/secrets/backup" "$APP_DIR/var"; cd "$APP_DIR"
-printf 'MELORIN_ENCRYPTION_KEY=current\nOTHER=1\n' > .env
+# shellcheck source=lib/common.sh
+. "$SRC/scripts/lib/common.sh"   # valid_domain, the same validator the installer uses
+base_env() { printf 'MELORIN_ENCRYPTION_KEY=current\nOTHER=1\nMELORIN_DOMAIN=new.example.com\nMELORIN_ADMIN_DOMAIN=admin.new.example.com\nMELORIN_STORE_WEB_URL=https://new.example.com\nMELORIN_PUBLIC_API_URL=https://new.example.com\nMELORIN_CORS_ORIGINS=["https://new.example.com","https://admin.new.example.com"]\n' > .env; }   # what the domain tests start from (earlier tests leave .env as they changed it)
+base_env
 printf 'AGE-SECRET-KEY-1TEST\n' > secrets/backup/age-identity.txt
 LOG="$T/calls.log"
 info() { :; }; ok() { echo "$*" >> "$T/ok.log"; }; warn() { echo "$*" >> "$T/warn.log"; }; err() { echo "ERR: $*" >> "$T/err.log"; }; pause() { :; }
 installed() { true; }
 env_set() { sed -i "s|^$1=.*|$1=$2|" .env; grep -q "^$1=" .env || echo "$1=$2" >> .env; }
+env_get() { sed -n "s/^$1=//p" .env | tail -n1; }
+set_cors() { env_set MELORIN_CORS_ORIGINS "[\"https://$(env_get MELORIN_DOMAIN)\",\"https://$(env_get MELORIN_ADMIN_DOMAIN)\"]"; }   # as melorin.sh builds it
+# DNS: this server is $SIP (set it to nothing: no probe answers). The two pairs of names are this server's own (new) and the backup's (old);
+# DNS_NEW / DNS_OLD is the address each pair resolves to (set to nothing: does not resolve).
+server_ip() { [ -n "${SIP-203.0.113.5}" ] && printf '%s' "${SIP-203.0.113.5}"; }
+domain_ip() { case "$1" in
+  new.example.com|admin.new.example.com) printf '%s' "${DNS_NEW-203.0.113.5}" ;;
+  old.example.com|admin.old.example.com) printf '%s' "${DNS_OLD-198.51.100.7}" ;;
+esac; }
 export BK_POLL=0 BK_READY_TIMEOUT=1 BK_JOBS_TIMEOUT=1
 # shellcheck source=lib/backup_cli.sh
 . "$SRC/scripts/lib/backup_cli.sh"
+# shellcheck source=lib/backup_domains.sh
+. "$SRC/scripts/lib/backup_domains.sh"
 
 PLAN='{
   "backup": "melorin-20261202T020000Z.mbk.age",
@@ -39,7 +53,7 @@ compose() { # fake: logs every call, behaviour chosen by scenario variables
       local ph="${PHASE:-none}"   # PHASE: what an interrupted apply left behind; PRE_PHASE: what was pending before this run
       if grep -q "up -d --wait postgres redis" "$LOG" && ! grep -q "restore apply" "$LOG"; then ph="${PRE_PHASE:-none}"; fi
       printf '{\n  "phase": "%s"\n}\n' "$ph" ;;
-    *"restore plan"*) [ "${PLAN_RC:-0}" = 0 ] && printf '%s\n' "$PLAN"; return "${PLAN_RC:-0}" ;;
+    *"restore plan"*) [ "${PLAN_RC:-0}" = 0 ] && printf '%s\n' "${PLAN_OVERRIDE:-$PLAN}"; return "${PLAN_RC:-0}" ;;
     *"restore apply"*)
       if [ "${APPLY_RC:-0}" = 0 ]; then
         printf '%s\n' "${APPLY_ENV-ENV MELORIN_ENCRYPTION_KEY_PREVIOUS=old1,old2}"
@@ -64,7 +78,7 @@ order() { # order A B -> A appears before B in the log
   local a b; a="$(grep -n -- "$1" "$LOG" | head -n1 | cut -d: -f1)"; b="$(grep -n -- "$2" "$LOG" | head -n1 | cut -d: -f1)"
   [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
 }
-reset() { unset IMPORT_ERR PLAN_ERR FRONT_RC PLAN_RC APPLY_RC VERIFY_RC ROLLBACK_RC READY_RC JOBS_RC PHASE STATUS_EMPTY APPLY_ENV COMMIT_RC PRE_PHASE; cp "$T/env.orig" .env 2>/dev/null || true; rm -f var/env.before-restore; }
+reset() { unset IMPORT_ERR PLAN_ERR FRONT_RC PLAN_RC APPLY_RC VERIFY_RC ROLLBACK_RC READY_RC JOBS_RC PHASE STATUS_EMPTY APPLY_ENV COMMIT_RC PRE_PHASE PLAN_OVERRIDE DNS_NEW DNS_OLD SIP; cp "$T/env.orig" .env 2>/dev/null || true; rm -f var/env.before-restore; }
 
 # 1 a refused plan changes nothing: the services are never stopped
 PLAN_RC=2 run do_restore latest --yes
@@ -450,5 +464,117 @@ SHA="$(sha256sum secrets/backup/age-identity.txt | awk '{print $1}')"; bk_key_ma
 run do_backup now
 [ "$RC" = 0 ] && [ ! -s "$T/warn.log" ] || fail "a confirmed key must not be nagged about: $(cat "$T/warn.log")"
 echo "ok 36 a backup reminds about the key until the copy is confirmed"; reset
+# 37.. the domains: the backup remembers the domains of the server it came from; this server's stay unless the backup's are chosen AND can work
+plan_domains() { # plan_domains ACTION BACKUP_DOMAIN SERVER_DOMAIN BACKUP_ADMIN SERVER_ADMIN: the plan as `restore plan` prints it, with the domain fields
+  printf '%s' "$PLAN" | sed '$d' | sed '$s/$/,/'
+  printf '  "domain_action": "%s",\n  "backup_domain": "%s",\n  "server_domain": "%s",\n  "backup_admin_domain": "%s",\n  "server_admin_domain": "%s"\n}\n' "$1" "$2" "$3" "$4" "$5"
+}
+DIFF_PLAN="$(plan_domains keep old.example.com new.example.com admin.old.example.com admin.new.example.com)"
+BACKUP_ENV=$'ENV MELORIN_DOMAIN=old.example.com\nENV MELORIN_ADMIN_DOMAIN=admin.old.example.com'
+domains_untouched() { [ "$(env_get MELORIN_DOMAIN)" = new.example.com ] && [ "$(env_get MELORIN_ADMIN_DOMAIN)" = admin.new.example.com ] && [ "$(env_get MELORIN_STORE_WEB_URL)" = https://new.example.com ]; }
+
+base_env; cp .env "$T/env.orig"
+# 37 equal domains: one line, no question, and the engine is not asked for anything
+PLAN_OVERRIDE="$(plan_domains same new.example.com new.example.com admin.new.example.com admin.new.example.com)" run do_restore latest <<<"RESTORE"
+[ "$RC" = 0 ] || fail "equal domains: restore returned $RC: $(cat "$T/err.log")"
+grep -q "the same as this server's" "$T/out.log" || fail "equal domains: no line saying so"
+grep -q "Which domains" "$T/out.log" && fail "equal domains: a question was asked"
+called "restore apply.*--domain backup" && fail "equal domains: the engine was asked for the backup's domains"
+domains_untouched || fail "equal domains: .env changed"
+echo "ok 37 equal domains: no question, nothing changes"; reset
+
+# 37b an older backup (no domain recorded) and a plan without any domain field: nothing shown, nothing asked
+run do_restore latest <<<"RESTORE"
+[ "$RC" = 0 ] && ! grep -q "Domains" "$T/out.log" || fail "no domain in the plan: something about domains was printed: $(cat "$T/out.log")"
+PLAN_OVERRIDE="$(plan_domains unknown '' new.example.com '' admin.new.example.com)" run do_restore latest <<<"RESTORE"
+[ "$RC" = 0 ] && ! grep -q "Domains" "$T/out.log" && domains_untouched || fail "backup without domains: not silent or .env changed"
+echo "ok 37b a backup that records no domain asks nothing and leaves this server's"; reset
+# 37c asking for the backup's domains when it has none is answered, not silently ignored
+PLAN_OVERRIDE="$(plan_domains unknown '' new.example.com '' admin.new.example.com)" run do_restore latest --yes --domain backup
+[ "$RC" = 0 ] && domains_untouched && grep -q "nothing to compare" "$T/warn.log" || fail "--domain backup without a recorded domain was silent (rc=$RC)"
+echo "ok 37c --domain backup with nothing to compare says so"; reset
+
+# 38 different domains, --yes: this server's stay, both are shown with their DNS state, no question
+PLAN_OVERRIDE="$DIFF_PLAN" DNS_OLD=203.0.113.5 run do_restore latest --yes
+[ "$RC" = 0 ] || fail "different domains with --yes: rc=$RC: $(cat "$T/err.log")"
+grep -q "Which domains" "$T/out.log" && fail "--yes asked which domains"
+grep -q "old.example.com" "$T/out.log" && grep -q "new.example.com" "$T/out.log" && grep -q "points to this server" "$T/out.log" || fail "both domains and their DNS were not shown: $(cat "$T/out.log")"
+grep -q "after the restore: this server's" "$T/out.log" || fail "--yes did not keep this server's domains"
+called "restore apply.*--domain backup" && fail "--yes asked the engine for the backup's domains"
+domains_untouched || fail ".env changed although this server's domains were kept"
+echo "ok 38 different domains + --yes: this server's stay, nothing is asked"; reset
+
+# 39 different domains, the backup's point here, a person is there: asked; 2 takes the backup's and everything that follows from them
+PLAN_OVERRIDE="$DIFF_PLAN" DNS_OLD=203.0.113.5 APPLY_ENV="$BACKUP_ENV" run do_restore latest <<<$'2\nRESTORE'
+[ "$RC" = 0 ] || fail "choosing the backup's domains: rc=$RC: $(cat "$T/err.log")"
+grep -q "Which domains" "$T/out.log" || fail "no question although both choices work"
+called "restore apply.*--domain backup" || fail "the engine was not asked for the backup's domains: $(grep 'restore apply' "$LOG")"
+[ "$(env_get MELORIN_DOMAIN)" = old.example.com ] && [ "$(env_get MELORIN_ADMIN_DOMAIN)" = admin.old.example.com ] || fail "the domains were not written"
+[ "$(env_get MELORIN_STORE_WEB_URL)" = https://old.example.com ] && [ "$(env_get MELORIN_PUBLIC_API_URL)" = https://old.example.com ] || fail "the store URLs do not follow the store domain"
+[ "$(env_get MELORIN_CORS_ORIGINS)" = '["https://old.example.com","https://admin.old.example.com"]' ] || fail "CORS does not follow the domains: $(env_get MELORIN_CORS_ORIGINS)"
+[ ! -f var/env.before-restore ] || fail "the .env copy was left behind"
+echo "ok 39 the backup's domains chosen: .env, the store URLs and CORS follow"; reset
+PLAN_OVERRIDE="$DIFF_PLAN" DNS_OLD=203.0.113.5 run do_restore latest <<<$'\nRESTORE'
+[ "$RC" = 0 ] && ! called "restore apply.*--domain backup" && domains_untouched || fail "Enter (the default) did not keep this server's domains"
+echo "ok 39b Enter keeps this server's domains"; reset
+
+# 40 the backup's domains do not point here: not offered, explained, this server's stay
+PLAN_OVERRIDE="$DIFF_PLAN" run do_restore latest <<<"RESTORE"
+[ "$RC" = 0 ] || fail "backup domains not pointing here: rc=$RC: $(cat "$T/err.log")"
+grep -q "Which domains" "$T/out.log" && fail "the backup's domains were offered although they do not point here"
+grep -q "points to 198.51.100.7 (this server is 203.0.113.5)" "$T/out.log" || fail "the other address was not shown: $(cat "$T/out.log")"
+grep -q "Edit .env" "$T/out.log" || fail "no hint how to change the domains later"
+domains_untouched && ! called "restore apply.*--domain backup" || fail "this server's domains must stay"
+DNS_OLD='' PLAN_OVERRIDE="$DIFF_PLAN" run do_restore latest --yes
+grep -q "does not resolve" "$T/out.log" || fail "a name that does not resolve was not said so"
+echo "ok 40 domains that do not point here are shown with why, not offered, and this server's stay"; reset
+
+# 41 an explicit --domain backup that cannot work is refused before anything is stopped; --skip-dns-check allows it
+PLAN_OVERRIDE="$DIFF_PLAN" run do_restore latest --yes --domain backup
+[ "$RC" = 1 ] && ! called "compose stop" && ! called "restore apply" || fail "--domain backup with domains that do not point here was not refused (rc=$RC)"
+grep -q "skip-dns-check" "$T/err.log" || fail "the refusal does not say what to do"
+cmp -s .env "$T/env.orig" || fail ".env changed by a refused restore"
+reset
+PLAN_OVERRIDE="$DIFF_PLAN" APPLY_ENV="$BACKUP_ENV" run do_restore latest --yes --domain backup --skip-dns-check
+[ "$RC" = 0 ] && called "restore apply.*--domain backup" && [ "$(env_get MELORIN_DOMAIN)" = old.example.com ] || fail "--skip-dns-check did not allow it (rc=$RC): $(cat "$T/err.log")"
+[ "$(grep 'restore apply' "$LOG" | grep -o -- '--domain backup' | wc -l)" = 1 ] || fail "the engine was given --domain more than once: $(grep 'restore apply' "$LOG")"
+echo "ok 41 --domain backup needs DNS pointing here, or --skip-dns-check"; reset
+
+# 42 --domain keep is never asked about; a wrong value is refused
+PLAN_OVERRIDE="$DIFF_PLAN" DNS_OLD=203.0.113.5 run do_restore latest --domain keep <<<"RESTORE"
+[ "$RC" = 0 ] && ! grep -q "Which domains" "$T/out.log" && domains_untouched || fail "--domain keep asked or changed something"
+reset
+run do_restore latest --yes --domain both
+[ "$RC" = 2 ] && ! called "compose" && grep -q "keep" "$T/err.log" || fail "an unknown --domain value was not refused (rc=$RC)"
+echo "ok 42 --domain keep asks nothing; an unknown value is refused"; reset
+
+# 43 this server's own address cannot be found: nothing can be compared, so the backup's are not offered unless the check is waived
+SIP='' PLAN_OVERRIDE="$DIFF_PLAN" DNS_OLD=203.0.113.5 run do_restore latest <<<"RESTORE"
+[ "$RC" = 0 ] && grep -q "could not check" "$T/out.log" && ! grep -q "Which domains" "$T/out.log" && domains_untouched || fail "unknown own address: not handled (rc=$RC): $(cat "$T/out.log")"
+echo "ok 43 without a known address of this server the backup's domains are not offered"; reset
+
+# 44 only the admin domain differs: only it is shown and written; the store's URLs stay
+PLAN_OVERRIDE="$(plan_domains keep new.example.com new.example.com admin.old.example.com admin.new.example.com)" DNS_OLD=203.0.113.5 \
+  APPLY_ENV='ENV MELORIN_ADMIN_DOMAIN=admin.old.example.com' run do_restore latest <<<$'2\nRESTORE'
+[ "$RC" = 0 ] && [ "$(env_get MELORIN_ADMIN_DOMAIN)" = admin.old.example.com ] && [ "$(env_get MELORIN_DOMAIN)" = new.example.com ] || fail "only the admin domain should change (rc=$RC)"
+[ "$(env_get MELORIN_STORE_WEB_URL)" = https://new.example.com ] || fail "the store URLs changed although the store domain did not"
+[ "$(env_get MELORIN_CORS_ORIGINS)" = '["https://new.example.com","https://admin.old.example.com"]' ] || fail "CORS does not follow the admin domain: $(env_get MELORIN_CORS_ORIGINS)"
+grep -q "store " "$T/out.log" && fail "the store row was shown although it does not differ"
+echo "ok 44 only the name that differs is shown and written"; reset
+
+# 45 a domain from a bundle is only ever a plain domain name
+for bad in 'ENV MELORIN_DOMAIN=evil.example.com/x' 'ENV MELORIN_DOMAIN=a b.example.com' 'ENV MELORIN_ADMIN_DOMAIN=localhost' 'ENV MELORIN_DOMAIN=Evil.Example.com' 'ENV MELORIN_DOMAIN=x.example.com:8080'; do
+  APPLY_ENV="$bad" run do_restore latest --yes
+  [ "$RC" = 1 ] && called "restore rollback" && cmp -s .env "$T/env.orig" || fail "an unsafe domain was not refused before .env changed (rc=$RC): $bad"
+  grep -q "not allowed" "$T/err.log" || fail "no explanation for the refused domain: $bad"
+  reset
+done
+echo "ok 45 a domain that is not a plain domain name never reaches .env"; reset
+
+# 46 an unhealthy restore with the backup's domains puts the old domains back with the rest of .env
+PLAN_OVERRIDE="$DIFF_PLAN" DNS_OLD=203.0.113.5 APPLY_ENV="$BACKUP_ENV" READY_RC=1 run do_restore latest <<<$'2\nRESTORE'
+[ "$RC" = 1 ] && called "restore rollback" || fail "an unhealthy restore was not rolled back (rc=$RC)"
+cmp -s .env "$T/env.orig" || fail "the domains (and the URLs that follow) were not put back by the rollback"
+echo "ok 46 a rollback puts the domains back"; reset
 rm -f var/backup-key-saved; printf 'AGE-SECRET-KEY-1TEST\n' > secrets/backup/age-identity.txt
 echo "backup CLI tests passed"

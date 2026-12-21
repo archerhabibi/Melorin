@@ -37,6 +37,8 @@ fi
 . "$APP_DIR/scripts/lib/backup_cli.sh"
 # shellcheck source=scripts/lib/backup_keys.sh
 . "$APP_DIR/scripts/lib/backup_keys.sh"
+# shellcheck source=scripts/lib/backup_domains.sh
+. "$APP_DIR/scripts/lib/backup_domains.sh"
 REPO_URL="${MELORIN_REPO_URL:-https://github.com/archerhabibi/Melorin.git}"
 LINK="/usr/local/bin/melorin"
 trap ':' INT   # Ctrl-C stops a running child (e.g. logs) but keeps the menu alive

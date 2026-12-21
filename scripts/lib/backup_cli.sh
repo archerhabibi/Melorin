@@ -74,6 +74,7 @@ bk_env_update_ok() { # bk_env_update_ok KEY VALUE
   case "$1" in
     MELORIN_JWT_SECRET) [[ "$2" =~ ^${tok}$ ]] && [ "${#2}" -le 512 ] ;;
     MELORIN_ENCRYPTION_KEY_PREVIOUS) [[ "$2" =~ ^${tok}(,${tok})*$ ]] && [ "${#2}" -le 4096 ] ;;
+    MELORIN_DOMAIN|MELORIN_ADMIN_DOMAIN) valid_domain "$2" ;;   # the backup's domains, when --domain backup was chosen (lib/backup_domains.sh)
     *) return 1 ;;
   esac
 }
@@ -138,6 +139,10 @@ melorin backup [now|list|verify|prune|pin|unpin|download|key]
   melorin backup key [show|saved|remove]
                                      where the decryption key is, how to copy it off this server, confirm the copy (saved), show it on screen, or take it off the server
 melorin restore [NAME|latest] [--from FILE] [--identity FILE] [--yes] [--no-safety-backup] [--allow-key-mismatch] [--keep-previous]
+               [--domain keep|backup] [--skip-dns-check]
+                                     --domain: when the backup was made on a server with other domains, keep THIS server's (default, never
+                                     asks when --yes) or take the backup's (only if they point here; --skip-dns-check waives that when a
+                                     CDN or proxy sits in front). Equal domains: nothing is asked.
 melorin restore --status | --commit | --rollback
 HELP
 }
@@ -420,7 +425,7 @@ bk_opening() {
 
 _do_restore() {
   installed || { err "Not installed yet. Install first (melorin install), then restore."; return 1; }
-  local ref="latest" idf="" from="" yes="${ASSUME_YES:-0}" keep_prev=0 action="apply" flags=()
+  local ref="latest" idf="" from="" yes="${ASSUME_YES:-0}" keep_prev=0 action="apply" flags=() domain="" skip_dns="${OPT_SKIP_DNS:-0}"
   while [ $# -gt 0 ]; do
     case "$1" in
       --identity) shift; idf="${1:-}" ;;
@@ -429,6 +434,12 @@ _do_restore() {
       --no-safety-backup) flags+=(--no-safety-backup) ;;
       --allow-key-mismatch) flags+=(--allow-key-mismatch) ;;
       --keep-previous) keep_prev=1 ;;
+      --domain) shift; domain="${1:-}"
+        case "$domain" in
+          keep|backup) flags+=(--domain "$domain") ;;
+          *) err "--domain takes 'keep' (this server's domains stay) or 'backup' (take the backup's)"; return 2 ;;
+        esac ;;
+      --skip-dns-check) skip_dns=1 ;;
       --status|--commit|--rollback) action="${1#--}" ;;
       -h|--help) usage_backup; return 0 ;;
       -*) err "unknown option: $1"; return 2 ;;
@@ -499,6 +510,10 @@ _do_restore() {
     add_previous) echo "  Encryption    the backup's key will be added to MELORIN_ENCRYPTION_KEY_PREVIOUS" ;;
     unreadable) warn "the encryption key differs and is not in the backup: secrets stored encrypted will be unreadable" ;;
   esac
+  local interactive=1
+  if [ "$yes" = 1 ] || [ "${NONINTERACTIVE:-0}" = 1 ]; then interactive=0; fi
+  bk_domain_plan "$plan" "$domain" "$skip_dns" "$interactive" || return 1
+  if [ "$BK_DOMAIN" = backup ] && [ -z "$domain" ]; then flags+=(--domain backup); fi   # chosen at the prompt; an explicit --domain is in flags already
   echo
   if [ "$yes" != 1 ]; then
     if [ "${NONINTERACTIVE:-0}" = 1 ]; then err "Refusing to restore without a terminal; add --yes to confirm."; return 1; fi
@@ -535,6 +550,10 @@ _do_restore() {
       ENV\ *) k="${line#ENV }"; v="${k#*=}"; k="${k%%=*}"; bk_keep_env_copy; env_set "$k" "$v" && info "Updated $k in .env" ;;
     esac
   done <<<"$out"
+  if ! bk_domain_after "$out"; then
+    err "Could not update the URLs that follow from the domain in .env."
+    bk_roll_back_restore; return $?
+  fi
 
   info "Starting the services (the background jobs wait until the restored data is verified)..."
   if bk_front_start && bk_wait_core_ready "${BK_READY_TIMEOUT:-180}" && bk_engine restore verify-live >/dev/null; then
