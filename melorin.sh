@@ -69,6 +69,7 @@ pause() { read -r -p "Press Enter to continue..." _ || true; }
 [ "$(id -u)" -eq 0 ] || { err "Run as root: sudo melorin"; exit 1; }
 # The folder the operator ran `melorin` in. The next line moves into the install folder, so a relative path typed later
 # (restore --from x.mbk.age, backup download NAME) must be turned back into what the operator meant: bk_path in lib/backup_cli.sh.
+# shellcheck disable=SC2034  # read by bk_path (lib/backup_cli.sh), sourced below
 ORIG_PWD="$PWD"
 cd "$APP_DIR" || exit 1
 
