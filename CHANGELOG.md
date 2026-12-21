@@ -4,6 +4,22 @@ All notable changes to Melorin. The detailed, dated engineering log lives in
 [docs/06-ARCHITECTURE-DECISIONS.md](docs/06-ARCHITECTURE-DECISIONS.md) ("Melorin Change Log"); this file is the short,
 release-oriented summary. Until v0.1.0 the project was pre-release and breaking changes were allowed; from v0.1.0 on, schema changes are forward-only Alembic migrations and the HTTP API is kept compatible. Versions follow [Semantic Versioning](https://semver.org) (`vMAJOR.MINOR.PATCH`; the policy and the release steps are in [docs/20](docs/20-TESTING-QUALITY-RELEASE.md)); before 1.0.0 a breaking change may only ship in a MINOR release and is always listed here under **Breaking**.
 
+## [Unreleased]
+
+Moving an installation to another server ([design](docs/designs/restore-migration-ux-v1.md)). The backup format stays at version 2: existing backups keep working.
+
+### Added
+- `melorin move` (menu: Backups → 6): a guided move to a new server, and a "what to do now" list after restoring another server's backup.
+- `melorin backup key` guides you to an off-server copy of the key (fingerprint, ready `scp` command, `saved`, `show`, `remove`); `status` and `doctor` remind you until it is confirmed.
+- Backups record the store and admin domains. `restore` shows both when they differ (`--domain keep|backup`; this server's are kept by default).
+- `restore --start-paused` and `melorin resume`: the panel comes up, the Telegram bots and background jobs wait.
+- `melorin domain [show|set]`: change a domain without the menu, DNS checked before anything is written.
+- Admin panel, Backups page: where the key is and how to move to another server.
+
+### Fixed
+- The restore menu asks for the key file, a relative path is read from the folder you ran `melorin` in, and a wrong key explains which key is needed.
+- The admin panel and docs no longer say the private key is never on the server.
+
 ## [0.1.0] - 2026-12-20
 
 First release. The dated entries below are the pre-release development history, newest first.

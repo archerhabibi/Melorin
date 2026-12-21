@@ -11,7 +11,7 @@
 | ORM tables | 84 |
 | API operations | 470 |
 | API paths | 414 |
-| Test files / test functions (static count) | 351 / 2980 |
+| Test files / test functions (static count) | 352 / 2999 |
 | Coverage | not measured here (CI writes `apps/api/coverage.xml`; run `pytest --cov=melorin --cov-report=xml`) |
 | Documents: repo root / `docs/` / `docs/history/` (tests only) | 7 / 24 / 0 |
 
