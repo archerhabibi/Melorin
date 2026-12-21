@@ -41,6 +41,8 @@ fi
 . "$APP_DIR/scripts/lib/backup_domains.sh"
 # shellcheck source=scripts/lib/backup_pause.sh
 . "$APP_DIR/scripts/lib/backup_pause.sh"
+# shellcheck source=scripts/lib/domain_cmd.sh
+. "$APP_DIR/scripts/lib/domain_cmd.sh"
 REPO_URL="${MELORIN_REPO_URL:-https://github.com/archerhabibi/Melorin.git}"
 LINK="/usr/local/bin/melorin"
 trap ':' INT   # Ctrl-C stops a running child (e.g. logs) but keeps the menu alive
@@ -526,13 +528,9 @@ EOF
            REPLY_TOKEN=""; ok "Saved."; apply_env
          fi; pause ;;
       2) ask_domain "New store domain"
-         env_set MELORIN_DOMAIN "$REPLY_DOMAIN"
-         env_set MELORIN_STORE_WEB_URL "https://$REPLY_DOMAIN"
-         env_set MELORIN_PUBLIC_API_URL "https://$REPLY_DOMAIN"
-         set_cors; check_dns "$REPLY_DOMAIN"; apply_env; pause ;;
+         write_domain store "$REPLY_DOMAIN"; check_dns "$REPLY_DOMAIN"; apply_env; pause ;;
       3) ask_domain "New admin domain"
-         env_set MELORIN_ADMIN_DOMAIN "$REPLY_DOMAIN"
-         set_cors; check_dns "$REPLY_DOMAIN"; apply_env; pause ;;
+         write_domain admin "$REPLY_DOMAIN"; check_dns "$REPLY_DOMAIN"; apply_env; pause ;;
       4) local ed="${EDITOR:-}"; [ -z "$ed" ] && for ed in nano vi; do command -v "$ed" >/dev/null && break; done
          "$ed" "$ENV_FILE_PATH"; chmod 600 "$ENV_FILE_PATH"; apply_env; pause ;;
       5) ask_admin_tg "New"
@@ -753,6 +751,7 @@ melorin - manage this Melorin server
   melorin backup [now|list|verify|prune|pin|unpin|download|key]   encrypted backups (melorin backup help)
   melorin restore [NAME|latest] [--from FILE] [--identity FILE] [--yes]   put a backup back (checks first, rolls back on failure)
   melorin resume                start the Telegram bots and background jobs after 'restore --start-paused'
+  melorin domain [show|set]     change the store / admin domain without the menu (melorin domain help)
   melorin restart | logs [service]
 EOF
 }
@@ -809,6 +808,7 @@ case "$cmd" in
   panel)   web_panel ;;
   restart) installed && bk_locked bk_restart ;;
   resume)  do_resume "$@"; exit $? ;;
+  domain)  do_domain "$@"; exit $? ;;
   logs)    installed && compose logs --tail=150 -f ${1:+"$1"} ;;
   help|-h|--help) usage ;;
   *) usage >&2; exit 2 ;;

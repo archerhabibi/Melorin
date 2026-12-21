@@ -33,7 +33,12 @@ export BK_POLL=0 BK_READY_TIMEOUT=1 BK_JOBS_TIMEOUT=1
 . "$SRC/scripts/lib/backup_domains.sh"
 # shellcheck source=lib/backup_pause.sh
 . "$SRC/scripts/lib/backup_pause.sh"
+# shellcheck source=lib/domain_cmd.sh
+. "$SRC/scripts/lib/domain_cmd.sh"
 confirm() { local a; read -r a || a=""; a="${a:-${2:-n}}"; [[ "$a" =~ ^[Yy] ]]; }   # melorin.sh's confirm, answered from stdin here
+# the real DNS check and the real "apply now?" of melorin.sh (not copies): `melorin domain set` is built on them
+eval "$(sed -n '/^check_dns() {/,/^}/p' "$SRC/melorin.sh")"
+eval "$(sed -n '/^apply_env() {/,/^}/p' "$SRC/melorin.sh")"
 
 PLAN='{
   "backup": "melorin-20261202T020000Z.mbk.age",
@@ -83,7 +88,8 @@ order() { # order A B -> A appears before B in the log
   local a b; a="$(grep -n -- "$1" "$LOG" | head -n1 | cut -d: -f1)"; b="$(grep -n -- "$2" "$LOG" | head -n1 | cut -d: -f1)"
   [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
 }
-reset() { rm -f var/paused; unset RUNNING_JOBS JOBSTART_RC IMPORT_ERR PLAN_ERR FRONT_RC PLAN_RC APPLY_RC VERIFY_RC ROLLBACK_RC READY_RC JOBS_RC PHASE STATUS_EMPTY APPLY_ENV COMMIT_RC PRE_PHASE PLAN_OVERRIDE DNS_NEW DNS_OLD SIP; cp "$T/env.orig" .env 2>/dev/null || true; rm -f var/env.before-restore; }
+# shellcheck disable=SC2034  # OPT_SKIP_DNS is read by check_dns and _do_restore
+reset() { rm -f var/paused; OPT_SKIP_DNS=0; unset RUNNING_JOBS JOBSTART_RC IMPORT_ERR PLAN_ERR FRONT_RC PLAN_RC APPLY_RC VERIFY_RC ROLLBACK_RC READY_RC JOBS_RC PHASE STATUS_EMPTY APPLY_ENV COMMIT_RC PRE_PHASE PLAN_OVERRIDE DNS_NEW DNS_OLD SIP; cp "$T/env.orig" .env 2>/dev/null || true; rm -f var/env.before-restore; }
 
 # 1 a refused plan changes nothing: the services are never stopped
 PLAN_RC=2 run do_restore latest --yes
@@ -700,5 +706,67 @@ grep -q "PAUSED" "$T/out.log" && grep -q "melorin resume" "$T/out.log" && grep -
 RUNNING_JOBS="telegram_main" run bk_pause_banner
 grep -q "running: telegram_main" "$T/warn.log" || fail "paused but a job runs: not reported: $(cat "$T/warn.log")"
 echo "ok 56 status banner: silent normally, loud when paused, honest when the mark and the containers disagree"; reset
+
+# ---- melorin domain set (lib/domain_cmd.sh): the menu's domain change without the menu, DNS checked BEFORE anything is written
+ds() { run do_domain set "$@"; }
+
+# 57 a domain that points here: written with the URLs and CORS that follow, then the services are recreated
+DNS_OLD=203.0.113.5 ds --store old.example.com --yes
+[ "$RC" = 0 ] || fail "domain set returned $RC: $(cat "$T/err.log")"
+[ "$(env_get MELORIN_DOMAIN)" = old.example.com ] && [ "$(env_get MELORIN_STORE_WEB_URL)" = https://old.example.com ] && [ "$(env_get MELORIN_PUBLIC_API_URL)" = https://old.example.com ] || fail "the store domain and its URLs were not written"
+[ "$(env_get MELORIN_CORS_ORIGINS)" = '["https://old.example.com","https://admin.new.example.com"]' ] || fail "CORS does not follow: $(env_get MELORIN_CORS_ORIGINS)"
+[ "$(env_get MELORIN_ADMIN_DOMAIN)" = admin.new.example.com ] || fail "the admin domain changed although only the store was given"
+called "compose up -d --force-recreate" || fail "the services were not recreated: $(cat "$LOG")"
+echo "ok 57 domain set --store: domain, store URLs and CORS written, services recreated"; reset
+
+# 58 a domain that does not point here is refused BEFORE .env is touched; --skip-dns-check waives it
+NONINTERACTIVE=1 ds --store old.example.com --yes
+[ "$RC" = 1 ] && cmp -s .env "$T/env.orig" && [ ! -s "$LOG" ] && grep -q "Nothing was changed" "$T/err.log" || fail "a domain that does not point here was not refused cleanly (rc=$RC)"
+NONINTERACTIVE=1 ds --store old.example.com --skip-dns-check --yes
+[ "$RC" = 0 ] && [ "$(env_get MELORIN_DOMAIN)" = old.example.com ] || fail "--skip-dns-check did not allow it (rc=$RC)"
+echo "ok 58 DNS first: a refusal changes nothing; --skip-dns-check allows it"; reset
+
+# 59 bad input and no-ops change nothing
+ds --store 'not a domain' --yes
+[ "$RC" = 2 ] && cmp -s .env "$T/env.orig" && grep -q "Not a valid domain" "$T/err.log" || fail "an invalid domain was not refused (rc=$RC)"
+ds --yes
+[ "$RC" = 2 ] && grep -q "Give --store" "$T/err.log" || fail "no domain given: not refused (rc=$RC)"
+ds --store new.example.com --admin admin.new.example.com --yes
+[ "$RC" = 0 ] && [ ! -s "$LOG" ] && grep -q "Nothing to change" "$T/info.log" && cmp -s .env "$T/env.orig" || fail "the domains it already has must be a no-op (rc=$RC)"
+ds --store new.example.com --bogus
+[ "$RC" = 2 ] || fail "an unknown option was not refused (rc=$RC)"
+run do_domain bogus
+[ "$RC" = 2 ] || fail "an unknown subcommand was not refused (rc=$RC)"
+run do_domain show
+grep -q "store: new.example.com" "$T/out.log" && grep -q "admin: admin.new.example.com" "$T/out.log" || fail "domain show: $(cat "$T/out.log")"
+echo "ok 59 invalid input, nothing given, nothing to change, unknown options: nothing is written"; reset
+
+# 60 --no-apply, and no terminal without --yes: written, not applied, and it says how
+DNS_OLD=203.0.113.5 ds --store old.example.com --no-apply
+[ "$RC" = 0 ] && [ "$(env_get MELORIN_DOMAIN)" = old.example.com ] && ! called "compose up" && grep -q "melorin restart" "$T/warn.log" || fail "--no-apply must write and not recreate (rc=$RC)"
+reset
+DNS_OLD=203.0.113.5 NONINTERACTIVE=1 ds --store old.example.com
+[ "$RC" = 0 ] && [ "$(env_get MELORIN_DOMAIN)" = old.example.com ] && ! called "compose up" && grep -q -- "--yes" "$T/warn.log" || fail "without a terminal and without --yes nothing may be recreated (rc=$RC)"
+echo "ok 60 --no-apply / no terminal: written, not applied, the way to apply is named"; reset
+
+# 61 only the admin domain: only it and CORS change
+DNS_OLD=203.0.113.5 ds --admin admin.old.example.com --yes
+[ "$RC" = 0 ] && [ "$(env_get MELORIN_ADMIN_DOMAIN)" = admin.old.example.com ] && [ "$(env_get MELORIN_DOMAIN)" = new.example.com ] && [ "$(env_get MELORIN_STORE_WEB_URL)" = https://new.example.com ] || fail "only the admin domain should change (rc=$RC)"
+[ "$(env_get MELORIN_CORS_ORIGINS)" = '["https://new.example.com","https://admin.old.example.com"]' ] || fail "CORS does not follow the admin domain"
+echo "ok 61 --admin changes the admin domain and CORS only"; reset
+
+# 62 on a paused system the recreate does not start the bots or jobs
+: > var/paused
+DNS_OLD=203.0.113.5 ds --store old.example.com --yes
+[ "$RC" = 0 ] && called "compose up -d --force-recreate postgres redis api caddy" && ! called "$JOBS_UP" || fail "a domain change on a paused system started a job: $(cat "$LOG")"
+echo "ok 62 a domain change keeps a paused system paused"; reset
+
+# 63 on a terminal without --yes it asks before recreating (the menu's apply_env)
+DNS_OLD=203.0.113.5 run do_domain set --store old.example.com <<<"y"
+[ "$RC" = 0 ] && called "compose up -d --force-recreate" || fail "answering yes did not apply (rc=$RC)"
+reset
+DNS_OLD=203.0.113.5 run do_domain set --store old.example.com <<<"n"
+[ "$RC" = 0 ] && [ "$(env_get MELORIN_DOMAIN)" = old.example.com ] && ! called "compose up" || fail "answering no must keep the services as they are (rc=$RC)"
+echo "ok 63 on a terminal it asks before recreating"; reset
 rm -f var/backup-key-saved; printf 'AGE-SECRET-KEY-1TEST\n' > secrets/backup/age-identity.txt
 echo "backup CLI tests passed"
