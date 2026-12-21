@@ -46,16 +46,13 @@ bk_writers_stop() {
   info "Stopping the services that write data (${BK_WRITERS[*]})..."
   compose stop "${BK_WRITERS[@]}" >/dev/null 2>&1 || { err "Could not stop the services; nothing was changed."; return 1; }
 }
-bk_writers_start() { compose up -d --remove-orphans >/dev/null 2>&1; }
+bk_writers_start() { bk_up_all --remove-orphans >/dev/null 2>&1; }   # a paused system stays paused (lib/backup_pause.sh)
 
 # After a restore the data is not trusted yet: bring up everything EXCEPT the job services first (a worker that wakes up on restored data can
 # send a message or settle a refund a second time), check health, and only then start the jobs.
 bk_front_start() {
   local svc front=()
-  while IFS= read -r svc; do
-    [ -n "$svc" ] || continue
-    case " ${BK_JOBS[*]} " in *" $svc "*) ;; *) front+=("$svc") ;; esac
-  done < <(compose config --services 2>/dev/null)
+  mapfile -t front < <(bk_front_services)
   [ "${#front[@]}" -gt 0 ] || return 1
   # Not silenced: when a start fails (an unhealthy sidecar such as alertmanager is enough, the api waits for it) the restore is rolled back,
   # and the operator must be able to see why instead of only "did not become healthy".
@@ -139,11 +136,15 @@ melorin backup [now|list|verify|prune|pin|unpin|download|key]
   melorin backup key [show|saved|remove]
                                      where the decryption key is, how to copy it off this server, confirm the copy (saved), show it on screen, or take it off the server
 melorin restore [NAME|latest] [--from FILE] [--identity FILE] [--yes] [--no-safety-backup] [--allow-key-mismatch] [--keep-previous]
-               [--domain keep|backup] [--skip-dns-check]
+               [--domain keep|backup] [--skip-dns-check] [--start-paused]
                                      --domain: when the backup was made on a server with other domains, keep THIS server's (default, never
                                      asks when --yes) or take the backup's (only if they point here; --skip-dns-check waives that when a
                                      CDN or proxy sits in front). Equal domains: nothing is asked.
+                                     --start-paused: bring the panel up but keep the Telegram bots and the background jobs down until
+                                     'melorin resume' (use it when the old server may still be running: two pollers on one bot token
+                                     make Telegram answer 409). The restore stays pending meanwhile, so it can still be undone.
 melorin restore --status | --commit | --rollback
+melorin resume [--yes] [--keep-previous]   start the bots and jobs after --start-paused
 HELP
 }
 
@@ -425,7 +426,7 @@ bk_opening() {
 
 _do_restore() {
   installed || { err "Not installed yet. Install first (melorin install), then restore."; return 1; }
-  local ref="latest" idf="" from="" yes="${ASSUME_YES:-0}" keep_prev=0 action="apply" flags=() domain="" skip_dns="${OPT_SKIP_DNS:-0}"
+  local ref="latest" idf="" from="" yes="${ASSUME_YES:-0}" keep_prev=0 action="apply" flags=() domain="" skip_dns="${OPT_SKIP_DNS:-0}" paused=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --identity) shift; idf="${1:-}" ;;
@@ -440,6 +441,7 @@ _do_restore() {
           *) err "--domain takes 'keep' (this server's domains stay) or 'backup' (take the backup's)"; return 2 ;;
         esac ;;
       --skip-dns-check) skip_dns=1 ;;
+      --start-paused) paused=1 ;;
       --status|--commit|--rollback) action="${1#--}" ;;
       -h|--help) usage_backup; return 0 ;;
       -*) err "unknown option: $1"; return 2 ;;
@@ -467,6 +469,7 @@ _do_restore() {
       bk_writers_stop || return 1
       if bk_rollback_now; then
         bk_restore_env
+        bk_pause_clear   # the previous data is live again, with its own bots and jobs
         bk_writers_start; ok "Rolled back; the previous data is live again."; return 0
       fi
       err "Rollback failed. The services stay stopped. Check: melorin restore --status"; return 2 ;;
@@ -557,7 +560,9 @@ _do_restore() {
 
   info "Starting the services (the background jobs wait until the restored data is verified)..."
   if bk_front_start && bk_wait_core_ready "${BK_READY_TIMEOUT:-180}" && bk_engine restore verify-live >/dev/null; then
-    bk_jobs_start || warn "Some background services did not start; check: melorin status"
+    if [ "$paused" = 1 ]; then bk_restore_paused "$out"; return $?; fi
+    if bk_jobs_start; then bk_pause_clear   # the jobs run now: a mark left by an earlier paused restore would only be wrong
+    else warn "Some background services did not start; check: melorin status"; fi
     # The data is verified. Now that the jobs run, the full readiness (worker heartbeat included) must follow. If it does not, the data is not
     # at fault: keep the way back open and let the operator decide, instead of undoing a good restore or declaring it finished.
     if ! bk_wait_ready "${BK_JOBS_TIMEOUT:-120}"; then
@@ -580,6 +585,18 @@ _do_restore() {
   fi
   err "The restored system did not become healthy - rolling back."
   bk_roll_back_restore
+}
+
+# The end of a restore --start-paused: the data was verified, the jobs stay down, the way back stays open.
+bk_restore_paused() { # bk_restore_paused ENGINE_OUTPUT
+  local safety
+  bk_pause_mark restore || { err "Could not write var/paused; the bots and jobs were not started, but the system is not marked paused."; return 3; }
+  ok "Restored and verified. The system is PAUSED: the panel answers, the Telegram bots and the background jobs are NOT running."
+  info "The restore is still pending, so the previous data can be put back: melorin restore --rollback"
+  info "When the old server is off and your DNS points here:  melorin resume"
+  safety="$(printf '%s' "$1" | sed -n 's/^RESULT .*"safety_backup": "\([^"]*\)".*/\1/p')"
+  if [ -n "$safety" ]; then info "Undo point: a backup of the state before the restore is $safety (melorin restore $safety)."; fi
+  return 0
 }
 
 # `trap '' HUP` (set while a restore runs, so a dropped SSH session cannot strand it) must not outlive the restore: in the interactive menu

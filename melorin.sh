@@ -39,6 +39,8 @@ fi
 . "$APP_DIR/scripts/lib/backup_keys.sh"
 # shellcheck source=scripts/lib/backup_domains.sh
 . "$APP_DIR/scripts/lib/backup_domains.sh"
+# shellcheck source=scripts/lib/backup_pause.sh
+. "$APP_DIR/scripts/lib/backup_pause.sh"
 REPO_URL="${MELORIN_REPO_URL:-https://github.com/archerhabibi/Melorin.git}"
 LINK="/usr/local/bin/melorin"
 trap ':' INT   # Ctrl-C stops a running child (e.g. logs) but keeps the menu alive
@@ -480,7 +482,7 @@ do_update() {
       || { err "Pre-update backup failed - nothing was migrated. Fix the backup (menu: status) or set MELORIN_SKIP_PRE_UPDATE_BACKUP=1."; return 1; }
   fi
   compose run -T --rm api alembic upgrade head </dev/null || { err "Migration failed - services were NOT restarted. Roll back the code with: git checkout --detach $before"; return 1; }
-  compose up -d --remove-orphans         || { err "Could not start the services."; return 1; }
+  bk_up_all --remove-orphans             || { err "Could not start the services."; return 1; }
   ok "Updated to $after. Your .env was kept (copy: var/env.before-update)."
   if [ "$before" != "$after" ]; then info "If this menu changed, close it and run 'melorin' again."; fi
   return 0
@@ -489,7 +491,7 @@ do_update() {
 # ---------------------------------------------------------------- 3) Edit .env
 apply_env() {
   if confirm "Apply now (recreate containers)?" y; then
-    bk_locked compose up -d --force-recreate && ok "Applied." || err "Apply failed; see: compose logs"
+    bk_locked bk_up_all --force-recreate && ok "Applied." || err "Apply failed; see: compose logs"
   else
     warn "Not applied yet. Run menu 5 -> restart to apply."
   fi
@@ -614,13 +616,13 @@ EOF
     read -r -p "Select: " c || return 0
     case "$c" in
       1) compose ps; pause ;;
-      2) bk_locked compose up -d && ok "Started."; pause ;;
+      2) bk_locked bk_up_all && ok "Started."; pause ;;
       3) confirm "Stop all services (the store goes offline)?" n && compose stop && ok "Stopped."; pause ;;
-      4) bk_locked compose restart && ok "Restarted."; pause ;;
+      4) bk_locked bk_restart && ok "Restarted."; pause ;;
       5|6) local svc
          echo "Services: $(compose config --services 2>/dev/null | tr '\n' ' ')"
          read -r -p "Service name (Enter = all): " svc || svc=""
-         if [ "$c" = 5 ]; then bk_locked compose restart ${svc:+"$svc"} && ok "Restarted."; pause
+         if [ "$c" = 5 ]; then bk_locked bk_restart "$svc" && ok "Restarted."; pause
          else compose logs --tail=150 -f ${svc:+"$svc"}; fi ;;
       0|"") return 0 ;;
       *) warn "Invalid choice." ;;
@@ -638,6 +640,7 @@ do_status() {
   echo "  Store     : https://$dom"
   echo "  Admin     : https://$adm"
   if [ -n "$tok" ]; then u="$(bot_username "$tok")"; echo "  Bot       : ${u:-token set (could not reach Telegram)}"; else echo "  Bot       : ${CY}token NOT set${C0}"; fi
+  bk_pause_banner
   echo
   compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Health}}\t{{.Status}}' 2>/dev/null || compose ps
   echo
@@ -721,7 +724,13 @@ do_doctor() {
     fi
     local bad
     bad="$(compose ps --format '{{.Service}} {{.State}} {{.Health}}' 2>/dev/null | awk '$2!="running" && $2!="" || $3=="unhealthy" {print $1":"$2"/"$3}' | tr '\n' ' ')"
-    if [ -z "$bad" ]; then pf_ok "All containers running"; else pf_fail "Containers not healthy: $bad (logs: melorin logs <service>)"; fi
+    if bk_paused; then   # held back on purpose (restore --start-paused): not a failure, but never silent
+      local t kept=""
+      for t in $bad; do bk_is_job "${t%%:*}" || kept="$kept$t "; done
+      bad="$kept"
+      pf_warn "PAUSED since $(bk_pause_field paused_at): the bots and background jobs are held back on purpose. When the old server is off and DNS points here: melorin resume"
+    fi
+    if [ -z "$bad" ]; then pf_ok "All containers that should run are running"; else pf_fail "Containers not healthy: $bad (logs: melorin logs <service>)"; fi
   elif [ "$EXTERNAL_PROXY" != true ]; then
     echo; echo "${CB}Ports (the bundled Caddy needs 80 and 443)${C0}"; preflight_ports
   fi
@@ -743,6 +752,7 @@ melorin - manage this Melorin server
   melorin panel                 web panel URLs, health, admin password reset
   melorin backup [now|list|verify|prune|pin|unpin|download|key]   encrypted backups (melorin backup help)
   melorin restore [NAME|latest] [--from FILE] [--identity FILE] [--yes]   put a backup back (checks first, rolls back on failure)
+  melorin resume                start the Telegram bots and background jobs after 'restore --start-paused'
   melorin restart | logs [service]
 EOF
 }
@@ -797,7 +807,8 @@ case "$cmd" in
   backup)  do_backup "$@"; exit $? ;;
   restore) do_restore "$@"; exit $? ;;
   panel)   web_panel ;;
-  restart) installed && bk_locked compose restart ;;
+  restart) installed && bk_locked bk_restart ;;
+  resume)  do_resume "$@"; exit $? ;;
   logs)    installed && compose logs --tail=150 -f ${1:+"$1"} ;;
   help|-h|--help) usage ;;
   *) usage >&2; exit 2 ;;

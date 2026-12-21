@@ -14,7 +14,7 @@ base_env() { printf 'MELORIN_ENCRYPTION_KEY=current\nOTHER=1\nMELORIN_DOMAIN=new
 base_env
 printf 'AGE-SECRET-KEY-1TEST\n' > secrets/backup/age-identity.txt
 LOG="$T/calls.log"
-info() { :; }; ok() { echo "$*" >> "$T/ok.log"; }; warn() { echo "$*" >> "$T/warn.log"; }; err() { echo "ERR: $*" >> "$T/err.log"; }; pause() { :; }
+info() { echo "$*" >> "$T/info.log"; }; ok() { echo "$*" >> "$T/ok.log"; }; warn() { echo "$*" >> "$T/warn.log"; }; err() { echo "ERR: $*" >> "$T/err.log"; }; pause() { :; }
 installed() { true; }
 env_set() { sed -i "s|^$1=.*|$1=$2|" .env; grep -q "^$1=" .env || echo "$1=$2" >> .env; }
 env_get() { sed -n "s/^$1=//p" .env | tail -n1; }
@@ -31,6 +31,9 @@ export BK_POLL=0 BK_READY_TIMEOUT=1 BK_JOBS_TIMEOUT=1
 . "$SRC/scripts/lib/backup_cli.sh"
 # shellcheck source=lib/backup_domains.sh
 . "$SRC/scripts/lib/backup_domains.sh"
+# shellcheck source=lib/backup_pause.sh
+. "$SRC/scripts/lib/backup_pause.sh"
+confirm() { local a; read -r a || a=""; a="${a:-${2:-n}}"; [[ "$a" =~ ^[Yy] ]]; }   # melorin.sh's confirm, answered from stdin here
 
 PLAN='{
   "backup": "melorin-20261202T020000Z.mbk.age",
@@ -61,6 +64,8 @@ compose() { # fake: logs every call, behaviour chosen by scenario variables
       fi
       return "${APPLY_RC:-0}" ;;
     *"up -d --remove-orphans postgres"*) [ "${FRONT_RC:-0}" = 0 ] || { echo "dependency failed to start: container alertmanager is unhealthy" >&2; return "$FRONT_RC"; }; return 0 ;;
+    *"up -d --remove-orphans worker"*) return "${JOBSTART_RC:-0}" ;;   # bk_jobs_start (the job services, never the front ones)
+    *"ps --status running --services"*) local last="$*"; last="${last##* }"; case " ${RUNNING_JOBS:-} " in *" $last "*) echo "$last" ;; esac ;;
     *"restore verify-live"*) return "${VERIFY_RC:-0}" ;;
     *"restore commit"*) return "${COMMIT_RC:-0}" ;;
     *"restore rollback"*) return "${ROLLBACK_RC:-0}" ;;
@@ -72,13 +77,13 @@ compose() { # fake: logs every call, behaviour chosen by scenario variables
     *) return 0 ;;
   esac
 }
-run() { : > "$LOG"; : > "$T/err.log"; : > "$T/ok.log"; : > "$T/warn.log"; cp .env "$T/env.orig"; set +e; "$@" >"$T/out.log" 2>&1; RC=$?; set -e; }
+run() { : > "$LOG"; : > "$T/err.log"; : > "$T/ok.log"; : > "$T/warn.log"; : > "$T/info.log"; cp .env "$T/env.orig"; set +e; "$@" >"$T/out.log" 2>&1; RC=$?; set -e; }
 called() { grep -q -- "$1" "$LOG"; }
 order() { # order A B -> A appears before B in the log
   local a b; a="$(grep -n -- "$1" "$LOG" | head -n1 | cut -d: -f1)"; b="$(grep -n -- "$2" "$LOG" | head -n1 | cut -d: -f1)"
   [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
 }
-reset() { unset IMPORT_ERR PLAN_ERR FRONT_RC PLAN_RC APPLY_RC VERIFY_RC ROLLBACK_RC READY_RC JOBS_RC PHASE STATUS_EMPTY APPLY_ENV COMMIT_RC PRE_PHASE PLAN_OVERRIDE DNS_NEW DNS_OLD SIP; cp "$T/env.orig" .env 2>/dev/null || true; rm -f var/env.before-restore; }
+reset() { rm -f var/paused; unset RUNNING_JOBS JOBSTART_RC IMPORT_ERR PLAN_ERR FRONT_RC PLAN_RC APPLY_RC VERIFY_RC ROLLBACK_RC READY_RC JOBS_RC PHASE STATUS_EMPTY APPLY_ENV COMMIT_RC PRE_PHASE PLAN_OVERRIDE DNS_NEW DNS_OLD SIP; cp "$T/env.orig" .env 2>/dev/null || true; rm -f var/env.before-restore; }
 
 # 1 a refused plan changes nothing: the services are never stopped
 PLAN_RC=2 run do_restore latest --yes
@@ -576,5 +581,124 @@ PLAN_OVERRIDE="$DIFF_PLAN" DNS_OLD=203.0.113.5 APPLY_ENV="$BACKUP_ENV" READY_RC=
 [ "$RC" = 1 ] && called "restore rollback" || fail "an unhealthy restore was not rolled back (rc=$RC)"
 cmp -s .env "$T/env.orig" || fail "the domains (and the URLs that follow) were not put back by the rollback"
 echo "ok 46 a rollback puts the domains back"; reset
+
+# ---- start paused (lib/backup_pause.sh): the panel answers, the bots and the background jobs wait for `melorin resume`
+JOBS_UP='compose up -d.*\(worker\|telegram_main\|telegram_reseller\|backup\)'   # any start that names a job service
+
+# 47 restore --start-paused: verified, the jobs never start, the restore stays pending, the system is marked paused
+run do_restore latest --yes --start-paused
+[ "$RC" = 0 ] || fail "paused restore returned $RC: $(cat "$T/err.log")"
+order "compose stop" "restore apply" && order "restore apply" "up -d --remove-orphans postgres" && order "up -d --remove-orphans postgres" "restore verify-live" || fail "wrong order: $(cat "$LOG")"
+called "$JOBS_UP" && fail "a job service was started although the restore was paused: $(grep "$JOBS_UP" "$LOG")"
+called "restore commit" && fail "a paused restore must stay pending (the previous data is the way back)"
+[ -f var/paused ] && grep -q '^paused_at=' var/paused && grep -q '^reason=restore$' var/paused || fail "the system was not marked paused: $(cat var/paused 2>/dev/null)"
+[ -f var/env.before-restore ] || fail "a pending restore needs the .env copy for a later rollback"
+grep -q '^MELORIN_ENCRYPTION_KEY_PREVIOUS=old1,old2$' .env || fail "the engine's .env update was not applied"
+grep -q "PAUSED" "$T/ok.log" && grep -q "melorin resume" "$T/info.log" && grep -q "restore --rollback" "$T/info.log" || fail "the operator was not told how to go on: $(cat "$T/ok.log" "$T/info.log")"
+grep -q "Restore complete" "$T/ok.log" && fail "a paused restore said it was complete"
+echo "ok 47 --start-paused: verified, jobs down, restore pending, marked paused"; reset
+
+# 48 while paused, nothing starts a job by a side door; unpaused, everything starts as before
+: > var/paused
+run bk_up_all --remove-orphans
+called "compose up -d --remove-orphans postgres redis api caddy" && ! called "$JOBS_UP" || fail "paused: bk_up_all started more than the front services: $(cat "$LOG")"
+run bk_up_all --force-recreate
+called "compose up -d --force-recreate postgres redis api caddy" && ! called "$JOBS_UP" || fail "paused: a recreate started a job: $(cat "$LOG")"
+run bk_writers_start
+! called "$JOBS_UP" || fail "paused: the start after a failed restore started a job"
+rm -f var/paused
+run bk_up_all --remove-orphans
+[ "$(cat "$LOG")" = "compose up -d --remove-orphans" ] || fail "not paused: bk_up_all must be a plain compose up: $(cat "$LOG")"
+echo "ok 48 a paused system stays paused through up / recreate / the start after a failed restore"; reset
+
+# 49 restart: everything that is meant to run; a job only by resuming
+: > var/paused
+run bk_restart
+called "compose restart postgres redis api caddy" && ! called "restart.* worker" || fail "paused: restart touched a job: $(cat "$LOG")"
+run bk_restart worker
+[ "$RC" = 1 ] && ! called "compose restart" && grep -q "melorin resume" "$T/warn.log" || fail "paused: a job was restarted by name (rc=$RC)"
+run bk_restart api
+[ "$RC" = 0 ] && called "compose restart api" || fail "paused: a front service could not be restarted"
+rm -f var/paused
+run bk_restart worker
+called "compose restart worker" || fail "not paused: restarting a job by name must work"
+run bk_restart
+[ "$(cat "$LOG")" = "compose restart" ] || fail "not paused: bk_restart must be a plain compose restart: $(cat "$LOG")"
+echo "ok 49 restart respects the pause and is unchanged otherwise"; reset
+
+# 50 a paused restore that fails is rolled back or refused like any other, and leaves no pause mark
+READY_RC=1 run do_restore latest --yes --start-paused
+[ "$RC" = 1 ] && called "restore rollback" && [ ! -f var/paused ] || fail "an unhealthy paused restore must roll back without a mark (rc=$RC)"
+called "compose up -d --remove-orphans$" || fail "the previous system was not started again after the rollback"
+reset
+APPLY_RC=2 run do_restore latest --yes --start-paused
+[ "$RC" = 1 ] && [ ! -f var/paused ] && called "compose up -d --remove-orphans$" || fail "a refused paused restore must restart everything and leave no mark (rc=$RC)"
+echo "ok 50 a failed paused restore leaves no pause mark and brings the previous system back"; reset
+
+# 51 resume: jobs start after the core answers, the pending restore is accepted, the mark goes
+: > var/paused; cp .env var/env.before-restore; PHASE=swapped
+run do_resume --yes
+[ "$RC" = 0 ] || fail "resume returned $RC: $(cat "$T/err.log")"
+order "exec -T api python" "up -d --remove-orphans worker" && order "up -d --remove-orphans worker" "restore commit" || fail "resume: wrong order: $(cat "$LOG")"
+called "up -d --remove-orphans worker telegram_main telegram_reseller backup" || fail "resume did not start all four job services: $(grep 'up -d' "$LOG")"
+[ ! -f var/paused ] && [ ! -f var/env.before-restore ] || fail "resume left the pause mark or the .env copy behind"
+grep -q "Resumed" "$T/ok.log" && grep -q "accepted" "$T/ok.log" || fail "resume did not say what it did: $(cat "$T/ok.log")"
+echo "ok 51 resume starts the jobs, accepts the pending restore, clears the mark"; reset
+
+# 52 resume --keep-previous / a person who says no / no terminal: the restore stays pending
+for how in keep no tty; do
+  : > var/paused; cp .env var/env.before-restore; PHASE=swapped
+  case "$how" in
+    keep) run do_resume --keep-previous ;;
+    no) run do_resume <<<"n" ;;
+    tty) NONINTERACTIVE=1 run do_resume ;;
+  esac
+  [ "$RC" = 0 ] && called "up -d --remove-orphans worker" && ! called "restore commit" && [ ! -f var/paused ] && [ -f var/env.before-restore ] || fail "resume ($how) must start the jobs and keep the restore pending (rc=$RC)"
+  grep -q "restore --commit" "$T/info.log" || fail "resume ($how) did not say how to accept the restore later"
+  reset
+done
+echo "ok 52 resume keeps the way back unless it is accepted on purpose"; reset
+
+# 53 resume with nothing pending (already accepted) just starts the jobs; not paused: nothing to do
+: > var/paused; PHASE=none
+run do_resume --yes
+[ "$RC" = 0 ] && called "up -d --remove-orphans worker" && ! called "restore commit" && [ ! -f var/paused ] || fail "resume without a pending restore (rc=$RC)"
+run do_resume --yes
+[ "$RC" = 0 ] && [ ! -s "$LOG" ] && grep -q "not paused" "$T/info.log" || fail "resume on a system that is not paused must change nothing: $(cat "$LOG")"
+echo "ok 53 resume: nothing pending -> only starts; not paused -> does nothing"; reset
+
+# 54 resume refuses when the core is down, or a restore is half done; a failed start keeps the mark
+: > var/paused; PHASE=swapped; READY_RC=1
+run do_resume --yes
+[ "$RC" = 1 ] && ! called "up -d --remove-orphans worker" && [ -f var/paused ] || fail "resume with the core down must start nothing and keep the mark (rc=$RC)"
+reset; : > var/paused; PHASE=swapping
+run do_resume --yes
+[ "$RC" = 1 ] && ! called "up -d --remove-orphans worker" && [ -f var/paused ] || fail "resume during a half-done restore must refuse (rc=$RC)"
+reset; : > var/paused; PHASE=swapped; JOBSTART_RC=1
+run do_resume --yes
+[ "$RC" = 1 ] && [ -f var/paused ] && ! called "restore commit" || fail "resume whose start failed must keep the mark and not accept the restore (rc=$RC)"
+reset; : > var/paused; PHASE=swapped; JOBS_RC=1
+run do_resume --yes
+[ "$RC" = 3 ] && [ ! -f var/paused ] && ! called "restore commit" || fail "started but not healthy: the restore must stay pending (rc=$RC)"
+echo "ok 54 resume refuses or holds back the commit whenever health is not proven"; reset
+
+# 55 a rollback ends the pause (the previous data has its own bots and jobs); a normal restore clears an old mark
+: > var/paused; PHASE=swapped; cp .env var/env.before-restore
+run do_restore --rollback
+[ "$RC" = 0 ] && [ ! -f var/paused ] && [ "$(tail -n1 "$LOG")" = "compose up -d --remove-orphans" ] || fail "a rollback must clear the mark and start everything (rc=$RC): $(tail -n3 "$LOG")"
+reset; : > var/paused
+run do_restore latest --yes
+[ "$RC" = 0 ] && [ ! -f var/paused ] && called "up -d --remove-orphans worker" || fail "a normal restore did not clear an old pause mark (rc=$RC)"
+echo "ok 55 rollback ends the pause; a normal restore clears an old mark"; reset
+
+# 56 the banner of `melorin status`
+run bk_pause_banner
+[ ! -s "$T/out.log" ] || fail "not paused: the banner must be silent: $(cat "$T/out.log")"
+: > var/paused; bk_pause_mark restore
+run bk_pause_banner
+grep -q "PAUSED" "$T/out.log" && grep -q "melorin resume" "$T/out.log" && grep -q "since 20" "$T/out.log" || fail "paused: banner lacks the state or the way out: $(cat "$T/out.log")"
+RUNNING_JOBS="telegram_main" run bk_pause_banner
+grep -q "running: telegram_main" "$T/warn.log" || fail "paused but a job runs: not reported: $(cat "$T/warn.log")"
+echo "ok 56 status banner: silent normally, loud when paused, honest when the mark and the containers disagree"; reset
 rm -f var/backup-key-saved; printf 'AGE-SECRET-KEY-1TEST\n' > secrets/backup/age-identity.txt
 echo "backup CLI tests passed"
