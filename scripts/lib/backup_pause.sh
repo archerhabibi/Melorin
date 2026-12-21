@@ -112,7 +112,8 @@ do_resume() {
 
 _do_resume() { # _do_resume YES KEEP_PREVIOUS (the host lock is held)
   local yes="$1" keep_prev="$2" phase pending=0
-  bk_ready_core || { err "PostgreSQL or Redis does not answer through the API; the system is not healthy enough to resume. Look at: melorin status"; return 1; }
+  # waits a little: right after a restart or a domain change the api may still be coming up
+  bk_wait_core_ready "${BK_READY_TIMEOUT:-90}" || { err "PostgreSQL or Redis does not answer through the API; the system is not healthy enough to resume. Look at: melorin status"; return 1; }
   phase="$(bk_pending_phase)" || phase=""
   case "$phase" in
     none) ;;

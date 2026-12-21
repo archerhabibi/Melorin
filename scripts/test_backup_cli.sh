@@ -78,6 +78,7 @@ compose() { # fake: logs every call, behaviour chosen by scenario variables
       # as in the real stack: the full /health/ready wants a worker heartbeat, so it cannot pass before the worker was started;
       # the core check (database + Redis) is what can pass before that
       if cat | grep -q "health/ready"; then grep -q "up -d --remove-orphans worker" "$LOG" || return 1; return "${JOBS_RC:-0}"; fi
+      if [ -n "${READY_AFTER:-}" ]; then [ "$(grep -c 'exec -T api python' "$LOG")" -gt "$READY_AFTER" ]; return; fi   # an api still coming up
       return "${READY_RC:-0}" ;;
     *) return 0 ;;
   esac
@@ -89,7 +90,7 @@ order() { # order A B -> A appears before B in the log
   [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
 }
 # shellcheck disable=SC2034  # OPT_SKIP_DNS is read by check_dns and _do_restore
-reset() { rm -f var/paused; OPT_SKIP_DNS=0; unset RUNNING_JOBS JOBSTART_RC IMPORT_ERR PLAN_ERR FRONT_RC PLAN_RC APPLY_RC VERIFY_RC ROLLBACK_RC READY_RC JOBS_RC PHASE STATUS_EMPTY APPLY_ENV COMMIT_RC PRE_PHASE PLAN_OVERRIDE DNS_NEW DNS_OLD SIP; cp "$T/env.orig" .env 2>/dev/null || true; rm -f var/env.before-restore; }
+reset() { rm -f var/paused; OPT_SKIP_DNS=0; unset RUNNING_JOBS JOBSTART_RC IMPORT_ERR PLAN_ERR FRONT_RC PLAN_RC APPLY_RC VERIFY_RC ROLLBACK_RC READY_RC READY_AFTER JOBS_RC PHASE STATUS_EMPTY APPLY_ENV COMMIT_RC PRE_PHASE PLAN_OVERRIDE DNS_NEW DNS_OLD SIP; cp "$T/env.orig" .env 2>/dev/null || true; rm -f var/env.before-restore; }
 
 # 1 a refused plan changes nothing: the services are never stopped
 PLAN_RC=2 run do_restore latest --yes
@@ -768,5 +769,10 @@ reset
 DNS_OLD=203.0.113.5 run do_domain set --store old.example.com <<<"n"
 [ "$RC" = 0 ] && [ "$(env_get MELORIN_DOMAIN)" = old.example.com ] && ! called "compose up" || fail "answering no must keep the services as they are (rc=$RC)"
 echo "ok 63 on a terminal it asks before recreating"; reset
+# 64 resume right after a restart or a domain change: the api may still be coming up, so the core check is retried, not asked once
+: > var/paused; PHASE=swapped
+BK_READY_TIMEOUT=10 READY_AFTER=2 run do_resume --yes
+[ "$RC" = 0 ] && called "up -d --remove-orphans worker" && [ ! -f var/paused ] || fail "resume gave up on an api that was still coming up (rc=$RC): $(cat "$T/err.log")"
+echo "ok 64 resume waits for the core instead of asking once"; reset
 rm -f var/backup-key-saved; printf 'AGE-SECRET-KEY-1TEST\n' > secrets/backup/age-identity.txt
 echo "backup CLI tests passed"
