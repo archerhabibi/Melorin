@@ -15,8 +15,20 @@ BK_JOBS=(worker telegram_main telegram_reseller backup)
 bk_engine() { compose run -T --rm --no-deps backup python -m melorin.backup "$@" </dev/null; }
 bk_engine_id() { local idf="$1"; shift; compose run -T --rm --no-deps backup python -m melorin.backup "$@" --identity - <"$idf"; }
 
+# melorin.sh moves into the install folder before anything runs, so a relative path the operator types ("--from x.mbk.age",
+# "backup download NAME .") would be looked for THERE instead of where they stand. bk_path gives it back in absolute form.
+bk_path() { # bk_path PATH -> absolute path (a relative one is taken from the folder melorin was started in); nothing for an empty PATH
+  case "${1:-}" in
+    "") return 0 ;;
+    /*) printf '%s\n' "$1" ;;
+    "~"|"~/"*) printf '%s\n' "${HOME:-/root}${1#"~"}" ;;
+    *) printf '%s\n' "${ORIG_PWD:-$PWD}/$1" ;;
+  esac
+}
+
 bk_identity() { # bk_identity [FILE] -> prints the identity file path to use, or fails with an explanation
-  local f="${1:-$APP_DIR/secrets/backup/age-identity.txt}"
+  local f
+  if [ -n "${1:-}" ]; then f="$(bk_path "$1")"; else f="$APP_DIR/secrets/backup/age-identity.txt"; fi
   if [ ! -s "$f" ]; then
     err "The age identity (private key) file was not found: $f"
     err "  It decrypts backups, so a careful operator keeps it OFF this server. Pass your copy with: --identity /path/to/age-identity.txt"
@@ -173,8 +185,9 @@ bk_verify() {
 }
 
 bk_download() {
-  local name="${1:-}" dir="${2:-.}" f
+  local name="${1:-}" dir f
   [ -n "$name" ] || { err "usage: melorin backup download NAME [DIR]"; return 2; }
+  dir="$(bk_path "${2:-}")"; [ -n "$dir" ] || dir="${ORIG_PWD:-$PWD}"   # no DIR: where the operator stands, not the install folder
   name="$(basename "$name")"; [[ "$name" == *.mbk.age ]] || name="$name.mbk.age"
   [ -d "$dir" ] || { err "not a directory: $dir"; return 1; }
   for f in "$name" "$name.sha256" "$name.meta.json"; do
@@ -237,6 +250,8 @@ _do_restore() {
     esac
     shift
   done
+  # `melorin restore /path/melorin-....mbk.age` means --from (a name from `melorin backup list` never contains a slash)
+  if [ -z "$from" ] && [[ "$ref" == */* ]]; then from="$ref"; ref="latest"; fi
   case "$action" in
     status) bk_engine restore status; return $? ;;
     commit)
@@ -260,6 +275,10 @@ _do_restore() {
       err "Rollback failed. The services stay stopped. Check: melorin restore --status"; return 2 ;;
   esac
 
+  if [ -n "$from" ]; then
+    from="$(bk_path "$from")"
+    [ -f "$from" ] || { err "File not found: $from"; err "  (a relative path is taken from the folder you ran melorin in: ${ORIG_PWD:-$PWD})"; return 1; }
+  fi
   idf="$(bk_identity "$idf")" || return 1
   compose up -d --wait postgres redis >/dev/null 2>&1 || { err "PostgreSQL / Redis could not be started."; return 1; }
   # A restore that was never accepted or undone still needs its way back (the previous database, uploads and the .env copy). Refuse here,
@@ -271,7 +290,6 @@ _do_restore() {
     *) err "A previous restore is still pending. Keep it ('melorin restore --commit') or undo it ('melorin restore --rollback') first. Nothing was changed."; return 1 ;;
   esac
   if [ -n "$from" ]; then
-    [ -f "$from" ] || { err "file not found: $from"; return 1; }
     info "Importing $from ..."
     ref="$(bk_import "$idf" "$from")" || { err "Could not import that file (wrong key, or not a Melorin backup)."; return 1; }
   fi
@@ -413,6 +431,16 @@ bk_after_crash() {
   return 2
 }
 
+bk_menu_restore() { # asks which backup; a name from the list, or the path of a file (relative paths: from where melorin was started)
+  local c f
+  read -r -p "Backup name (Enter = latest) or the path of a backup file: " c || return 0
+  [ -n "$c" ] || { do_restore latest; return; }
+  f="$(bk_path "$c")"
+  if [ -f "$f" ]; then do_restore --from "$f"
+  elif [[ "$c" == */* ]]; then err "File not found: $f"; err "  (a relative path is taken from the folder you ran melorin in: ${ORIG_PWD:-$PWD})"
+  else do_restore "$c"; fi
+}
+
 backup_menu() {
   local c
   while true; do
@@ -424,8 +452,7 @@ backup_menu() {
       1) do_backup now; pause ;;
       2) do_backup list; pause ;;
       3) do_backup verify latest --deep; pause ;;
-      4) read -r -p "Backup name (Enter = latest, or a path to a file): " c || return 0
-         if [ -f "$c" ]; then do_restore --from "$c"; else do_restore "${c:-latest}"; fi; pause ;;
+      4) bk_menu_restore; pause ;;
       5) bk_key; pause ;;
       0|q|"") return 0 ;;
       *) warn "Invalid choice." ;;

@@ -300,4 +300,37 @@ bk_ensure_signing_key "$K" || fail "a directory in place of the key was not repa
 [ -f "$K/signing-key.pem" ] && [ -s "$K/signing-key.pem" ] || fail "no key file after the repair"
 unset -f chown
 echo "ok 27 a directory docker left in place of the key is replaced by a key"
+# 28 a relative path means what the operator saw: melorin.sh moves into the install folder, so paths are taken from where it was started
+CALLER="$T/caller"; mkdir -p "$CALLER"; ORIG_PWD="$CALLER"
+[ "$(bk_path /abs/x)" = /abs/x ] && [ "$(bk_path x/y.age)" = "$CALLER/x/y.age" ] && [ -z "$(bk_path "")" ] \
+  && [ "$(HOME=/home/op bk_path '~/k.txt')" = /home/op/k.txt ] || fail "bk_path does not resolve paths as documented"
+printf 'bundle' > "$CALLER/rel.age"; printf 'AGE-SECRET-KEY-1CALLER\n' > "$CALLER/id.txt"
+rm -f "$T/incoming" "$T/identity.received"
+run do_restore --from rel.age --identity id.txt --yes
+[ "$RC" = 0 ] && cmp -s "$CALLER/rel.age" "$T/incoming" && cmp -s "$CALLER/id.txt" "$T/identity.received" \
+  || fail "relative --from/--identity were not taken from the caller's folder: $(cat "$LOG" "$T/err.log")"
+reset
+rm -f "$T/incoming"; run do_restore "$CALLER/rel.age" --yes
+[ "$RC" = 0 ] && cmp -s "$CALLER/rel.age" "$T/incoming" || fail "a bare path should mean --from: $(cat "$LOG" "$T/err.log")"
+reset
+run do_restore --from nothere.age --yes
+[ "$RC" = 1 ] && grep -q "File not found: $CALLER/nothere.age" "$T/err.log" && ! called "compose up" && ! called "compose stop" \
+  || fail "a missing --from file must stop first and say where it looked: $(cat "$T/err.log" "$LOG")"
+echo "ok 28 relative paths are taken from the folder the operator stood in; a missing file stops before anything starts"; reset
+# 29 `melorin backup download NAME` saves where the operator stands, not into the install folder
+rm -f "$CALLER"/melorin-20261201T020000Z.mbk.age*
+run bk_download melorin-20261201T020000Z.mbk.age
+[ -f "$CALLER/melorin-20261201T020000Z.mbk.age" ] && [ ! -e "$APP_DIR/melorin-20261201T020000Z.mbk.age" ] \
+  || fail "the download landed in the wrong folder: $(ls "$CALLER" "$APP_DIR")"
+echo "ok 29 backup download without a folder saves into the operator's current folder"; reset
+# 30 the menu understands a name, a bare file name in the operator's folder, and tells a missing path from a missing name
+rm -f "$T/incoming"; ASSUME_YES=1 run bk_menu_restore <<<"rel.age"
+[ "$RC" = 0 ] && cmp -s "$CALLER/rel.age" "$T/incoming" || fail "menu: a file in the operator's folder was not used: $(cat "$LOG" "$T/err.log")"
+reset
+run bk_menu_restore <<<"missing/rel.age"
+grep -q "File not found: $CALLER/missing/rel.age" "$T/err.log" && ! called "compose up" || fail "menu: a missing path must say so: $(cat "$T/err.log")"
+reset
+ASSUME_YES=1 run bk_menu_restore <<<""
+called "restore apply" || fail "menu: Enter must restore the latest backup: $(cat "$LOG")"
+echo "ok 30 the restore menu: file in the current folder, missing path reported, Enter = latest"; reset
 echo "backup CLI tests passed"

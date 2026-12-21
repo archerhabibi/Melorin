@@ -59,6 +59,9 @@ err()  { printf '%s XX%s %s\n' "$CR" "$C0" "$*" >&2; }
 pause() { read -r -p "Press Enter to continue..." _ || true; }
 
 [ "$(id -u)" -eq 0 ] || { err "Run as root: sudo melorin"; exit 1; }
+# The folder the operator ran `melorin` in. The next line moves into the install folder, so a relative path typed later
+# (restore --from x.mbk.age, backup download NAME) must be turned back into what the operator meant: bk_path in lib/backup_cli.sh.
+ORIG_PWD="$PWD"
 cd "$APP_DIR" || exit 1
 
 # ---------------------------------------------------------------- helpers
