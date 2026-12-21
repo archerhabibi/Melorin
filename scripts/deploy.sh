@@ -201,7 +201,7 @@ if [ -f scripts/lib/backup_keys.sh ] && [ -d secrets/backup ]; then
   . scripts/lib/backup_keys.sh
   BK_IDENTITY_CHANGED=0
   bk_ensure_signing_key secrets/backup || warn "could not set up the backup signing key (needs root): run 'melorin install' on this server"
-  if [ "$BK_IDENTITY_CHANGED" = 1 ]; then warn "copy secrets/backup/age-identity.txt off this server again: it now names the backup signing key"; fi
+  if [ "$BK_IDENTITY_CHANGED" = 1 ]; then warn "your backup key file changed (it now names the backup signing key): copy it off this server again; melorin backup key shows how"; fi
 fi
 
 # ------------------------------------------------------------------ 4-6) build, migrate, up

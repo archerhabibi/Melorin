@@ -301,7 +301,10 @@ bk_ensure_signing_key "$K" || fail "a directory in place of the key was not repa
 unset -f chown
 echo "ok 27 a directory docker left in place of the key is replaced by a key"
 # 28 a relative path means what the operator saw: melorin.sh moves into the install folder, so paths are taken from where it was started
-CALLER="$T/caller"; mkdir -p "$CALLER"; ORIG_PWD="$CALLER"
+CALLER="$T/caller"; mkdir -p "$CALLER"
+# shellcheck disable=SC2034  # read by the sourced bk_path
+ORIG_PWD="$CALLER"
+# shellcheck disable=SC2088  # the literal tilde is the input under test
 [ "$(bk_path /abs/x)" = /abs/x ] && [ "$(bk_path x/y.age)" = "$CALLER/x/y.age" ] && [ -z "$(bk_path "")" ] \
   && [ "$(HOME=/home/op bk_path '~/k.txt')" = /home/op/k.txt ] || fail "bk_path does not resolve paths as documented"
 printf 'bundle' > "$CALLER/rel.age"; printf 'AGE-SECRET-KEY-1CALLER\n' > "$CALLER/id.txt"
@@ -333,4 +336,93 @@ reset
 ASSUME_YES=1 run bk_menu_restore <<<""
 called "restore apply" || fail "menu: Enter must restore the latest backup: $(cat "$LOG")"
 echo "ok 30 the restore menu: file in the current folder, missing path reported, Enter = latest"; reset
+# 31 the key guide: where the key is, its sha256, the exact scp line for THIS server (address and port the operator used) - never the secret
+rm -f var/backup-key-saved; printf 'AGE-SECRET-KEY-1GUIDE\n' > secrets/backup/age-identity.txt
+SHA="$(sha256sum secrets/backup/age-identity.txt | awk '{print $1}')"
+SSH_CONNECTION="203.0.113.5 50000 198.51.100.7 2222" run bk_key
+grep -q "$SHA" "$T/out.log" && grep -q "scp -P 2222 root@198.51.100.7:$APP_DIR/secrets/backup/age-identity.txt" "$T/out.log" \
+  && grep -q "Not confirmed yet" "$T/warn.log" || fail "the key guide is incomplete: $(cat "$T/out.log" "$T/warn.log")"
+grep -q "AGE-SECRET-KEY" "$T/out.log" "$T/warn.log" "$T/ok.log" && fail "the guide printed the secret key"
+SSH_CONNECTION="203.0.113.5 50000 198.51.100.7 22" run bk_key
+grep -q "scp root@198.51.100.7:" "$T/out.log" && ! grep -q -- "-P 22" "$T/out.log" || fail "the default SSH port must not add -P"
+SSH_CONNECTION="203.0.113.5 50000 2001:db8::7 22" run bk_key
+grep -q "scp root@\[2001:db8::7\]:" "$T/out.log" || fail "an IPv6 address must be bracketed for scp"
+echo "ok 31 the key guide shows path, sha256 and the exact scp command, and never the key itself"; reset
+# 32 `saved`: recorded only when the start of the sha256 is given; nothing else is accepted
+[ "$(bk_key_state)" = unconfirmed ] || fail "a key nobody confirmed must be unconfirmed"
+run bk_key saved <<<"deadbeef"
+[ "$RC" = 1 ] && [ ! -f var/backup-key-saved ] || fail "a wrong sha256 must record nothing"
+run bk_key saved <<<"${SHA:0:7}"
+[ "$RC" = 1 ] && [ ! -f var/backup-key-saved ] || fail "fewer than 8 characters must not be accepted"
+run bk_key saved <<<"$(printf '%s' "${SHA:0:8}" | tr a-f A-F)"
+[ "$RC" = 0 ] && [ "$(bk_key_state)" = saved ] || fail "the right prefix (any case) must be accepted: $(cat "$T/err.log")"
+rm -f var/backup-key-saved; NONINTERACTIVE=1 run bk_key saved
+[ "$RC" = 2 ] && [ ! -f var/backup-key-saved ] || fail "non-interactive use needs the sha256 on the command line"
+run bk_key saved "${SHA:0:12}"
+[ "$RC" = 0 ] && [ "$(bk_key_state)" = saved ] && ! grep -q "AGE-SECRET-KEY" var/backup-key-saved || fail "the marker must hold the sha256 only"
+echo >> secrets/backup/age-identity.txt      # the key file changes (a new signing key line, say): the old confirmation no longer counts
+[ "$(bk_key_state)" = stale ] || fail "a changed key file must make the confirmation stale"
+echo "ok 32 a copy is confirmed only by its sha256, and a changed key file asks for a new copy"; reset
+# 33 `show` prints the key only on a terminal and only after a yes
+printf 'AGE-SECRET-KEY-1GUIDE\n' > secrets/backup/age-identity.txt
+run bk_key show
+[ "$RC" = 1 ] && ! grep -q "AGE-SECRET-KEY" "$T/out.log" "$T/warn.log" || fail "show must refuse without a terminal"
+real_tty="$(declare -f bk_is_tty)"; bk_is_tty() { return 0; }
+run bk_key show <<<"n"
+! grep -q "AGE-SECRET-KEY" "$T/out.log" || fail "a declined show printed the key"
+run bk_key show <<<"y"
+[ "$RC" = 0 ] && grep -q "AGE-SECRET-KEY-1GUIDE" "$T/out.log" || fail "show did not print the key after a yes"
+eval "$real_tty"
+echo "ok 33 show needs a terminal and a yes"; reset
+# 34 `remove` takes the key off the server only after a confirmed copy and the typed fingerprint; the state is remembered
+SHA="$(sha256sum secrets/backup/age-identity.txt | awk '{print $1}')"
+rm -f var/backup-key-saved; run bk_key remove <<<"${SHA:0:8}"
+[ "$RC" = 1 ] && [ -s secrets/backup/age-identity.txt ] || fail "an unconfirmed key must not be removable"
+run bk_key saved "${SHA:0:8}"
+for wrong in "no" "REMOVE" "" "deadbeef" "${SHA:0:7}"; do
+  run bk_key remove <<<"$wrong"
+  [ -s secrets/backup/age-identity.txt ] || fail "a cancelled remove ($wrong) deleted the key"
+done
+NONINTERACTIVE=1 run bk_key remove
+[ "$RC" = 1 ] && [ -s secrets/backup/age-identity.txt ] || fail "remove needs a terminal"
+cp secrets/backup/age-identity.txt "$T/key.copy"
+run bk_key remove <<<"${SHA:0:8}"
+[ "$RC" = 0 ] && [ ! -e secrets/backup/age-identity.txt ] && [ "$(bk_key_state)" = removed ] || fail "remove did not remove: $(cat "$T/err.log")"
+grep -q "^sha256=$SHA$" var/backup-key-saved && grep -q "^removed_at=" var/backup-key-saved || fail "the marker must remember what was removed and when"
+SSH_CONNECTION="" run bk_key
+grep -q "NOT on this server" "$T/out.log" && grep -q -- "--identity" "$T/out.log" || fail "the guide must say how to restore without the key on the server"
+cp "$T/key.copy" secrets/backup/age-identity.txt      # the confirmed copy put back: the same bytes are still the confirmed ones
+[ "$(bk_key_state)" = saved ] || fail "the same key put back must still count as confirmed, got $(bk_key_state)"
+printf 'AGE-SECRET-KEY-1BACK\n' > secrets/backup/age-identity.txt     # another file: must be confirmed before it can be removed
+[ "$(bk_key_state)" = stale ] || fail "a different key put back after a removal must be confirmed again"
+echo "ok 34 remove only after a confirmed copy and its typed fingerprint, and the state is remembered"; reset
+# 34b the menu reaches the key actions without typing a command
+rm -f var/backup-key-saved; printf 'AGE-SECRET-KEY-1M\n' > secrets/backup/age-identity.txt
+SHA="$(sha256sum secrets/backup/age-identity.txt | awk '{print $1}')"
+run bk_key_menu < <(printf 's\n%s\n' "${SHA:0:8}")
+[ "$(bk_key_state)" = saved ] || fail "menu: 's' did not record the copy: $(cat "$T/err.log")"
+run bk_key_menu <<<""
+[ "$RC" = 0 ] && [ -s secrets/backup/age-identity.txt ] || fail "menu: Enter must go back and change nothing"
+grep -q "AGE-SECRET-KEY" "$T/out.log" && fail "menu: Enter printed the key"
+echo "ok 34b the key menu confirms a copy; Enter changes nothing"; reset
+# 35 `melorin status` words every state
+rm -f var/backup-key-saved; printf 'AGE-SECRET-KEY-1S\n' > secrets/backup/age-identity.txt
+run bk_key_status_line; grep -q "NOT yet confirmed" "$T/warn.log" || fail "status: unconfirmed"
+SHA="$(sha256sum secrets/backup/age-identity.txt | awk '{print $1}')"; bk_key_mark_write "$SHA" "2026-12-21T10:00:00Z"
+run bk_key_status_line; grep -q "confirmed on 2026-12-21" "$T/out.log" || fail "status: saved"
+echo x >> secrets/backup/age-identity.txt
+run bk_key_status_line; grep -q "copy it again" "$T/warn.log" || fail "status: stale"
+rm -f secrets/backup/age-identity.txt; run bk_key_status_line; grep -q "Backup key missing" "$T/warn.log" || fail "status: missing"
+bk_key_mark_write "$SHA" "2026-12-21T10:00:00Z" "2026-12-22T10:00:00Z"
+run bk_key_status_line; grep -q "not on this server (removed on purpose on 2026-12-22)" "$T/out.log" || fail "status: removed"
+echo "ok 35 status says what is true in each of the five states"; reset
+# 36 `backup now` reminds until the copy is confirmed, then stays quiet
+rm -f var/backup-key-saved; printf 'AGE-SECRET-KEY-1R\n' > secrets/backup/age-identity.txt
+run do_backup now
+[ "$RC" = 0 ] && grep -q "melorin backup key" "$T/warn.log" || fail "no reminder after a backup with an unconfirmed key: $(cat "$T/warn.log")"
+SHA="$(sha256sum secrets/backup/age-identity.txt | awk '{print $1}')"; bk_key_mark_write "$SHA" "2026-12-21T10:00:00Z"
+run do_backup now
+[ "$RC" = 0 ] && [ ! -s "$T/warn.log" ] || fail "a confirmed key must not be nagged about: $(cat "$T/warn.log")"
+echo "ok 36 a backup reminds about the key until the copy is confirmed"; reset
+rm -f var/backup-key-saved; printf 'AGE-SECRET-KEY-1TEST\n' > secrets/backup/age-identity.txt
 echo "backup CLI tests passed"

@@ -466,7 +466,7 @@ do_update() {
   local BK_IDENTITY_CHANGED=0
   mkdir -p secrets/backup && bk_ensure_signing_key secrets/backup \
     || { err "Could not set up the backup signing key in $APP_DIR/secrets/backup - nothing was migrated."; return 1; }
-  if [ "$BK_IDENTITY_CHANGED" = 1 ]; then warn "Copy secrets/backup/age-identity.txt off this server again: it now names the backup signing key."; fi
+  if [ "$BK_IDENTITY_CHANGED" = 1 ]; then warn "Your backup key file changed (it now names the backup signing key): copy it off this server again. melorin backup key shows how."; fi
   compose build                          || { err "Build failed."; return 1; }
   # Never migrate without a restore point (audit V-020): take an encrypted backup with the CURRENT stack first (--no-deps: the new
   # migrate service must not run before it). Set MELORIN_SKIP_PRE_UPDATE_BACKUP=1 only if you have a fresh backup elsewhere.
@@ -649,7 +649,7 @@ do_status() {
   echo
   echo "  Disk free : $(df -h / | awk 'NR==2{print $4" of "$2" ("$5" used)"}')"
   echo "  Memory    : $(free -h | awk '/^Mem:/{print $7" available of "$2}')"
-  [ -s secrets/backup/age-identity.txt ] && echo "  Backup key: present (keep a copy OFF this server)" || warn "Backup key missing"
+  bk_key_status_line
   [ -f /etc/cron.d/melorin-ops-watch ] && echo "  Recorder  : active (var/ops-log.md)" || warn "Change recorder not installed"
 }
 
@@ -670,7 +670,7 @@ do_uninstall() {
   echo "  - the 'melorin' command and the change-recorder cron job"
   echo "Docker itself is not removed."
   echo
-  warn "Copy $APP_DIR/secrets/backup/age-identity.txt and any backups you need BEFORE continuing."
+  warn "Copy $APP_DIR/secrets/backup/age-identity.txt and any backups you need BEFORE continuing (melorin backup key shows how)."
   local a; read -r -p "Type DELETE to confirm: " a || return 0
   [ "$a" = "DELETE" ] || { info "Cancelled."; return 0; }
   if installed; then
@@ -704,7 +704,13 @@ do_doctor() {
     mode="$(stat -c %a "$ENV_FILE_PATH" 2>/dev/null)"
     if [ "$mode" = 600 ]; then pf_ok ".env permissions 600"; else pf_warn ".env permissions are $mode (should be 600): chmod 600 $ENV_FILE_PATH"; fi
     [ -n "$(env_get MELORIN_TELEGRAM_TOKEN)" ] && pf_ok "Telegram bot token is set" || pf_warn "Telegram bot token is not set (menu 3 -> Bot token)"
-    [ -s secrets/backup/age-identity.txt ] && pf_ok "Backup key present (keep a copy OFF this server)" || pf_warn "Backup key secrets/backup/age-identity.txt is missing"
+    case "$(bk_key_state)" in
+      saved) pf_ok "Backup key present and your off-server copy is confirmed" ;;
+      removed) pf_ok "Backup key is kept off this server (removed on purpose)" ;;
+      unconfirmed) pf_warn "Backup key is on this server and not confirmed saved elsewhere: run melorin backup key" ;;
+      stale) pf_warn "Backup key changed since you saved it: copy it again (melorin backup key)" ;;
+      *) pf_warn "Backup key secrets/backup/age-identity.txt is missing: without it no backup can be restored (melorin backup key)" ;;
+    esac
     if [ -s secrets/backup/signing-key.pem ] && [ "$(stat -c %u secrets/backup/signing-key.pem 2>/dev/null)" = 10001 ]; then pf_ok "Backup signing key present"
     else pf_fail "Backup signing key is missing or not readable by the backup container: every backup will fail (run: melorin install)"; fi
     if [ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]; then pf_warn "Tracked files were edited on this server; updates will refuse until 'git stash'"; else pf_ok "Checkout is clean"; fi
