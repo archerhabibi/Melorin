@@ -4,7 +4,7 @@ All notable changes to Melorin. The detailed, dated engineering log lives in
 [docs/06-ARCHITECTURE-DECISIONS.md](docs/06-ARCHITECTURE-DECISIONS.md) ("Melorin Change Log"); this file is the short,
 release-oriented summary. Until v0.1.0 the project was pre-release and breaking changes were allowed; from v0.1.0 on, schema changes are forward-only Alembic migrations and the HTTP API is kept compatible. Versions follow [Semantic Versioning](https://semver.org) (`vMAJOR.MINOR.PATCH`; the policy and the release steps are in [docs/20](docs/20-TESTING-QUALITY-RELEASE.md)); before 1.0.0 a breaking change may only ship in a MINOR release and is always listed here under **Breaking**.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-22
 
 Moving an installation to another server ([design](docs/designs/restore-migration-ux-v1.md)). The backup format stays at version 2: existing backups keep working.
 
@@ -19,6 +19,10 @@ Moving an installation to another server ([design](docs/designs/restore-migratio
 ### Fixed
 - The restore menu asks for the key file, a relative path is read from the folder you ran `melorin` in, and a wrong key explains which key is needed.
 - The admin panel and docs no longer say the private key is never on the server.
+- The READMEs, the product overview and `get.sh --help` show the real one-line installer from the latest release.
+
+### Security
+- CI ignores one `pillow` advisory (GHSA-rr9w-vmjp-9cg9, `ImageMath`, which Melorin does not use) until a fixed release exists ([ADR-R4](docs/06-ARCHITECTURE-DECISIONS.md)).
 
 ## [0.1.0] - 2026-12-20
 
