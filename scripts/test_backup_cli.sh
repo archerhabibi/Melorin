@@ -801,7 +801,7 @@ printf 'old' > "$BK_MOVE_DIR/melorin-20261201T020000Z.mbk.age"
 printf 'new' > "$BK_MOVE_DIR/melorin-20261205T020000Z.mbk.age"
 touch "$BK_MOVE_DIR/melorin-20261201T020000Z.mbk.age"   # newest by mtime, not by name
 printf 'AGE-SECRET-KEY-1OLD\n' > "$BK_MOVE_DIR/age-identity.txt"
-run do_move <<<$'198.51.100.20\n\n\n\n\nRESTORE'
+run do_move <<<$'198.51.100.20\nn\n\n\n\n\nRESTORE'
 [ "$RC" = 0 ] || fail "guided move returned $RC: $(cat "$T/err.log" "$T/out.log")"
 grep -q "scp 'root@198.51.100.20:$BK_MOVE_DIR/melorin-\*.mbk.age' $BK_MOVE_DIR/" "$T/out.log" || fail "the copy command was not filled in"
 [ "$(cat "$T/incoming")" = new ] && cmp -s "$BK_MOVE_DIR/age-identity.txt" "$T/identity.received" || fail "wrong file or key was restored"
@@ -854,6 +854,59 @@ EXTERNAL_PROXY=false OPT_EXT="" ASSUME_YES=1 run do_install
 [ "$RC" = 1 ] && [ ! -s "$LOG" ] && grep -q "PAUSED" "$T/err.log" || fail "install on a paused system (rc=$RC): $(cat "$T/err.log" "$LOG")"
 grep -q '\[ ! -f var/paused \] || fail' "$SRC/scripts/install_server.sh" || fail "install_server.sh lost its pause guard"
 echo "ok 73 no install on a paused system"; reset
+
+# ---- fetching over SSH: stand-ins for ssh and scp (the other server is whatever they answer)
+ssh() { # logs the call; keeps the script it was sent; answers like the old server
+  echo "ssh $*" >> "$LOG"
+  case "$*" in *"bash -s"*) cat > "$T/remote.sh"; [ "${SSH_RC:-0}" = 0 ] || return "$SSH_RC"
+    printf 'noise\n%s\n' "${SSH_REPLY-MELORIN-FETCH melorin-20261210T020000Z.mbk.age /root/melorin-export.Ab12Cd /opt/melorin}" ;;
+  esac
+}
+scp() { echo "scp $*" >> "$LOG"; local dest="${!#}"; case "$dest" in */age-identity.txt) printf 'AGE-SECRET-KEY-1OLD\n' > "$dest" ;; *) printf 'fetched' > "$dest" ;; esac; }
+rm -rf "$BK_MOVE_DIR"
+
+# 74 rehearsal: one question each, the old server is left running, the fetched pair is restored paused
+run do_move <<<$'198.51.100.20\n\n\nRESTORE'
+[ "$RC" = 0 ] || fail "fetching move returned $RC: $(cat "$T/err.log" "$T/out.log")"
+called "root@198.51.100.20 bash -s -- 0" || fail "a rehearsal must not stop the old server: $(grep '^ssh' "$LOG")"
+[ "$(cat "$T/incoming")" = fetched ] && grep -q "1OLD" "$T/identity.received" || fail "the fetched file and key were not restored"
+[ -f var/paused ] && ! called "up -d --remove-orphans worker" || fail "the fetched restore must stay paused"
+[ "$(stat -c %a "$BK_MOVE_DIR/age-identity.txt")" = 600 ] && [ "$(stat -c %a "$BK_MOVE_DIR")" = 700 ] || fail "the key or its folder is readable by others"
+called "rm -rf -- '/root/melorin-export.Ab12Cd'" && called "-O exit" || fail "the temporary copy or the shared connection stayed"
+! grep -q "scp 'root@" "$T/out.log" && ! grep -q "start api worker backup" "$T/out.log" "$T/warn.log" || fail "a rehearsal showed manual commands: $(cat "$T/out.log")"
+bash -n "$T/remote.sh" && grep -q 'docker compose stop telegram_main' "$T/remote.sh" && grep -q 'main "$@" </dev/null' "$T/remote.sh" || fail "the script sent to the old server is broken"
+echo "ok 74 the guide fetches a fresh backup and key over SSH and restores it paused"; reset; rm -rf "$BK_MOVE_DIR"
+
+# 75 the real move: only an explicit y stops the old server
+run do_move <<<$'198.51.100.20\n\ny\nRESTORE'
+[ "$RC" = 0 ] && called "root@198.51.100.20 bash -s -- 1" || fail "the real move did not ask the old server to stop (rc=$RC)"
+echo "ok 75 the old server is stopped only on request"; reset; rm -rf "$BK_MOVE_DIR"
+
+# 76 SSH fails: the manual steps follow, and nothing changes here
+SSH_RC=255 run do_move <<<$'198.51.100.20\n\ny\nq'
+[ "$RC" = 0 ] && ! called "compose " && ! called "^scp " && grep -q "Step 1 of 5" "$T/out.log" || fail "no fallback after a failed connection (rc=$RC): $(cat "$LOG")"
+grep -q "did not work" "$T/warn.log" && grep -q "start api worker backup" "$T/warn.log" || fail "the failure did not say how to restart the old server"
+unset SSH_RC
+echo "ok 76 a failed connection falls back to the manual steps"; reset; rm -rf "$BK_MOVE_DIR"
+
+# 77 a hostile or garbled answer from the other machine never reaches a path or a command
+for reply in "MELORIN-FETCH ../../etc/passwd /root/melorin-export.a /opt/melorin" "MELORIN-FETCH melorin-20261210T020000Z.mbk.age /root/melorin-export.a';reboot;' /opt/melorin" "nothing"; do
+  SSH_REPLY="$reply" run do_move <<<$'198.51.100.20\n\n\nq'
+  [ "$RC" = 0 ] && ! called "^scp " && ! called "reboot" && ! called "rm -rf" || fail "a bad reply was used: $reply / $(cat "$LOG")"
+done
+echo "ok 77 only the expected shapes are accepted from the old server"; reset; rm -rf "$BK_MOVE_DIR"
+unset -f ssh scp
+
+# 78 a bundle named on the command line that lies in the move folder is imported, with the key beside it
+mkdir -p "$BK_MOVE_DIR"; printf 'brought' > "$BK_MOVE_DIR/melorin-20261211T020000Z.mbk.age"; printf 'AGE-SECRET-KEY-1OLD\n' > "$BK_MOVE_DIR/age-identity.txt"
+run do_restore melorin-20261211T020000Z.mbk.age --yes
+[ "$RC" = 0 ] && [ "$(cat "$T/incoming")" = brought ] && grep -q "1OLD" "$T/identity.received" || fail "the file at hand was not used (rc=$RC): $(cat "$T/err.log")"
+echo "ok 78 restore NAME picks up the file that was brought over"; reset; rm -rf "$BK_MOVE_DIR"
+
+# 79 a name that is nowhere: the answer says how to bring it here
+PLAN_RC=1 PLAN_ERR="error [backup_not_found]: backup 'melorin-20261211T020000Z.mbk.age' not found in var/backups" run do_restore melorin-20261211T020000Z.mbk.age --yes
+[ "$RC" = 1 ] && grep -q "not on THIS server" "$T/err.log" && grep -q "melorin move" "$T/out.log" || fail "no way forward for a missing backup (rc=$RC): $(cat "$T/err.log" "$T/out.log")"
+echo "ok 79 a missing backup says how to bring it over"; reset
 
 rm -f var/backup-key-saved; printf 'AGE-SECRET-KEY-1TEST\n' > secrets/backup/age-identity.txt
 echo "backup CLI tests passed"
