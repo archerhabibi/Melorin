@@ -25,8 +25,10 @@ jobs:
       - run: pip install --require-hashes -r requirements-dev.txt
       - run: python -m pip install --disable-pip-version-check pip-audit==2.10.1
       # runtime lock = what the image ships; dev lock = what CI runs
-      - run: pip-audit -r requirements.txt
-      - run: pip-audit -r requirements-dev.txt
+      # GHSA-rr9w-vmjp-9cg9 (pillow, ImageMath crash) has no fixed release yet and Melorin never uses ImageMath (docs/06, ADR-R4).
+      # tests/contracts/test_dependency_audit_exceptions.py keeps this narrow; drop it with the pillow upgrade.
+      - run: pip-audit -r requirements.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
+      - run: pip-audit -r requirements-dev.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
       # a *.in file edited without re-locking would silently ship unpinned/unhashed dependencies
       - run: python -m pip install --disable-pip-version-check uv==0.11.32
       - run: bash scripts/lock_requirements.sh --check

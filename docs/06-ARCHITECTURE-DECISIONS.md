@@ -356,6 +356,10 @@ Before this decision the product name and the store name were one string: the in
 | Storefront | `store-web` renders the store's own name (from `GET /stores/by-domain/...` or `/stores/main`) in the header, footer, page title and sign-in text; the static HTML shell is neutral. |
 | Not changed | The admin panel keeps the product name: it belongs to the operator of the platform, not to a store. Internal identifiers (`MELORIN_*`, `@melorin/*`, the `melorin_brand_name` panel custom variable) are the project's namespace, not a brand shown to customers. |
 
+#### ADR-R4 (2026-12-22): one pip-audit exception while pillow has no patched release
+
+`pip-audit` failed CI on GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940 (pillow <= 13.0.0, published 2026-12-22, moderate): integer division or modulo in `ImageMath` can crash the process. No fixed release was published that day, and Melorin does not use `ImageMath` (it uses `Image`, `ImageCms` and `ImageOps`). Policy: CI ignores exactly this advisory, for both Python lock files. `tests/contracts/test_dependency_audit_exceptions.py` fails if another advisory is ignored, if `ImageMath` appears in the Python code, or if the locked pillow version changes; remove the exception with the upgrade.
+
 #### Melorin Change Log
 
 Every change to the project (by anyone: owner, Claude, contractors) is recorded here,
