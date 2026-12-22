@@ -158,5 +158,9 @@ def test_update_generates_both_runner_secrets_and_fails_closed_without_openssl()
     sh = (Path(__file__).parents[4] / "melorin.sh").read_text()
     update = sh.split("do_update() {")[1].split("\n}\n")[0]
     assert "MELORIN_MAIN_BOT_SECRET" in update and "MELORIN_RESELLER_BOT_SECRET" in update
-    assert update.index("MELORIN_MAIN_BOT_SECRET") < update.index("compose up -d")
+    # `bk_up_all` is the update's `compose up -d` (it holds the bots and jobs back while the system is paused)
+    pause = (Path(__file__).parents[4] / "scripts/lib/backup_pause.sh").read_text()
+    assert 'compose up -d "$@"' in pause.split("bk_up_all() {")[1].split("\n}\n")[0]
+    assert update.index("MELORIN_MAIN_BOT_SECRET") < update.index("bk_up_all --remove-orphans")
+    assert "compose up" not in update  # nothing else may start services around the pause
     assert "-ge 32" in update  # an empty/short value (openssl missing) aborts instead of being stored
