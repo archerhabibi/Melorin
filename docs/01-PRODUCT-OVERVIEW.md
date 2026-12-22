@@ -45,10 +45,10 @@ Melorin is a VPN sales and management platform: a main store, reseller stores, T
 با کاربر **root** روی یک سرور تازهٔ Ubuntu / Debian اجرا کنید:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/Melorin/main/get.sh)
+bash <(curl -fsSL https://github.com/archerhabibi/Melorin/releases/latest/download/get.sh)
 ```
 
-همین، کل نصب است. این دستور پروژه را در `/opt/melorin` قرار می‌دهد، دستور `melorin` را می‌سازد و منو را باز می‌کند.
+همین، کل نصب است. این دستور جدیدترین release را نصب می‌کند (نه `main` متحرک)، پروژه را در `/opt/melorin` قرار می‌دهد، دستور `melorin` را می‌سازد و منو را باز می‌کند. نصب پین‌شده و با تأیید checksum: بخش «شروع سریع» در `README.fa.md`.
 گزینهٔ **1) Install** را بزنید؛ فقط پنج مورد می‌پرسد، اشاره‌کردن هر دو دامنه به سرور را بررسی می‌کند و بقیهٔ نصب خودکار انجام می‌شود.
 
 | از قبل آماده کنید | نمونه |
@@ -68,9 +68,9 @@ bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/Melorin/main/ge
 
 ```bash
 export MAIN_BOT_TOKEN='123456:ABC...'     # اختیاری. هرگز روی خط فرمان نگذارید (در ps و history دیده می‌شود)
-bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/Melorin/main/get.sh) \
+bash <(curl -fsSL https://github.com/archerhabibi/Melorin/releases/latest/download/get.sh) \
   install --domain shop.example.com --admin-domain admin.example.com --email you@example.com --yes
-bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/Melorin/main/get.sh) doctor    # فقط بررسی: سیستم‌عامل، رم، دیسک، Docker، شبکه، پورت‌ها؛ چیزی نصب نمی‌کند
+bash <(curl -fsSL https://github.com/archerhabibi/Melorin/releases/latest/download/get.sh) doctor    # فقط بررسی: سیستم‌عامل، رم، دیسک، Docker، شبکه، پورت‌ها؛ چیزی نصب نمی‌کند
 ```
 
 - نصب در یک نشست جدا اجرا می‌شود و لاگ دارد (`/var/log/melorin-install.log`)؛ قطع شدن SSH آن را نمی‌کشد. رمز اولیهٔ ادمین پیش از هر مرحلهٔ دیگری در `/root/melorin-credentials.txt` (مجوز 600) ذخیره می‌شود؛ بعد از اولین ورود آن را پاک کنید.
@@ -438,10 +438,10 @@ get.sh, melorin.sh     ورودی نصب یک‌خطی و منوی مدیریت 
 Run as **root** on a fresh Ubuntu / Debian server:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/Melorin/main/get.sh)
+bash <(curl -fsSL https://github.com/archerhabibi/Melorin/releases/latest/download/get.sh)
 ```
 
-That is the whole installation. The command downloads the project to `/opt/melorin`, registers the `melorin` command and opens the menu.
+That is the whole installation. The command installs the newest release (not the moving `main`), downloads the project to `/opt/melorin`, registers the `melorin` command and opens the menu. Pinned install with checksum verification: see Quick start in `README.md`.
 Choose **1) Install**: it asks only five things, checks that both domains point at this server, then installs everything unattended.
 
 | Have ready | Example |
@@ -461,9 +461,9 @@ Port 80/443 already used by another proxy? The menu detects it and switches to [
 
 ```bash
 export MAIN_BOT_TOKEN='123456:ABC...'     # optional. Never put it on the command line (it would show up in ps and the shell history)
-bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/Melorin/main/get.sh) \
+bash <(curl -fsSL https://github.com/archerhabibi/Melorin/releases/latest/download/get.sh) \
   install --domain shop.example.com --admin-domain admin.example.com --email you@example.com --yes
-bash <(curl -fsSL https://raw.githubusercontent.com/archerhabibi/Melorin/main/get.sh) doctor    # check only: OS, RAM, disk, Docker, network, ports; installs nothing
+bash <(curl -fsSL https://github.com/archerhabibi/Melorin/releases/latest/download/get.sh) doctor    # check only: OS, RAM, disk, Docker, network, ports; installs nothing
 ```
 
 - The install runs in its own session with a log (`/var/log/melorin-install.log`): a dropped SSH connection does not kill it. The first admin password is saved to `/root/melorin-credentials.txt` (mode 600) before any other step; delete the file after the first login.
