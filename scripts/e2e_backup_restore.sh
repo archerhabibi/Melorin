@@ -14,7 +14,12 @@
 # then `--rollback` (the system must come back exactly as it was damaged), a corrupted bundle and a bundle signed by a key this
 # installation does not trust (both refused, nothing changed) and the new-server case: its own age and signing keys, empty backup folder,
 # another MELORIN_ENCRYPTION_KEY / MELORIN_JWT_SECRET, bundle given with --from and the operator's old identity (the backup's key must
-# land in MELORIN_ENCRYPTION_KEY_PREVIOUS, the signing secret must come back, the undo point must open with the new identity). About 15 more minutes: every restore restarts the whole front.
+# land in MELORIN_ENCRYPTION_KEY_PREVIOUS, the signing secret must come back, the undo point must open with the new identity), and then
+# the migration experience on that new server: a bundle of ANOTHER server with this server's key is refused with the explanation, the
+# domains a backup records (this server's kept by default, the backup's on request, a relative --from path resolved from where the
+# operator stands), and `restore --start-paused` + `melorin resume` (bots and jobs stay down through restart and a domain change, the
+# restore stays pending until resume accepts it), and last `melorin move` driven through a terminal (after the old-server commands it prints)
+# and the rollback of its paused restore. About 30 more minutes: every restore restarts the whole front.
 # Needs docker + docker compose + openssl + age-keygen + rsync + python3 (cryptography) on the host, free ports 80/443 (the restore
 # starts the whole front, caddy included) and about 4 GB of RAM / 10 minutes for the image builds.
 # E2E_EXTERNAL_PROXY=1 runs the same scenarios in the external-proxy install mode instead (no caddy; api/store_web/admin_web are published on
@@ -27,6 +32,10 @@ for tool in docker openssl age-keygen python3 rsync; do command -v "$tool" >/dev
 
 WORK="$(mktemp -d /tmp/melorin-e2e.XXXXXX)"
 export COMPOSE_PROJECT_NAME="melorin-e2e-$$"
+# Images are tagged melorin/<name>:local by default - the SAME tags an installation on this host runs. A project name does not separate
+# them, so the test builds under its own tag; without this it would replace the live stack's images with the checkout under test.
+export MELORIN_IMAGE_TAG="${E2E_IMAGE_TAG:-e2e}"
+unset MELORIN_IMAGE_REGISTRY
 cleanup() {
   local rc=$?
   # melorin.sh starts the profile services (caddy: COMPOSE_PROFILES from .env); a plain `down` would leave them running
@@ -218,4 +227,159 @@ mel backup verify "$UNDO" --deep >/dev/null || fail "the backup the new server m
 # the imported bundle (adopted under the name it was made with) opens with the operator's own copy of the OLD identity, signature included
 mel backup verify "$BK1" --deep --identity "$OFFSITE/old-identity.txt" >/dev/null || fail "the imported bundle does not verify with the old identity"
 
-echo "E2E FULL OK: --keep-previous, --commit, --rollback, refused bundles (damaged, foreign-signed) and a restore on a new server behave on the real stack"
+
+# ---- the migration experience, on the "new server" state left above (its own identity, the old server's bundle in $OFFSITE) ----------
+strip() { sed 's/\x1b\[[0-9;]*m//g'; }
+melfull() { BK_READY_TIMEOUT="${BK_READY_TIMEOUT:-300}" BK_JOBS_TIMEOUT="${BK_JOBS_TIMEOUT:-300}" bash ./melorin.sh "$@" 2>&1 | strip; }   # the whole output, for the checks that read it
+env_val() { sed -n "s/^$1=//p" .env | tail -n1; }
+running() { docker compose --profile "*" ps --status running --services 2>/dev/null | sort | tr '\n' ' '; }
+is_running() { case " $(running) " in *" $1 "*) return 0 ;; esac; return 1; }
+set_domains() { # set_domains STORE ADMIN: the .env lines a domain change touches (what the menu writes)
+  sed -i -e "s|^MELORIN_DOMAIN=.*|MELORIN_DOMAIN=$1|" -e "s|^MELORIN_ADMIN_DOMAIN=.*|MELORIN_ADMIN_DOMAIN=$2|" \
+    -e "s|^MELORIN_STORE_WEB_URL=.*|MELORIN_STORE_WEB_URL=https://$1|" -e "s|^MELORIN_PUBLIC_API_URL=.*|MELORIN_PUBLIC_API_URL=https://$1|" \
+    -e "s|^MELORIN_CORS_ORIGINS=.*|MELORIN_CORS_ORIGINS=[\"https://$1\",\"https://$2\"]|" .env
+}
+
+step "a bundle of another server, opened with this server's key, is refused and explained (nothing changes)"
+before_row="$(psql -c 'select v from e2e_marker')"
+if out="$(melfull restore --from "$OFFSITE/$BK1" --yes)"; then fail "another server's bundle was accepted with this server's key: $out"; fi
+case "$out" in *"ANOTHER server"*"THAT server's key"*) ;; *) fail "the wrong-key refusal did not explain whose key is needed: $out" ;; esac
+case "$out" in *"--identity"*) ;; *) fail "the wrong-key refusal did not say how to give the other key: $out" ;; esac
+[ "$(psql -c 'select v from e2e_marker')" = "$before_row" ] || fail "a refused restore changed the data"
+expect_no_leftovers "wrong-key restore"
+
+step "a backup records the server's domains; a restore on a server with other domains keeps its own by default"
+set_domains old-shop.example.com old-admin.example.com
+out="$(bash ./melorin.sh backup now 2>&1)" || { echo "$out" >&2; fail "could not make the backup that records the domains"; }
+BKD="$(printf '%s\n' "$out" | sed -n 's/.*backup succeeded: \(melorin-[^ ]*\.mbk\.age\).*/\1/p' | head -n1)"
+[ -n "$BKD" ] || fail "could not read the name of the domain backup from: $out"
+mel backup download "$BKD" "$OFFSITE"
+[ -s "$OFFSITE/$BKD" ] || fail "melorin backup download did not copy the domain backup out"
+set_domains new-shop.example.net new-admin.example.net   # this server's own names: they differ from the backup's
+damage DAMAGE-D
+out="$(melfull restore "$BKD" --yes)" || { echo "$out" >&2; fail "restore with other domains failed"; }
+expect_restored "restore with other domains (default)"
+[ "$(env_val MELORIN_DOMAIN)" = new-shop.example.net ] && [ "$(env_val MELORIN_ADMIN_DOMAIN)" = new-admin.example.net ] || fail "the default did not keep this server's domains"
+[ "$(env_val MELORIN_STORE_WEB_URL)" = https://new-shop.example.net ] || fail "the store URL changed although the domains were kept"
+case "$out" in *old-shop.example.com*new-shop.example.net*|*new-shop.example.net*old-shop.example.com*) ;; *) fail "the summary did not show both sets of domains: $out" ;; esac
+
+step "--domain backup takes the backup's domains, with the store URLs and CORS that follow; a relative --from path is read from where the operator stands"
+damage DAMAGE-E
+if ! ( cd "$OFFSITE" && BK_READY_TIMEOUT="${BK_READY_TIMEOUT:-300}" bash "$WORK/melorin.sh" restore --from "$BKD" --yes --domain backup --skip-dns-check 2>&1 | strip ) > "$WORK/restore-domain.log"; then
+  tail -n 15 "$WORK/restore-domain.log" >&2; fail "restore --from <relative file> --domain backup failed"
+fi
+expect_restored "restore --domain backup"
+[ "$(env_val MELORIN_DOMAIN)" = old-shop.example.com ] && [ "$(env_val MELORIN_ADMIN_DOMAIN)" = old-admin.example.com ] || fail "--domain backup did not write the backup's domains"
+[ "$(env_val MELORIN_STORE_WEB_URL)" = https://old-shop.example.com ] && [ "$(env_val MELORIN_PUBLIC_API_URL)" = https://old-shop.example.com ] || fail "the store URLs did not follow the backup's store domain"
+[ "$(env_val MELORIN_CORS_ORIGINS)" = '["https://old-shop.example.com","https://old-admin.example.com"]' ] || fail "CORS did not follow: $(env_val MELORIN_CORS_ORIGINS)"
+expect_no_leftovers "restore --domain backup"
+
+step "restore --start-paused: the panel answers, the bots and jobs stay down, the restore stays pending"
+damage DAMAGE-F
+out="$(melfull restore "$BKD" --yes --start-paused)" || { echo "$out" >&2; fail "restore --start-paused failed"; }
+expect_restored "restore --start-paused"
+case "$out" in *PAUSED*) ;; *) fail "the paused restore did not say it is paused: $out" ;; esac
+[ -f var/paused ] || fail "restore --start-paused did not mark the system paused (var/paused)"
+for svc in worker backup telegram_main telegram_reseller; do is_running "$svc" && fail "--start-paused: $svc is running (running: $(running))"; done
+is_running api || fail "--start-paused: the api is not running (running: $(running))"
+pend_status="$(bash ./melorin.sh restore --status 2>&1)" || true
+case "$pend_status" in *'"phase": "swapped"'*) ;; *) fail "--start-paused: the restore is not pending; --status said: $pend_status" ;; esac
+st="$(melfull status)" || true; case "$st" in *PAUSED*) ;; *) fail "melorin status does not say PAUSED: $st" ;; esac
+
+step "a paused system stays paused through restart and a domain change; a deploy refuses"
+mel restart >/dev/null
+for svc in worker backup telegram_main telegram_reseller; do is_running "$svc" && fail "restart started $svc on a paused system"; done
+mel domain set --store paused-shop.example.org --skip-dns-check --yes >/dev/null
+[ "$(env_val MELORIN_DOMAIN)" = paused-shop.example.org ] || fail "melorin domain set did not write the store domain"
+[ "$(env_val MELORIN_STORE_WEB_URL)" = https://paused-shop.example.org ] || fail "melorin domain set did not write the store URL"
+for svc in worker backup telegram_main telegram_reseller; do is_running "$svc" && fail "a domain change started $svc on a paused system"; done
+wait_api
+is_running api || fail "the api is not running after the domain change"
+if out="$(bash ./scripts/deploy.sh 2>&1)"; then fail "scripts/deploy.sh ran on a paused system"; fi
+case "$out" in *PAUSED*) ;; *) fail "the deploy refused for another reason than the pause: $out" ;; esac
+
+step "melorin resume starts the bots and jobs, clears the mark and accepts the pending restore"
+out="$(melfull resume --yes)" || { echo "$out" >&2; fail "melorin resume failed"; }
+[ ! -f var/paused ] || fail "resume left the pause mark"
+for svc in worker backup; do is_running "$svc" || fail "resume did not start $svc (running: $(running))"; done
+pend_status="$(bash ./melorin.sh restore --status 2>&1)" || true
+case "$pend_status" in *'"phase": "swapped"'*) fail "resume did not accept the pending restore: $pend_status" ;; esac
+expect_restored "restore --start-paused + resume"
+expect_no_leftovers "restore --start-paused + resume"
+
+step "the old-server commands the move guide prints work with the writers stopped"
+docker compose stop telegram_main telegram_reseller worker backup api >/dev/null 2>&1 || fail "the guide's stop command failed"
+out="$(bash ./melorin.sh backup now 2>&1)" || { echo "$out" >&2; fail "'melorin backup now' failed with the writers stopped"; }
+BKM="$(printf '%s\n' "$out" | sed -n 's/.*backup succeeded: \(melorin-[^ ]*\.mbk\.age\).*/\1/p' | head -n1)"
+[ -n "$BKM" ] || fail "could not read the name of the last backup from: $out"
+mkdir -p "$WORK/last-backup"   # the guide makes the folder first: download wants an existing one
+mel backup download "$BKM" "$WORK/last-backup"
+[ -s "$WORK/last-backup/$BKM" ] || fail "'melorin backup download' did not copy the last backup out"
+docker compose start api worker backup telegram_main telegram_reseller >/dev/null 2>&1 || fail "the guide's 'changed your mind' command failed"
+wait_api
+
+step "melorin move on a terminal: the old server's bundle and key, a paused restore, the health check and the next steps"
+MOVE="$WORK/move"; mkdir -p "$MOVE"
+cp "$OFFSITE/$BK1" "$MOVE/"; cp "$OFFSITE/old-identity.txt" "$MOVE/age-identity.txt"
+# what a fresh installation has: its own signing secret and its own data. The move replaces both, the rollback must give both back.
+sed -i "s|^MELORIN_JWT_SECRET=.*|MELORIN_JWT_SECRET=$(openssl rand -hex 32)|" .env
+cp .env "$WORK/env.before-move"
+psql -c "update e2e_marker set v='THIS-SERVER'" >/dev/null
+NONINTERACTIVE=0 BK_MOVE_DIR="$MOVE" BK_READY_TIMEOUT="${BK_READY_TIMEOUT:-300}" python3 - > "$WORK/move.log" <<'DRIVER' || { tail -n 30 "$WORK/move.log" >&2; fail "melorin move did not finish"; }
+import os, pty, re, select, sys, time
+
+# (the prompt to wait for, what the operator types); each is answered once, in this order
+STEPS = [("Address of the OLD server", "198.51.100.20"), ("when the last backup is made", ""), ("when both files are here", ""),
+         (r"Backup file[^\r\n]*: ", ""), (r"Key file of the OLD server[^\r\n]*: ", ""), ("Type RESTORE to continue: ", "RESTORE")]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp("bash", ["bash", "./melorin.sh", "move"])
+out, seen, step, deadline = "", 0, 0, time.time() + 1500
+while time.time() < deadline:
+    if not select.select([fd], [], [], 5)[0]:
+        continue
+    try:
+        chunk = os.read(fd, 4096)
+    except OSError:
+        break
+    if not chunk:
+        break
+    out += chunk.decode("utf-8", "replace")
+    domains = re.compile(r"Select \[1\]: ").search(out, seen)   # asked only when the backup's domains point here: keep this server's
+    if domains:
+        os.write(fd, b"1\n")
+        seen = domains.end()
+    while step < len(STEPS):
+        hit = re.compile(STEPS[step][0]).search(out, seen)
+        if not hit:
+            break
+        os.write(fd, (STEPS[step][1] + "\n").encode())
+        seen, step = hit.end(), step + 1
+else:
+    os.kill(pid, 9)
+_, status = os.waitpid(pid, 0)
+sys.stdout.write(re.sub(r"\x1b\[[0-9;]*m", "", out).replace("\r", ""))
+if step < len(STEPS):
+    sys.stdout.write(f"\nnever asked: {STEPS[step][0]}\n")
+sys.exit(1 if step < len(STEPS) else os.waitstatus_to_exitcode(status))
+DRIVER
+out="$(cat "$WORK/move.log")"
+expect_restored "melorin move"
+for want in "Step 5 of 5" "WHAT TO DO NOW" "melorin resume" "rm $MOVE/age-identity.txt" "OLD server's accounts" "live events"; do
+  case "$out" in *"$want"*) ;; *) tail -n 30 "$WORK/move.log" >&2; fail "melorin move did not say: $want" ;; esac
+done
+[ -f var/paused ] || fail "melorin move did not leave the system paused"
+for svc in worker backup telegram_main telegram_reseller; do is_running "$svc" && fail "melorin move: $svc is running"; done
+is_running api || fail "melorin move: the api is not running (running: $(running))"
+cmp -s .env "$WORK/env.before-move" && fail "melorin move did not take over the old server's signing secret"
+
+step "rolling a paused move back gives this server its data and its .env again, and starts its services"
+mel restore --rollback
+wait_api
+[ "$(psql -c 'select v from e2e_marker')" = "THIS-SERVER" ] || fail "rollback did not bring this server's data back"
+cmp -s .env "$WORK/env.before-move" || fail "rollback did not put .env back"
+[ ! -f var/paused ] || fail "rollback left the system marked paused"
+for svc in worker backup; do is_running "$svc" || fail "rollback did not start $svc (running: $(running))"; done
+expect_no_leftovers "rollback of a paused move"
+
+echo "E2E FULL OK: --keep-previous, --commit, --rollback, refused bundles (damaged, foreign-signed), a restore on a new server, the wrong-key explanation, the domain choice, --start-paused and resume, melorin move and its rollback behave on the real stack"

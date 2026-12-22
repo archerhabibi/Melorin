@@ -133,6 +133,10 @@ if ! flock -n 9; then fail "another deploy is running (var/deploy.lock)"; exit 1
 exec 8>>var/.restore.lock
 if ! flock -n 8; then fail "a restore or update is running on this server (var/.restore.lock); deploy again when it finished"; exit 1; fi
 
+# A system held back by `melorin restore --start-paused` has no worker, so no deploy could prove it healthy, and a rollback would start the
+# bots the operator is keeping down. Refuse before anything is touched.
+if [ -f var/paused ]; then fail "this system is PAUSED (var/paused: bots and background jobs held back after a restore); run 'melorin resume' first"; exit 1; fi
+
 # ------------------------------------------------------------------ 2) ref
 [ -f .env ] || { fail ".env is missing; run the installer first"; exit 1; }
 PREV="$(git rev-parse HEAD)"; PREV_SHORT="$(git rev-parse --short HEAD)"
@@ -201,7 +205,7 @@ if [ -f scripts/lib/backup_keys.sh ] && [ -d secrets/backup ]; then
   . scripts/lib/backup_keys.sh
   BK_IDENTITY_CHANGED=0
   bk_ensure_signing_key secrets/backup || warn "could not set up the backup signing key (needs root): run 'melorin install' on this server"
-  if [ "$BK_IDENTITY_CHANGED" = 1 ]; then warn "copy secrets/backup/age-identity.txt off this server again: it now names the backup signing key"; fi
+  if [ "$BK_IDENTITY_CHANGED" = 1 ]; then warn "your backup key file changed (it now names the backup signing key): copy it off this server again; melorin backup key shows how"; fi
 fi
 
 # ------------------------------------------------------------------ 4-6) build, migrate, up

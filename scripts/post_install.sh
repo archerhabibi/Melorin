@@ -149,7 +149,7 @@ if [ -n "$tok" ]; then
 else warnx "no Telegram bot token set"; fi
 bad="$(docker ps --format '{{.Names}} {{.Status}}' | grep -vE '\((healthy|health: starting)\)' || true)"
 [ -z "$bad" ] && ok "all containers healthy" || warnx "containers not healthy: $bad"
-[ -s secrets/backup/age-identity.txt ] && warnx "copy $APP_DIR/secrets/backup/age-identity.txt OFF this server (only key that decrypts backups)"
+[ -s secrets/backup/age-identity.txt ] && [ ! -f var/backup-key-saved ] && warnx "save the backup key OFF this server (the only key that decrypts backups): run 'melorin backup key'"
 echo
 [ "$WARNS" -eq 0 ] && say "post-install: all good" || say "post-install: $WARNS item(s) need attention (see above)"
 exit 0

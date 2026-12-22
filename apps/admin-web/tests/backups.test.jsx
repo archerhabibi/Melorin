@@ -205,6 +205,18 @@ describe('backups screen', () => {
     expect(screen.getByText('melorin restore latest')).toBeInTheDocument();
   });
 
+  it('shows where the key is and how to move to another server, with commands to copy', async () => {
+    setup(overview());
+    const steps = await screen.findByTestId('move-steps');
+    expect(steps.textContent).toContain('melorin resume');
+    expect(steps.textContent).toContain('چرخش راز'); // a new address: the panels still post to the old one
+    expect(screen.getByText('melorin move')).toBeInTheDocument();
+    expect(screen.getByText('melorin backup key')).toBeInTheDocument();
+    expect(screen.getByText('scp root@SERVER:/opt/melorin/secrets/backup/age-identity.txt .')).toBeInTheDocument();
+    // the key lives on this server by default: the page must not say it does not
+    expect(document.body.textContent).not.toContain('روی سرور نیست؛ برای بازگردانی');
+  });
+
   it('marks a missing file and an off-site copy that is switched off', async () => {
     setup(overview({ items: [item({ present: false, keys_included: false })] }));
     expect(await screen.findByText('فایل روی دیسک پیدا نشد')).toBeInTheDocument();

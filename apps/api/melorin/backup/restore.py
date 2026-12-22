@@ -37,6 +37,7 @@ from melorin.backup import catalog, create, lock
 from melorin.backup.bundle import BundleContents, read_bundle
 from melorin.backup.config import BackupConfig
 from melorin.backup.errors import BackupError
+from melorin.backup.host import HOST_KEYS, plan_hosts
 from melorin.backup.manifest import Manifest, key_fingerprint
 from melorin.backup.pg import DbTarget, parse_database_url, pg_client, pg_environment, run_checked
 
@@ -54,6 +55,7 @@ _STAGE_RE = re.compile(r"\.restore-\d{8}T\d{6}Z")  # the staging folder of one a
 class RestoreOptions:
     safety_backup: bool = True
     allow_key_mismatch: bool = False
+    domain: str = "keep"  # keep | backup: which domains the system uses once the backup's differ from this server's (backup.host)
 
 
 @dataclass
@@ -72,10 +74,17 @@ class Plan:
     warnings: list[str] = field(default_factory=list)
     live_rows_total: int | None = None
     age_hours: float | None = None
+    domain_action: str = "unknown"  # unknown | same | keep | backup (backup.host.HostPlan)
+    host_backup: dict[str, str] = field(default_factory=dict)
+    host_server: dict[str, str] = field(default_factory=dict)
 
     def public(self) -> dict[str, Any]:
         d = asdict(self)
         d["env_updates"] = sorted(self.env_updates)  # key NAMES only: values are secrets and never printed by `plan`
+        # one flat scalar per name: melorin.sh reads the plan with sed, which cannot tell two nested ``domain`` members apart
+        for side, hosts in (("backup", d.pop("host_backup")), ("server", d.pop("host_server"))):
+            for key in HOST_KEYS:
+                d[f"{side}_{key}"] = hosts.get(key, "")
         return d
 
 
@@ -334,6 +343,9 @@ async def _build_plan(cfg: BackupConfig, entry: catalog.BackupEntry, contents: B
     m = contents.manifest
     state = _alembic_state(cfg, m.alembic_revision)
     action, env_updates, warnings = _key_plan(cfg, m, contents.keys, opts.allow_key_mismatch)
+    hosts = plan_hosts(m.host, cfg.host(), opts.domain)
+    if hosts.env_updates:
+        warnings = [*warnings, "the store/admin domain in .env will be set to the backup's: " + ", ".join(sorted(hosts.env_updates))]
     created = dt.datetime.fromisoformat(m.created_at)
     return Plan(
         backup=entry.name,
@@ -346,10 +358,13 @@ async def _build_plan(cfg: BackupConfig, entry: catalog.BackupEntry, contents: B
         storage_files=m.storage_files,
         keys_included=m.keys_included,
         key_action=action,
-        env_updates=env_updates,
+        env_updates={**env_updates, **hosts.env_updates},
         warnings=warnings,
         live_rows_total=await _live_rows(cfg),
         age_hours=round((dt.datetime.now(dt.timezone.utc) - created).total_seconds() / 3600, 1),
+        domain_action=hosts.action,
+        host_backup=hosts.backup,
+        host_server=hosts.server,
     )
 
 

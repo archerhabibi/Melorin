@@ -11,7 +11,7 @@
 #   9) Backups    back up now / list / verify / restore
 #   0) Exit
 #
-# Shortcuts:  melorin install|update|status|doctor|restart|logs|panel|backup|restore|help
+# Shortcuts:  melorin install|update|status|doctor|restart|logs|panel|backup|restore|resume|domain|move|help
 #
 # Unattended install (no questions; for automation, ssh without a terminal, cloud-init):
 #   melorin install --domain shop.example.com --admin-domain admin.example.com --email you@example.com --yes
@@ -37,6 +37,14 @@ fi
 . "$APP_DIR/scripts/lib/backup_cli.sh"
 # shellcheck source=scripts/lib/backup_keys.sh
 . "$APP_DIR/scripts/lib/backup_keys.sh"
+# shellcheck source=scripts/lib/backup_domains.sh
+. "$APP_DIR/scripts/lib/backup_domains.sh"
+# shellcheck source=scripts/lib/backup_pause.sh
+. "$APP_DIR/scripts/lib/backup_pause.sh"
+# shellcheck source=scripts/lib/domain_cmd.sh
+. "$APP_DIR/scripts/lib/domain_cmd.sh"
+# shellcheck source=scripts/lib/backup_move.sh
+. "$APP_DIR/scripts/lib/backup_move.sh"
 REPO_URL="${MELORIN_REPO_URL:-https://github.com/archerhabibi/Melorin.git}"
 LINK="/usr/local/bin/melorin"
 trap ':' INT   # Ctrl-C stops a running child (e.g. logs) but keeps the menu alive
@@ -59,6 +67,10 @@ err()  { printf '%s XX%s %s\n' "$CR" "$C0" "$*" >&2; }
 pause() { read -r -p "Press Enter to continue..." _ || true; }
 
 [ "$(id -u)" -eq 0 ] || { err "Run as root: sudo melorin"; exit 1; }
+# The folder the operator ran `melorin` in. The next line moves into the install folder, so a relative path typed later
+# (restore --from x.mbk.age, backup download NAME) must be turned back into what the operator meant: bk_path in lib/backup_cli.sh.
+# shellcheck disable=SC2034  # read by bk_path (lib/backup_cli.sh), sourced below
+ORIG_PWD="$PWD"
 cd "$APP_DIR" || exit 1
 
 # ---------------------------------------------------------------- helpers
@@ -302,6 +314,8 @@ do_install() {
   [ -n "$OPT_EXT" ] && ext="$OPT_EXT"
 
   if installed; then
+    # the installer starts every service: on a paused system that would start the bots the operator is keeping down
+    if bk_paused; then err "This system is PAUSED (bots and background jobs held back after a restore). Run 'melorin resume' first."; return 1; fi
     warn "Melorin is already installed (.env exists); it will never be overwritten."
     if [ "$ASSUME_YES" != 1 ]; then
       confirm "Re-run the installer to repair/re-apply the stack with the existing settings?" n || return 0
@@ -463,7 +477,7 @@ do_update() {
   local BK_IDENTITY_CHANGED=0
   mkdir -p secrets/backup && bk_ensure_signing_key secrets/backup \
     || { err "Could not set up the backup signing key in $APP_DIR/secrets/backup - nothing was migrated."; return 1; }
-  if [ "$BK_IDENTITY_CHANGED" = 1 ]; then warn "Copy secrets/backup/age-identity.txt off this server again: it now names the backup signing key."; fi
+  if [ "$BK_IDENTITY_CHANGED" = 1 ]; then warn "Your backup key file changed (it now names the backup signing key): copy it off this server again. melorin backup key shows how."; fi
   compose build                          || { err "Build failed."; return 1; }
   # Never migrate without a restore point (audit V-020): take an encrypted backup with the CURRENT stack first (--no-deps: the new
   # migrate service must not run before it). Set MELORIN_SKIP_PRE_UPDATE_BACKUP=1 only if you have a fresh backup elsewhere.
@@ -475,7 +489,7 @@ do_update() {
       || { err "Pre-update backup failed - nothing was migrated. Fix the backup (menu: status) or set MELORIN_SKIP_PRE_UPDATE_BACKUP=1."; return 1; }
   fi
   compose run -T --rm api alembic upgrade head </dev/null || { err "Migration failed - services were NOT restarted. Roll back the code with: git checkout --detach $before"; return 1; }
-  compose up -d --remove-orphans         || { err "Could not start the services."; return 1; }
+  bk_up_all --remove-orphans             || { err "Could not start the services."; return 1; }
   ok "Updated to $after. Your .env was kept (copy: var/env.before-update)."
   if [ "$before" != "$after" ]; then info "If this menu changed, close it and run 'melorin' again."; fi
   return 0
@@ -484,7 +498,7 @@ do_update() {
 # ---------------------------------------------------------------- 3) Edit .env
 apply_env() {
   if confirm "Apply now (recreate containers)?" y; then
-    bk_locked compose up -d --force-recreate && ok "Applied." || err "Apply failed; see: compose logs"
+    bk_locked bk_up_all --force-recreate && ok "Applied." || err "Apply failed; see: compose logs"
   else
     warn "Not applied yet. Run menu 5 -> restart to apply."
   fi
@@ -519,13 +533,9 @@ EOF
            REPLY_TOKEN=""; ok "Saved."; apply_env
          fi; pause ;;
       2) ask_domain "New store domain"
-         env_set MELORIN_DOMAIN "$REPLY_DOMAIN"
-         env_set MELORIN_STORE_WEB_URL "https://$REPLY_DOMAIN"
-         env_set MELORIN_PUBLIC_API_URL "https://$REPLY_DOMAIN"
-         set_cors; check_dns "$REPLY_DOMAIN"; apply_env; pause ;;
+         write_domain store "$REPLY_DOMAIN"; check_dns "$REPLY_DOMAIN"; apply_env; pause ;;
       3) ask_domain "New admin domain"
-         env_set MELORIN_ADMIN_DOMAIN "$REPLY_DOMAIN"
-         set_cors; check_dns "$REPLY_DOMAIN"; apply_env; pause ;;
+         write_domain admin "$REPLY_DOMAIN"; check_dns "$REPLY_DOMAIN"; apply_env; pause ;;
       4) local ed="${EDITOR:-}"; [ -z "$ed" ] && for ed in nano vi; do command -v "$ed" >/dev/null && break; done
          "$ed" "$ENV_FILE_PATH"; chmod 600 "$ENV_FILE_PATH"; apply_env; pause ;;
       5) ask_admin_tg "New"
@@ -609,13 +619,13 @@ EOF
     read -r -p "Select: " c || return 0
     case "$c" in
       1) compose ps; pause ;;
-      2) bk_locked compose up -d && ok "Started."; pause ;;
+      2) bk_locked bk_up_all && ok "Started."; pause ;;
       3) confirm "Stop all services (the store goes offline)?" n && compose stop && ok "Stopped."; pause ;;
-      4) bk_locked compose restart && ok "Restarted."; pause ;;
+      4) bk_locked bk_restart && ok "Restarted."; pause ;;
       5|6) local svc
          echo "Services: $(compose config --services 2>/dev/null | tr '\n' ' ')"
          read -r -p "Service name (Enter = all): " svc || svc=""
-         if [ "$c" = 5 ]; then bk_locked compose restart ${svc:+"$svc"} && ok "Restarted."; pause
+         if [ "$c" = 5 ]; then bk_locked bk_restart "$svc" && ok "Restarted."; pause
          else compose logs --tail=150 -f ${svc:+"$svc"}; fi ;;
       0|"") return 0 ;;
       *) warn "Invalid choice." ;;
@@ -633,6 +643,7 @@ do_status() {
   echo "  Store     : https://$dom"
   echo "  Admin     : https://$adm"
   if [ -n "$tok" ]; then u="$(bot_username "$tok")"; echo "  Bot       : ${u:-token set (could not reach Telegram)}"; else echo "  Bot       : ${CY}token NOT set${C0}"; fi
+  bk_pause_banner
   echo
   compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Health}}\t{{.Status}}' 2>/dev/null || compose ps
   echo
@@ -646,7 +657,7 @@ do_status() {
   echo
   echo "  Disk free : $(df -h / | awk 'NR==2{print $4" of "$2" ("$5" used)"}')"
   echo "  Memory    : $(free -h | awk '/^Mem:/{print $7" available of "$2}')"
-  [ -s secrets/backup/age-identity.txt ] && echo "  Backup key: present (keep a copy OFF this server)" || warn "Backup key missing"
+  bk_key_status_line
   [ -f /etc/cron.d/melorin-ops-watch ] && echo "  Recorder  : active (var/ops-log.md)" || warn "Change recorder not installed"
 }
 
@@ -667,7 +678,7 @@ do_uninstall() {
   echo "  - the 'melorin' command and the change-recorder cron job"
   echo "Docker itself is not removed."
   echo
-  warn "Copy $APP_DIR/secrets/backup/age-identity.txt and any backups you need BEFORE continuing."
+  warn "Copy $APP_DIR/secrets/backup/age-identity.txt and any backups you need BEFORE continuing (melorin backup key shows how)."
   local a; read -r -p "Type DELETE to confirm: " a || return 0
   [ "$a" = "DELETE" ] || { info "Cancelled."; return 0; }
   if installed; then
@@ -701,7 +712,13 @@ do_doctor() {
     mode="$(stat -c %a "$ENV_FILE_PATH" 2>/dev/null)"
     if [ "$mode" = 600 ]; then pf_ok ".env permissions 600"; else pf_warn ".env permissions are $mode (should be 600): chmod 600 $ENV_FILE_PATH"; fi
     [ -n "$(env_get MELORIN_TELEGRAM_TOKEN)" ] && pf_ok "Telegram bot token is set" || pf_warn "Telegram bot token is not set (menu 3 -> Bot token)"
-    [ -s secrets/backup/age-identity.txt ] && pf_ok "Backup key present (keep a copy OFF this server)" || pf_warn "Backup key secrets/backup/age-identity.txt is missing"
+    case "$(bk_key_state)" in
+      saved) pf_ok "Backup key present and your off-server copy is confirmed" ;;
+      removed) pf_ok "Backup key is kept off this server (removed on purpose)" ;;
+      unconfirmed) pf_warn "Backup key is on this server and not confirmed saved elsewhere: run melorin backup key" ;;
+      stale) pf_warn "Backup key changed since you saved it: copy it again (melorin backup key)" ;;
+      *) pf_warn "Backup key secrets/backup/age-identity.txt is missing: without it no backup can be restored (melorin backup key)" ;;
+    esac
     if [ -s secrets/backup/signing-key.pem ] && [ "$(stat -c %u secrets/backup/signing-key.pem 2>/dev/null)" = 10001 ]; then pf_ok "Backup signing key present"
     else pf_fail "Backup signing key is missing or not readable by the backup container: every backup will fail (run: melorin install)"; fi
     if [ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]; then pf_warn "Tracked files were edited on this server; updates will refuse until 'git stash'"; else pf_ok "Checkout is clean"; fi
@@ -710,7 +727,13 @@ do_doctor() {
     fi
     local bad
     bad="$(compose ps --format '{{.Service}} {{.State}} {{.Health}}' 2>/dev/null | awk '$2!="running" && $2!="" || $3=="unhealthy" {print $1":"$2"/"$3}' | tr '\n' ' ')"
-    if [ -z "$bad" ]; then pf_ok "All containers running"; else pf_fail "Containers not healthy: $bad (logs: melorin logs <service>)"; fi
+    if bk_paused; then   # held back on purpose (restore --start-paused): not a failure, but never silent
+      local t kept=""
+      for t in $bad; do bk_is_job "${t%%:*}" || kept="$kept$t "; done
+      bad="$kept"
+      pf_warn "PAUSED since $(bk_pause_field paused_at): the bots and background jobs are held back on purpose. When the old server is off and DNS points here: melorin resume"
+    fi
+    if [ -z "$bad" ]; then pf_ok "All containers that should run are running"; else pf_fail "Containers not healthy: $bad (logs: melorin logs <service>)"; fi
   elif [ "$EXTERNAL_PROXY" != true ]; then
     echo; echo "${CB}Ports (the bundled Caddy needs 80 and 443)${C0}"; preflight_ports
   fi
@@ -732,6 +755,9 @@ melorin - manage this Melorin server
   melorin panel                 web panel URLs, health, admin password reset
   melorin backup [now|list|verify|prune|pin|unpin|download|key]   encrypted backups (melorin backup help)
   melorin restore [NAME|latest] [--from FILE] [--identity FILE] [--yes]   put a backup back (checks first, rolls back on failure)
+  melorin resume                start the Telegram bots and background jobs after 'restore --start-paused'
+  melorin move                  guided move of an installation from another server to this one
+  melorin domain [show|set]     change the store / admin domain without the menu (melorin domain help)
   melorin restart | logs [service]
 EOF
 }
@@ -786,7 +812,10 @@ case "$cmd" in
   backup)  do_backup "$@"; exit $? ;;
   restore) do_restore "$@"; exit $? ;;
   panel)   web_panel ;;
-  restart) installed && bk_locked compose restart ;;
+  restart) installed && bk_locked bk_restart ;;
+  resume)  do_resume "$@"; exit $? ;;
+  domain)  do_domain "$@"; exit $? ;;
+  move)    do_move "$@"; exit $? ;;
   logs)    installed && compose logs --tail=150 -f ${1:+"$1"} ;;
   help|-h|--help) usage ;;
   *) usage >&2; exit 2 ;;

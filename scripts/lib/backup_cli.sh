@@ -15,8 +15,21 @@ BK_JOBS=(worker telegram_main telegram_reseller backup)
 bk_engine() { compose run -T --rm --no-deps backup python -m melorin.backup "$@" </dev/null; }
 bk_engine_id() { local idf="$1"; shift; compose run -T --rm --no-deps backup python -m melorin.backup "$@" --identity - <"$idf"; }
 
+# melorin.sh moves into the install folder before anything runs, so a relative path the operator types ("--from x.mbk.age",
+# "backup download NAME .") would be looked for THERE instead of where they stand. bk_path gives it back in absolute form.
+# shellcheck disable=SC2088  # the quoted "~" patterns match a tilde the operator typed at a prompt, which the shell has not expanded
+bk_path() { # bk_path PATH -> absolute path (a relative one is taken from the folder melorin was started in); nothing for an empty PATH
+  case "${1:-}" in
+    "") return 0 ;;
+    /*) printf '%s\n' "$1" ;;
+    "~"|"~/"*) printf '%s\n' "${HOME:-/root}${1#"~"}" ;;
+    *) printf '%s\n' "${ORIG_PWD:-$PWD}/$1" ;;
+  esac
+}
+
 bk_identity() { # bk_identity [FILE] -> prints the identity file path to use, or fails with an explanation
-  local f="${1:-$APP_DIR/secrets/backup/age-identity.txt}"
+  local f
+  if [ -n "${1:-}" ]; then f="$(bk_path "$1")"; else f="$APP_DIR/secrets/backup/age-identity.txt"; fi
   if [ ! -s "$f" ]; then
     err "The age identity (private key) file was not found: $f"
     err "  It decrypts backups, so a careful operator keeps it OFF this server. Pass your copy with: --identity /path/to/age-identity.txt"
@@ -33,16 +46,13 @@ bk_writers_stop() {
   info "Stopping the services that write data (${BK_WRITERS[*]})..."
   compose stop "${BK_WRITERS[@]}" >/dev/null 2>&1 || { err "Could not stop the services; nothing was changed."; return 1; }
 }
-bk_writers_start() { compose up -d --remove-orphans >/dev/null 2>&1; }
+bk_writers_start() { bk_up_all --remove-orphans >/dev/null 2>&1; }   # a paused system stays paused (lib/backup_pause.sh)
 
 # After a restore the data is not trusted yet: bring up everything EXCEPT the job services first (a worker that wakes up on restored data can
 # send a message or settle a refund a second time), check health, and only then start the jobs.
 bk_front_start() {
   local svc front=()
-  while IFS= read -r svc; do
-    [ -n "$svc" ] || continue
-    case " ${BK_JOBS[*]} " in *" $svc "*) ;; *) front+=("$svc") ;; esac
-  done < <(compose config --services 2>/dev/null)
+  mapfile -t front < <(bk_front_services)
   [ "${#front[@]}" -gt 0 ] || return 1
   # Not silenced: when a start fails (an unhealthy sidecar such as alertmanager is enough, the api waits for it) the restore is rolled back,
   # and the operator must be able to see why instead of only "did not become healthy".
@@ -61,6 +71,7 @@ bk_env_update_ok() { # bk_env_update_ok KEY VALUE
   case "$1" in
     MELORIN_JWT_SECRET) [[ "$2" =~ ^${tok}$ ]] && [ "${#2}" -le 512 ] ;;
     MELORIN_ENCRYPTION_KEY_PREVIOUS) [[ "$2" =~ ^${tok}(,${tok})*$ ]] && [ "${#2}" -le 4096 ] ;;
+    MELORIN_DOMAIN|MELORIN_ADMIN_DOMAIN) valid_domain "$2" ;;   # the backup's domains, when --domain backup was chosen (lib/backup_domains.sh)
     *) return 1 ;;
   esac
 }
@@ -122,9 +133,19 @@ melorin backup [now|list|verify|prune|pin|unpin|download|key]
   melorin backup prune [--dry-run]   apply the retention policy now
   melorin backup pin|unpin NAME      protect / release a backup from automatic deletion
   melorin backup download NAME [DIR] copy a backup file out of the server (keep one OFF this server!)
-  melorin backup key                 where the decryption key is and how to keep it safe
+  melorin backup key [show|saved|remove]
+                                     where the decryption key is, how to copy it off this server, confirm the copy (saved), show it on screen, or take it off the server
 melorin restore [NAME|latest] [--from FILE] [--identity FILE] [--yes] [--no-safety-backup] [--allow-key-mismatch] [--keep-previous]
+               [--domain keep|backup] [--skip-dns-check] [--start-paused]
+                                     --domain: when the backup was made on a server with other domains, keep THIS server's (default, never
+                                     asks when --yes) or take the backup's (only if they point here; --skip-dns-check waives that when a
+                                     CDN or proxy sits in front). Equal domains: nothing is asked.
+                                     --start-paused: bring the panel up but keep the Telegram bots and the background jobs down until
+                                     'melorin resume' (use it when the old server may still be running: two pollers on one bot token
+                                     make Telegram answer 409). The restore stays pending meanwhile, so it can still be undone.
 melorin restore --status | --commit | --rollback
+melorin resume [--yes] [--keep-previous]   start the bots and jobs after --start-paused
+melorin move                       guided move from another server to this one (menu: Backups -> 6)
 HELP
 }
 
@@ -132,13 +153,13 @@ do_backup() {
   installed || { err "Not installed yet."; return 1; }
   local sub="${1:-now}"; [ $# -gt 0 ] && shift
   case "$sub" in
-    now) info "Creating a backup (this can take a while for a big database)..."; bk_backup_now manual "$*" ;;
+    now) info "Creating a backup (this can take a while for a big database)..."; bk_backup_now manual "$*" && bk_key_reminder ;;
     list) bk_engine list ;;
     prune) bk_engine prune "$@" ;;
     pin|unpin) [ $# -ge 1 ] || { err "usage: melorin backup $sub NAME"; return 2; }; bk_engine "$sub" "$1" ;;
     verify) bk_verify "$@" ;;
     download) bk_download "$@" ;;
-    key) bk_key ;;
+    key) bk_key "$@" ;;
     help|-h|--help) usage_backup ;;
     *) usage_backup >&2; return 2 ;;
   esac
@@ -166,15 +187,16 @@ bk_verify() {
   if [ "$deep" = 1 ] || [ "$drill" = 1 ]; then
     idf="$(bk_identity "$idf")" || return 1
     if [ "$drill" = 1 ]; then args+=(--drill); fi
-    bk_engine_id "$idf" verify "$name" "${args[@]}"
+    bk_opening bk_engine_id "$idf" verify "$name" "${args[@]}"
     return
   fi
   bk_engine verify "$name"
 }
 
 bk_download() {
-  local name="${1:-}" dir="${2:-.}" f
+  local name="${1:-}" dir f
   [ -n "$name" ] || { err "usage: melorin backup download NAME [DIR]"; return 2; }
+  dir="$(bk_path "${2:-}")"; [ -n "$dir" ] || dir="${ORIG_PWD:-$PWD}"   # no DIR: where the operator stands, not the install folder
   name="$(basename "$name")"; [[ "$name" == *.mbk.age ]] || name="$name.mbk.age"
   [ -d "$dir" ] || { err "not a directory: $dir"; return 1; }
   for f in "$name" "$name.sha256" "$name.meta.json"; do
@@ -189,19 +211,181 @@ bk_download() {
   ok "Saved $dir/$name  (it is encrypted; the key to open it is secrets/backup/age-identity.txt)"
 }
 
-bk_key() {
-  local id="$APP_DIR/secrets/backup/age-identity.txt"
-  echo "Backups are encrypted to the public key in secrets/backup/recipients.txt."
-  if [ -s "$id" ]; then
-    echo "The private key (needed to restore) is on THIS server: $id"
-    warn "Copy it to a safe place OFF this server (password manager, another machine). A backup is only useful if the key survives the server."
-  else
-    ok "The private key is not on this server - good. Keep your copy safe; restore needs it: melorin restore --identity FILE"
+# ---------------------------------------------------------------- the backup key
+# secrets/backup/age-identity.txt is the ONLY thing that opens a backup. These helpers make it easy to get a copy off the server,
+# check the copy and remember that the operator confirmed it. var/backup-key-saved holds the sha256 of that file, never the key.
+bk_key_sha() { sha256sum "$1" | awk '{print $1}'; }
+bk_key_mark() { # bk_key_mark FIELD -> value from var/backup-key-saved (sha256, saved_at, removed_at)
+  [ -f "$APP_DIR/var/backup-key-saved" ] || return 0
+  sed -n "s/^$1=//p" "$APP_DIR/var/backup-key-saved" | tail -n1
+}
+bk_key_mark_write() { # bk_key_mark_write SHA SAVED_AT [REMOVED_AT]
+  mkdir -p "$APP_DIR/var" || return 1
+  ( umask 022; { printf 'sha256=%s\nsaved_at=%s\n' "$1" "$2"; [ -z "${3:-}" ] || printf 'removed_at=%s\n' "$3"; } > "$APP_DIR/var/backup-key-saved" )
+}
+bk_key_state() { # saved | unconfirmed | stale | removed | missing
+  local f="$APP_DIR/secrets/backup/age-identity.txt"
+  if [ -s "$f" ]; then
+    [ -f "$APP_DIR/var/backup-key-saved" ] || { echo unconfirmed; return 0; }
+    # the confirmation is about these exact bytes (also when the file was removed once and then put back from that copy)
+    if [ "$(bk_key_sha "$f")" = "$(bk_key_mark sha256)" ]; then echo saved; else echo stale; fi
+  elif [ -n "$(bk_key_mark removed_at)" ]; then echo removed
+  else echo missing
   fi
-  echo "Each backup also carries this installation's data-encryption key(s), so a restore on a NEW server can read bot tokens and other secrets."
+}
+bk_is_tty() { [ -t 0 ] && [ -t 1 ]; }
+bk_ssh_addr() { # "HOST PORT": the address the operator used to reach this server
+  local host="" port=""
+  if [ -n "${SSH_CONNECTION:-}" ]; then read -r _ _ host port <<<"$SSH_CONNECTION"; fi
+  [ -n "$host" ] || host="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  printf '%s %s\n' "${host:-YOUR-SERVER-ADDRESS}" "${port:-22}"
+}
+bk_scp_hint() { # the command the operator runs ON THEIR COMPUTER to fetch the key
+  local host port opt="" id="$APP_DIR/secrets/backup/age-identity.txt"
+  read -r host port <<<"$(bk_ssh_addr)"
+  if [[ "$host" == *:* ]]; then host="[$host]"; fi
+  if [ "$port" != 22 ]; then opt="-P $port "; fi
+  printf 'scp %sroot@%s:%s ./age-identity.txt\n' "$opt" "$host" "$id"
+}
+bk_key_status_line() { # one line for `melorin status`
+  case "$(bk_key_state)" in
+    saved) echo "  Backup key: on this server; your off-server copy was confirmed on $(bk_key_mark saved_at | cut -c1-10)" ;;
+    unconfirmed) warn "Backup key: on this server and NOT yet confirmed saved elsewhere - run: melorin backup key" ;;
+    stale) warn "Backup key: the file changed since you saved it - copy it again: melorin backup key" ;;
+    removed) echo "  Backup key: not on this server (removed on purpose on $(bk_key_mark removed_at | cut -c1-10)); restore needs your copy" ;;
+    *) warn "Backup key missing (secrets/backup/age-identity.txt): without it no backup can be restored. Run: melorin backup key" ;;
+  esac
+}
+bk_key_reminder() { # after a backup: say so while nobody has shown that the key exists off this server
+  case "$(bk_key_state)" in
+    unconfirmed|stale) warn "Your backup key is not confirmed to be saved OFF this server: this backup cannot be opened without it. Run: melorin backup key" ;;
+  esac
+  return 0
+}
+
+bk_key() { # bk_key [show|saved [SHA256_PREFIX]|remove]
+  local sub="${1:-}"; [ $# -gt 0 ] && shift
+  case "$sub" in
+    "") bk_key_guide ;;
+    show) bk_key_show ;;
+    saved) bk_key_saved "$@" ;;
+    remove) bk_key_remove ;;
+    -h|--help|help) usage_backup ;;
+    *) err "usage: melorin backup key [show|saved|remove]"; return 2 ;;
+  esac
+}
+
+bk_key_menu() { # menu entry: the guide, then the actions on the key without having to type a command
+  local c
+  bk_key_guide
+  [ -s "$APP_DIR/secrets/backup/age-identity.txt" ] || return 0
   echo
-  echo "Every backup is also SIGNED, and a restore refuses one that is not. Your copy of the private key file must contain this line:"
+  echo "   s) I saved a copy (confirm it)   v) Show the key on screen   r) Remove the key from this server   Enter) Back"
+  read -r -p "Select: " c || return 0
+  case "$c" in
+    s|S) bk_key_saved ;;
+    v|V) bk_key_show ;;
+    r|R) bk_key_remove ;;
+    "") return 0 ;;
+    *) warn "Invalid choice." ;;
+  esac
+}
+
+bk_key_guide() {
+  local id="$APP_DIR/secrets/backup/age-identity.txt" st sha
+  st="$(bk_key_state)"
+  echo
+  echo "BACKUP KEY - the only thing that can open your backups"
+  echo "  Backups are encrypted so that only the matching PRIVATE key can decrypt them. If it is lost, every backup is useless -"
+  echo "  here and on any new server. (Each backup also carries this installation's data-encryption key(s), so a restore on a"
+  echo "  NEW server can read bot tokens and other secrets.)"
+  echo
+  case "$st" in
+    removed)
+      echo "  Status    : NOT on this server (removed on purpose on $(bk_key_mark removed_at | cut -c1-10))."
+      echo "  To restore, bring your copy:  melorin restore --from FILE --identity /path/to/age-identity.txt" ;;
+    missing)
+      warn "The private key is NOT on this server and nothing says you kept a copy. Without it no backup can be restored."
+      echo "  If you have it, restore with:  melorin restore --from FILE --identity /path/to/age-identity.txt" ;;
+    *)
+      sha="$(bk_key_sha "$id")"
+      echo "  File      : $id"
+      echo "  sha256    : $sha"
+      case "$st" in
+        saved) ok "Your off-server copy was confirmed on $(bk_key_mark saved_at | cut -c1-10)." ;;
+        stale) warn "The key file changed since you saved it (a new signing key was added): copy it again." ;;
+        *) warn "Not confirmed yet: nothing proves that a copy exists OFF this server." ;;
+      esac
+      echo
+      echo "  1) On YOUR computer (not on this server), copy the file:"
+      echo "       $(bk_scp_hint)"
+      echo "     (if you reach this server by another address or user, use that one)"
+      echo "     (no scp? WinSCP or FileZilla over SFTP work too; or show it here and paste it into a password manager: melorin backup key show)"
+      echo "  2) Check that the copy is intact: its sha256 must start with ${sha:0:8}"
+      echo "       Linux:   sha256sum age-identity.txt"
+      echo "       macOS:   shasum -a 256 age-identity.txt"
+      echo "       Windows: Get-FileHash age-identity.txt        (PowerShell)"
+      echo "  3) Tell Melorin you have it:   melorin backup key saved"
+      echo "     Keep it in a password manager, not only on this server. Once it is safe you may take it off this server: melorin backup key remove" ;;
+  esac
+  echo
+  echo "Every backup is also SIGNED, and a restore refuses one that is not. Your copy of the key file must contain this line:"
   bk_engine key || { err "Could not read the backup signing key (secrets/backup/signing-key.pem). Re-run: melorin install"; return 1; }
+}
+
+bk_key_show() { # prints the private key ONCE, on a terminal only: it must never land in a pipe, a log or a transcript
+  local f="$APP_DIR/secrets/backup/age-identity.txt" a
+  [ -s "$f" ] || { err "The private key is not on this server."; return 1; }
+  bk_is_tty || { err "Showing the key needs an interactive terminal: it must never end up in a log or a pipe. Copy the file instead (melorin backup key)."; return 1; }
+  warn "Anyone who sees this text AND has one of your backups can read all your data. Check that nobody is looking at your screen."
+  read -r -p "Show the key now? [y/N] " a || return 1
+  [[ "$a" =~ ^[Yy] ]] || { info "Cancelled; nothing was shown."; return 0; }
+  echo "-------- begin age-identity.txt (copy everything between the lines) --------"
+  cat "$f"
+  echo "--------- end age-identity.txt ---------"
+  echo "sha256 of this file: $(bk_key_sha "$f")"
+  echo "Save it as a text note in a password manager, then run: melorin backup key saved"
+}
+
+# The operator's own statement, typed on purpose. It catches a damaged or foreign copy only if they hash THEIR copy (the server cannot
+# see it, and the guide shows the expected value), so nothing here claims that the copy was verified.
+bk_key_saved() { # bk_key_saved [SHA256_PREFIX]: record that a copy exists, given the start of its sha256
+  local f="$APP_DIR/secrets/backup/age-identity.txt" want got="${1:-}"
+  [ -s "$f" ] || { err "The private key is not on this server, so there is nothing to confirm."; return 1; }
+  want="$(bk_key_sha "$f")"
+  if [ -z "$got" ]; then
+    [ "${NONINTERACTIVE:-0}" != 1 ] || { err "usage: melorin backup key saved SHA256_PREFIX   (the first 8 or more characters of the sha256 of YOUR copy)"; return 2; }
+    read -r -p "The first 8 characters of the sha256 of YOUR copy of the key: " got || return 1
+  fi
+  got="$(printf '%s' "$got" | tr 'A-F' 'a-f' | tr -d '[:space:]')"
+  if [ "${#got}" -lt 8 ] || [[ ! "$got" =~ ^[0-9a-f]+$ ]] || [[ "$want" != "$got"* ]]; then
+    err "That does not match the key on this server (give at least 8 characters of the sha256 of your copy). Your copy may be damaged or from another server. Nothing was recorded."
+    return 1
+  fi
+  bk_key_mark_write "$want" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || { err "Could not write var/backup-key-saved."; return 1; }
+  ok "Recorded: your copy of the key matches this server's (sha256 ${want:0:8}...)."
+}
+
+bk_key_remove() { # takes the private key off this server (only after a confirmed copy)
+  local f="$APP_DIR/secrets/backup/age-identity.txt" a
+  [ -s "$f" ] || { err "The private key is not on this server."; return 1; }
+  if [ "$(bk_key_state)" != saved ]; then
+    err "Not now: first confirm that you hold an intact copy, it is your only way back to the backups:  melorin backup key  then  melorin backup key saved"
+    return 1
+  fi
+  [ "${NONINTERACTIVE:-0}" != 1 ] || { err "Removing the key needs an interactive terminal."; return 1; }
+  echo "This deletes the private key from THIS server. Afterwards:"
+  echo "  - new backups still work (they only need the public key) and 'melorin backup verify' still checks checksums"
+  echo "  - restoring, and 'verify --deep', need your copy:  --identity /path/to/age-identity.txt"
+  echo "  - if your copy is lost, nobody can open the backups"
+  echo "Also delete any other copy you made on this server."
+  read -r -p "To delete it, type the first 8 characters of the sha256 of your copy (anything else cancels): " a || return 1
+  a="$(printf '%s' "$a" | tr 'A-F' 'a-f' | tr -d '[:space:]')"
+  if [ "${#a}" -lt 8 ] || [[ "$(bk_key_sha "$f")" != "$a"* ]]; then info "Cancelled; nothing was changed."; return 0; fi
+  bk_key_mark_write "$(bk_key_mark sha256)" "$(bk_key_mark saved_at)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || { err "Could not write var/backup-key-saved; the key was left in place."; return 1; }
+  shred -u "$f" 2>/dev/null || rm -f "$f"
+  if [ -e "$f" ]; then err "Could not delete $f"; return 1; fi
+  ok "The private key is no longer on this server. Keep your copy safe; restore needs it: melorin restore --from FILE --identity /path/to/age-identity.txt"
 }
 
 # ---------------------------------------------------------------- restore
@@ -219,9 +403,35 @@ bk_import() { # bk_import IDENTITY FILE -> prints the catalog name of the import
   [ "$rc" = 0 ] && [ -n "$name" ] && printf '%s\n' "$name"
 }
 
+# What a failed attempt to open a bundle most likely means, in the operator's terms. $1 = the engine's messages, as captured.
+bk_key_hint() {
+  if grep -q '\[identity_mismatch\]' "$1"; then
+    err "This key cannot open that backup. A backup made on ANOTHER server opens only with THAT server's key:"
+    err "  take secrets/backup/age-identity.txt from the old server (or your saved copy), put it on this server, then run"
+    err "  melorin restore --from BACKUP-FILE --identity /path/to/old-age-identity.txt   (menu: give that path as 'Key file')"
+  elif grep -q '\[bundle_unauthentic\]' "$1"; then
+    err "That key file does not vouch for the signature of this backup. If it comes from another server, use that server's"
+    err "  complete key FILE: it has '# melorin-backup-verify-key:' lines that the AGE-SECRET-KEY line alone does not carry."
+    err "  If that does not apply, do not restore this file: it may have been altered."
+  elif grep -q '\[identity_missing\]' "$1"; then
+    err "That is not an age key file (no AGE-SECRET-KEY line). Give the age-identity.txt of the server that made the backup."
+  fi
+}
+# bk_opening COMMAND... : run an engine call that opens a bundle. Its stdout passes through; its messages are shown when it ends,
+# followed on failure by what they mean.
+bk_opening() {
+  local errf rc=0
+  errf="$(mktemp)" || { "$@"; return; }
+  "$@" 2>"$errf" || rc=$?
+  cat "$errf" >&2
+  [ "$rc" = 0 ] || bk_key_hint "$errf"
+  rm -f "$errf"
+  return "$rc"
+}
+
 _do_restore() {
   installed || { err "Not installed yet. Install first (melorin install), then restore."; return 1; }
-  local ref="latest" idf="" from="" yes="${ASSUME_YES:-0}" keep_prev=0 action="apply" flags=()
+  local ref="latest" idf="" from="" yes="${ASSUME_YES:-0}" keep_prev=0 action="apply" flags=() domain="" skip_dns="${OPT_SKIP_DNS:-0}" paused=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --identity) shift; idf="${1:-}" ;;
@@ -230,6 +440,13 @@ _do_restore() {
       --no-safety-backup) flags+=(--no-safety-backup) ;;
       --allow-key-mismatch) flags+=(--allow-key-mismatch) ;;
       --keep-previous) keep_prev=1 ;;
+      --domain) shift; domain="${1:-}"
+        case "$domain" in
+          keep|backup) flags+=(--domain "$domain") ;;
+          *) err "--domain takes 'keep' (this server's domains stay) or 'backup' (take the backup's)"; return 2 ;;
+        esac ;;
+      --skip-dns-check) skip_dns=1 ;;
+      --start-paused) paused=1 ;;
       --status|--commit|--rollback) action="${1#--}" ;;
       -h|--help) usage_backup; return 0 ;;
       -*) err "unknown option: $1"; return 2 ;;
@@ -237,6 +454,8 @@ _do_restore() {
     esac
     shift
   done
+  # `melorin restore /path/melorin-....mbk.age` means --from (a name from `melorin backup list` never contains a slash)
+  if [ -z "$from" ] && [[ "$ref" == */* ]]; then from="$ref"; ref="latest"; fi
   case "$action" in
     status) bk_engine restore status; return $? ;;
     commit)
@@ -255,11 +474,16 @@ _do_restore() {
       bk_writers_stop || return 1
       if bk_rollback_now; then
         bk_restore_env
+        bk_pause_clear   # the previous data is live again, with its own bots and jobs
         bk_writers_start; ok "Rolled back; the previous data is live again."; return 0
       fi
       err "Rollback failed. The services stay stopped. Check: melorin restore --status"; return 2 ;;
   esac
 
+  if [ -n "$from" ]; then
+    from="$(bk_path "$from")"
+    [ -f "$from" ] || { err "File not found: $from"; err "  (a relative path is taken from the folder you ran melorin in: ${ORIG_PWD:-$PWD})"; return 1; }
+  fi
   idf="$(bk_identity "$idf")" || return 1
   compose up -d --wait postgres redis >/dev/null 2>&1 || { err "PostgreSQL / Redis could not be started."; return 1; }
   # A restore that was never accepted or undone still needs its way back (the previous database, uploads and the .env copy). Refuse here,
@@ -271,14 +495,13 @@ _do_restore() {
     *) err "A previous restore is still pending. Keep it ('melorin restore --commit') or undo it ('melorin restore --rollback') first. Nothing was changed."; return 1 ;;
   esac
   if [ -n "$from" ]; then
-    [ -f "$from" ] || { err "file not found: $from"; return 1; }
     info "Importing $from ..."
-    ref="$(bk_import "$idf" "$from")" || { err "Could not import that file (wrong key, or not a Melorin backup)."; return 1; }
+    ref="$(bk_opening bk_import "$idf" "$from")" || { err "Could not import that file (the reason is above). Nothing was changed."; return 1; }
   fi
 
   info "Checking the backup (decrypting and verifying everything; nothing is changed yet)..."
   local plan
-  plan="$(bk_engine_id "$idf" restore plan "$ref" "${flags[@]}")" || { err "The backup was refused (reason above). Nothing was changed."; return 1; }
+  plan="$(bk_opening bk_engine_id "$idf" restore plan "$ref" "${flags[@]}")" || { err "The backup was refused (reason above). Nothing was changed."; return 1; }
   # From here on use the exact file that was just checked and is shown below. `latest` is resolved again by every engine call, and the
   # services keep running while the operator reads the summary: a scheduled backup finishing meanwhile (of the very damage being undone)
   # would otherwise be restored in its place.
@@ -295,6 +518,13 @@ _do_restore() {
     add_previous) echo "  Encryption    the backup's key will be added to MELORIN_ENCRYPTION_KEY_PREVIOUS" ;;
     unreadable) warn "the encryption key differs and is not in the backup: secrets stored encrypted will be unreadable" ;;
   esac
+  local key_action; key_action="$(printf '%s' "$plan" | bk_json_get key_action)"
+  local interactive=1
+  if [ "$yes" = 1 ] || [ "${NONINTERACTIVE:-0}" = 1 ]; then interactive=0; fi
+  bk_domain_plan "$plan" "$domain" "$skip_dns" "$interactive" || return 1
+  if [ "$BK_DOMAIN" = backup ] && [ -z "$domain" ]; then flags+=(--domain backup); fi   # chosen at the prompt; an explicit --domain is in flags already
+  local same_address=0   # 1: the system ends up on the domains of the server that made the backup (for the next-steps box)
+  case "$(printf '%s' "$plan" | bk_json_get domain_action):$BK_DOMAIN" in same:*|backup:*|keep:backup) same_address=1 ;; esac
   echo
   if [ "$yes" != 1 ]; then
     if [ "${NONINTERACTIVE:-0}" = 1 ]; then err "Refusing to restore without a terminal; add --yes to confirm."; return 1; fi
@@ -331,10 +561,16 @@ _do_restore() {
       ENV\ *) k="${line#ENV }"; v="${k#*=}"; k="${k%%=*}"; bk_keep_env_copy; env_set "$k" "$v" && info "Updated $k in .env" ;;
     esac
   done <<<"$out"
+  if ! bk_domain_after "$out"; then
+    err "Could not update the URLs that follow from the domain in .env."
+    bk_roll_back_restore; return $?
+  fi
 
   info "Starting the services (the background jobs wait until the restored data is verified)..."
   if bk_front_start && bk_wait_core_ready "${BK_READY_TIMEOUT:-180}" && bk_engine restore verify-live >/dev/null; then
-    bk_jobs_start || warn "Some background services did not start; check: melorin status"
+    if [ "$paused" = 1 ]; then bk_restore_paused "$out" || return $?; bk_next_offer "$idf" 1 "$key_action" "$same_address"; return 0; fi
+    if bk_jobs_start; then bk_pause_clear   # the jobs run now: a mark left by an earlier paused restore would only be wrong
+    else warn "Some background services did not start; check: melorin status"; fi
     # The data is verified. Now that the jobs run, the full readiness (worker heartbeat included) must follow. If it does not, the data is not
     # at fault: keep the way back open and let the operator decide, instead of undoing a good restore or declaring it finished.
     if ! bk_wait_ready "${BK_JOBS_TIMEOUT:-120}"; then
@@ -353,10 +589,23 @@ _do_restore() {
     fi
     local safety; safety="$(printf '%s' "$out" | sed -n 's/^RESULT .*"safety_backup": "\([^"]*\)".*/\1/p')"
     if [ -n "$safety" ]; then info "Undo point: a backup of the state before the restore is $safety (melorin restore $safety)."; fi
+    bk_next_offer "$idf" 0 "$key_action" "$same_address"
     return 0
   fi
   err "The restored system did not become healthy - rolling back."
   bk_roll_back_restore
+}
+
+# The end of a restore --start-paused: the data was verified, the jobs stay down, the way back stays open.
+bk_restore_paused() { # bk_restore_paused ENGINE_OUTPUT
+  local safety
+  bk_pause_mark restore || { err "Could not write var/paused; the bots and jobs were not started, but the system is not marked paused."; return 3; }
+  ok "Restored and verified. The system is PAUSED: the panel answers, the Telegram bots and the background jobs are NOT running."
+  info "The restore is still pending, so the previous data can be put back: melorin restore --rollback"
+  info "When the old server is off and your DNS points here:  melorin resume"
+  safety="$(printf '%s' "$1" | sed -n 's/^RESULT .*"safety_backup": "\([^"]*\)".*/\1/p')"
+  if [ -n "$safety" ]; then info "Undo point: a backup of the state before the restore is $safety (melorin restore $safety)."; fi
+  return 0
 }
 
 # `trap '' HUP` (set while a restore runs, so a dropped SSH session cannot strand it) must not outlive the restore: in the interactive menu
@@ -413,20 +662,39 @@ bk_after_crash() {
   return 2
 }
 
+bk_menu_restore() { # asks which backup (a name from the list, or the path of a file) and which key; relative paths: from ORIG_PWD
+  local c f k what="this server's key" args=()
+  read -r -p "Backup name (Enter = latest) or the path of a backup file: " c || return 0
+  if [ -z "$c" ]; then args=(latest)
+  else
+    f="$(bk_path "$c")"
+    if [ -f "$f" ]; then args=(--from "$f")
+    elif [[ "$c" == */* ]]; then
+      err "File not found: $f"; err "  (a relative path is taken from the folder you ran melorin in: ${ORIG_PWD:-$PWD})"; return 0
+    else args=("$c"); fi
+  fi
+  echo "A backup made on another server opens only with THAT server's key file (age-identity.txt)."
+  [ -s "$APP_DIR/secrets/backup/age-identity.txt" ] || what="this server has none, so give the path of your copy"
+  read -r -p "Key file (Enter = $what): " k || return 0
+  [ -z "$k" ] || args+=(--identity "$(bk_path "$k")")
+  do_restore "${args[@]}"
+}
+
 backup_menu() {
   local c
   while true; do
     echo
     echo "   1) Back up now        2) List backups       3) Verify latest (deep)"
-    echo "   4) Restore a backup   5) Where is the key?  0) Back"
+    echo "   4) Restore a backup   5) Backup key         6) Move from another server"
+    echo "   0) Back"
     read -r -p "Select: " c || return 0
     case "$c" in
       1) do_backup now; pause ;;
       2) do_backup list; pause ;;
       3) do_backup verify latest --deep; pause ;;
-      4) read -r -p "Backup name (Enter = latest, or a path to a file): " c || return 0
-         if [ -f "$c" ]; then do_restore --from "$c"; else do_restore "${c:-latest}"; fi; pause ;;
-      5) bk_key; pause ;;
+      4) bk_menu_restore; pause ;;
+      5) bk_key_menu; pause ;;
+      6) do_move; pause ;;
       0|q|"") return 0 ;;
       *) warn "Invalid choice." ;;
     esac

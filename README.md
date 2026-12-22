@@ -2,22 +2,34 @@
 
 [فارسی](README.fa.md)
 
-VPN sales and management platform: main store, reseller stores, Telegram bots, admin panel and a central API (FastAPI, PostgreSQL, Redis; React front ends). Modular Monolith. **Version 0.1.0 (first release).**
+VPN sales and management platform: main store, reseller stores, Telegram bots, admin panel and a central API (FastAPI, PostgreSQL, Redis; React front ends). Modular Monolith. **Version 0.2.0.**
 
 ## Quick start
 
 Prerequisites: Docker with Compose v2 (production) or Python 3.12 + Node 22 + PostgreSQL + Redis (development).
 
-Production (a fresh Ubuntu 22.04+/Debian 12+ server, as root; 4 GB RAM): one line, see docs/18 for flags (`install --yes`, `doctor`, `--external-proxy`).
-
-Reproducible install: use a release tag, never the moving `main`. Download the installer and `SHA256SUMS` from the GitHub release, verify, then run it pinned to that tag (the first release is `v0.1.0`; use a newer tag once one exists):
+Production (a fresh Ubuntu 22.04+ / Debian 12+ server with 4 GB RAM; run as root, or as a sudo user: the installer asks for sudo itself). Point the A records of your store domain and admin domain at the server first (the installer checks them), then run one line:
 
 ```bash
-TAG=v0.1.0
-BASE=https://github.com/archerhabibi/Melorin/releases/download/$TAG
-curl -fsSLO $BASE/get.sh && curl -fsSLO $BASE/SHA256SUMS
-sha256sum -c --ignore-missing SHA256SUMS && sudo bash get.sh --ref $TAG
+bash <(curl -fsSL https://github.com/archerhabibi/Melorin/releases/latest/download/get.sh)
 ```
+
+This installs the newest **release** (never the moving `main`), puts the project in `/opt/melorin`, registers the `melorin` command and opens the menu: choose **1) Install**. At the end the installer prints a one-time admin password and a TOTP seed; save both immediately. Unattended install (automation, cloud-init) and a read-only server check:
+
+```bash
+export MAIN_BOT_TOKEN='123456:ABC...'   # optional; never put the token on the command line
+bash <(curl -fsSL https://github.com/archerhabibi/Melorin/releases/latest/download/get.sh) \
+  install --domain shop.example.com --admin-domain admin.example.com --email you@example.com --yes
+bash <(curl -fsSL https://github.com/archerhabibi/Melorin/releases/latest/download/get.sh) doctor   # check only: installs no Melorin component
+```
+
+Reproducible install (recommended for production): pin an exact release and verify its checksum before anything runs; if the check fails, nothing is executed. The first release is `v0.1.0`; use a newer tag once one exists:
+
+```bash
+TAG=v0.1.0; B=https://github.com/archerhabibi/Melorin/releases/download/$TAG; ( cd "$(mktemp -d)" && curl -fsSLO "$B/get.sh" -O "$B/SHA256SUMS" && sha256sum -c --ignore-missing SHA256SUMS && bash get.sh --ref "$TAG" )
+```
+
+To pin the exact commit as well, add `--commit <full 40-character SHA>` (`v0.1.0` is `651b3267bb899c2d19b3d38885bcf9c3f349f7ae`). All flags (`install --yes`, `doctor`, `--external-proxy`, `--ref`, `--commit`): docs/18.
 
 Development / from a clone:
 

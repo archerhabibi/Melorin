@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from melorin.backup.errors import BackupError
+from melorin.backup.host import host_from_env
 
 
 POLICY_FILE = ".policy.json"  # retention chosen in the admin panel, mirrored next to the backups so the engine needs no application DB
@@ -49,6 +50,8 @@ class BackupConfig:
     offsite_uri: str = ""
     redis_url: str = ""
     project_root: Path | None = None  # where alembic.ini lives; default = parent of the melorin package
+    host_domain: str = ""  # MELORIN_DOMAIN and MELORIN_ADMIN_DOMAIN of THIS server: noted in every backup, compared at a restore
+    host_admin_domain: str = ""
 
     def __post_init__(self) -> None:
         # An operator may read 0 as "no limit", and ``catalog.prune`` reads it as "nothing is protected": with ``keep_min`` 0 every backup older
@@ -101,7 +104,13 @@ class BackupConfig:
             keep_min=policy.get("keep_min", number("BACKUP_KEEP_MIN", 7)),
             offsite_uri=get("BACKUP_OFFSITE_URI"),
             redis_url=get("REDIS_URL", "redis://localhost:6379/0"),
+            host_domain=get("DOMAIN"),
+            host_admin_domain=get("ADMIN_DOMAIN"),
         )
+
+    def host(self) -> dict[str, str]:
+        """This server's store and admin domains, as far as they are valid host names (what a backup records, what a restore compares)."""
+        return host_from_env(self.host_domain, self.host_admin_domain)
 
     def verify_key_bytes(self) -> bytes | None:
         """The explicitly configured verify key (``MELORIN_BACKUP_VERIFY_KEY``), or ``None``: the identity file is then asked."""

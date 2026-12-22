@@ -19,6 +19,7 @@ from pathlib import Path
 from melorin.backup import adopt, catalog, create, restore, signing
 from melorin.backup.config import BackupConfig
 from melorin.backup.errors import BackupError
+from melorin.backup.host import DOMAIN_CHOICES
 from melorin.backup.manifest import KINDS
 
 EXIT_OK, EXIT_FAILED, EXIT_OFFSITE = 0, 2, 3
@@ -151,7 +152,7 @@ def _cmd_restore(args: argparse.Namespace, cfg: BackupConfig) -> int:
     if action == "verify-live":
         print(json.dumps(asyncio.run(restore.verify_live(cfg))))
         return EXIT_OK
-    opts = restore.RestoreOptions(safety_backup=not args.no_safety_backup, allow_key_mismatch=args.allow_key_mismatch)
+    opts = restore.RestoreOptions(safety_backup=not args.no_safety_backup, allow_key_mismatch=args.allow_key_mismatch, domain=args.domain)
     identity = Path(args.identity)
     if action == "plan":
         plan = asyncio.run(restore.plan_restore(cfg, args.backup, identity, opts))
@@ -203,6 +204,12 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--identity", help="age identity file, or - for stdin (required for plan/apply)")
     r.add_argument("--no-safety-backup", action="store_true")
     r.add_argument("--allow-key-mismatch", action="store_true")
+    r.add_argument(
+        "--domain",
+        choices=DOMAIN_CHOICES,
+        default="keep",
+        help="when the backup's domains differ from this server's: keep this server's (default) or take the backup's",
+    )
     return p
 
 

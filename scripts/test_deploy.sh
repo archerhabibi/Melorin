@@ -143,4 +143,13 @@ exec 7>&-
 git -C "$S" log -1 --format=%s | grep -q one || fail "deploy moved the checkout during a restore"
 [ ! -f "$S/var/fake-docker.log" ] || fail "deploy called docker during a restore: $(cat "$S/var/fake-docker.log")"
 echo "ok 11 no deploy during a restore"
+# 12) a system held back by `melorin restore --start-paused` (var/paused): no worker, so health cannot be proven and a rollback would start the bots -> refuse before touching anything
+S="$(new_env paused good)"; printf 'paused_at=2026-12-21T10:00:00Z\nreason=restore\n' > "$S/var/paused"
+set +e; out="$(run "$S" FAKE_FAIL=none)"; rc=$?; set -e
+[ "$rc" = 1 ] && grep -q "PAUSED" <<<"$out" && grep -q "melorin resume" <<<"$out" || fail "deploy ran on a paused system (rc=$rc: $out)"
+[ "$(git -C "$S" log -1 --format=%s)" = one ] || fail "deploy moved the checkout of a paused system"
+[ ! -f "$S/var/fake-docker.log" ] || fail "deploy called docker on a paused system: $(cat "$S/var/fake-docker.log")"
+rm -f "$S/var/paused"; out="$(run "$S" FAKE_FAIL=none || true)"
+grep -q "deploy OK" <<<"$out" || fail "deploy still refused after the pause was lifted ($out)"
+echo "ok 12 no deploy while the system is paused; it works again after resume"
 echo "deploy.sh tests passed"

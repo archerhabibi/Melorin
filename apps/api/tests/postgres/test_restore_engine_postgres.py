@@ -259,3 +259,23 @@ async def test_an_interrupted_swap_before_the_uploads_moved_keeps_the_original_u
     await restore.rollback(env.cfg)
     assert (storage / "aa" / "one").read_bytes() == b"receipt-one-bytes"
     assert await _users(env) == 7 and restore.pending_state(env.cfg) is None
+
+
+async def test_the_domain_choice_decides_what_apply_writes_to_env(env: Env):
+    """The backup was made under other domains: by default this server's stay; only ``domain="backup"`` asks for the backup's."""
+    old = dataclasses.replace(env.cfg, host_domain="old-shop.example.com", host_admin_domain="old-admin.example.com")
+    backup = (await create.create_backup(old)).entry
+    new = dataclasses.replace(env.cfg, host_domain="new-shop.example.net", host_admin_domain="new-admin.example.net")
+
+    plan = (await restore.plan_restore(new, backup.name, env.identity)).public()
+    assert plan["domain_action"] == "keep" and plan["env_updates"] == []
+    assert (plan["backup_domain"], plan["server_domain"]) == ("old-shop.example.com", "new-shop.example.net")
+
+    await _damage(env)
+    result = await restore.apply_restore(new, backup.name, env.identity, restore.RestoreOptions(domain="backup"))
+    assert result.env_updates == {"MELORIN_DOMAIN": "old-shop.example.com", "MELORIN_ADMIN_DOMAIN": "old-admin.example.com"}
+    assert await _users(env) == 7
+    await restore.commit(env.cfg)
+
+    same = await restore.plan_restore(old, backup.name, env.identity)
+    assert same.domain_action == "same" and same.env_updates == {}
