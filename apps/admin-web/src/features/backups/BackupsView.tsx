@@ -29,6 +29,10 @@ import type { Toast } from '../../shared/types.ts';
 import {
   DEFAULT_TIME,
   KEEP_MIN_RANGE,
+  KEY_COMMAND,
+  KEY_COPY_COMMAND,
+  KEY_PATH,
+  MOVE_COMMAND,
   MAX_TIMES,
   RESTORE_STATUS_COMMAND,
   RETENTION_RANGE,
@@ -515,23 +519,76 @@ export default function BackupsView({
         title="۴ · بازگردانی"
         hint="بازگردانی از روی سرور انجام می‌شود، نه از این صفحه: دیتابیسی را عوض می‌کند که همین پنل به آن وصل است."
       >
-        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[var(--sf2)] p-3">
-          <Terminal size={16} className="shrink-0 text-[var(--mu)]" />
-          <code dir="ltr" className="flex-1 text-sm font-bold">
-            {restoreCommand(newest?.name)}
-          </code>
-          <CopyButton text={restoreCommand(newest?.name)} label="کپی دستور" />
-        </div>
+        <CommandRow command={restoreCommand(newest?.name)} label="کپی دستور" />
         <p className="text-xs leading-6 text-[var(--mu)]">
           دستور اول همه‌چیز را بدون تغییر بررسی می‌کند و برنامهٔ کار را نشان می‌دهد، بعد از شما می‌خواهد{' '}
           <code dir="ltr">RESTORE</code> را تایپ کنید. پیش از جایگزینی یک پشتیبان ایمنی از وضعیت فعلی می‌گیرد و اگر چیزی
-          خراب شود خودش به حالت قبل برمی‌گردد. فایل هویت (کلید خصوصی age) روی سرور نیست؛ برای بازگردانی آن را با{' '}
+          خراب شود خودش به حالت قبل برمی‌گردد. کلید خصوصی age به‌طور پیش‌فرض روی همین سرور است و دستور بالا خودش آن را
+          برمی‌دارد. اگر آن را از سرور برداشته‌اید یا پشتیبان از سرور دیگری است، کلید همان سرور را با{' '}
           <code dir="ltr">--identity</code> بدهید.
         </p>
       </Section>
 
+      <MoveServerSection />
+
       {ask && <PasswordDrawer ask={ask} onSubmit={submitAsk} onClose={() => setAsk(null)} />}
     </div>
+  );
+}
+
+function CommandRow({ command, label }: { command: string; label: string }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[var(--sf2)] p-3">
+      <Terminal size={16} className="shrink-0 text-[var(--mu)]" />
+      <code dir="ltr" className="min-w-0 flex-1 break-all text-sm font-bold">
+        {command}
+      </code>
+      <CopyButton text={command} label={label} />
+    </div>
+  );
+}
+
+/** Static guidance: the move itself happens on the two servers (`melorin move` asks its questions there). */
+function MoveServerSection() {
+  return (
+    <Section
+      title="۵ · انتقال به سرور جدید"
+      hint="کلید پشتیبان را از همین حالا بیرون از سرور داشته باشید؛ اگر سرور از دست برود، دیگر راهی برای گرفتنش نیست."
+    >
+      <div className="space-y-2" data-testid="move-key">
+        <p className="text-xs leading-6 text-[var(--mu)]">
+          تنها چیزی که پشتیبان‌ها را باز می‌کند فایل <code dir="ltr">{KEY_PATH}</code> است. این دستور روی سرور، اثرانگشت
+          فایل و دستور کپی آماده را نشان می‌دهد:
+        </p>
+        <CommandRow command={KEY_COMMAND} label="کپی دستور کلید" />
+        <p className="text-xs leading-6 text-[var(--mu)]">
+          یا روی کامپیوتر خودتان (به‌جای <code dir="ltr">SERVER</code> نشانی سرور را بگذارید):
+        </p>
+        <CommandRow command={KEY_COPY_COMMAND} label="کپی دستور scp" />
+      </div>
+      <ol className="list-decimal space-y-1 ps-5 text-sm leading-7" data-testid="move-steps">
+        <li>
+          روی سرور جدید ملورین را نصب کنید. توکن ربات و چیزهایی که خودتان در <code dir="ltr">.env</code> نوشته‌اید داخل
+          پشتیبان نیستند؛ همان‌ها را دوباره وارد کنید.
+        </li>
+        <li>
+          روی سرور جدید دستور زیر را اجرا کنید. دستورهای سرور قدیمی (توقف سرویس‌ها و آخرین پشتیبان) و راه آوردن فایل
+          پشتیبان و کلید را خودش قدم‌به‌قدم نشان می‌دهد.
+        </li>
+        <li>اگر دامنه‌های دو سرور فرق داشت، انتخاب می‌کنید کدام بماند؛ پیش‌فرض دامنهٔ سرور جدید است.</li>
+        <li>بازگردانی «مکث‌شده» تمام می‌شود: پنل باز است ولی ربات‌ها و کارهای پس‌زمینه خاموش‌اند.</li>
+        <li>
+          سرور قدیمی را خاموش کنید، DNS را به سرور جدید ببرید (دامنه‌های اختصاصی نمایندگان را هم) و{' '}
+          <code dir="ltr">melorin resume</code> را بزنید. بعد یک پشتیبان تازه بگیرید و کلید سرور جدید را هم ذخیره کنید.
+        </li>
+        <li>با حساب‌های ادمین سرور قدیمی وارد پنل می‌شوید، چون دیتابیس آن جای دیتابیس نصب تازه را می‌گیرد.</li>
+        <li>
+          اگر نشانی فروشگاه عوض شده: در هر پنل پاسارگارد که رویداد زنده دارد، زبانهٔ «رویدادهای زنده» ← «چرخش راز» را
+          بزنید و درگاه پرداخت و ورود با گوگل و تلگرام را هم با نشانی تازه به‌روز کنید.
+        </li>
+      </ol>
+      <CommandRow command={MOVE_COMMAND} label="کپی دستور انتقال" />
+    </Section>
   );
 }
 

@@ -141,3 +141,9 @@ export const newestPresent = (items: BackupItem[]): BackupItem | undefined => it
 /** The command the owner runs on the server (restore is CLI-only: it replaces the database the API itself uses). */
 export const restoreCommand = (name?: string): string => `melorin restore ${name ?? 'latest'}`;
 export const RESTORE_STATUS_COMMAND = 'melorin restore --status';
+
+/** Moving to another server: what the owner runs, and where the key that opens a backup lives (a default installation). */
+export const KEY_COMMAND = 'melorin backup key';
+export const KEY_PATH = '/opt/melorin/secrets/backup/age-identity.txt';
+export const KEY_COPY_COMMAND = `scp root@SERVER:${KEY_PATH} .`;
+export const MOVE_COMMAND = 'melorin move';
