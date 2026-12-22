@@ -818,5 +818,8 @@ case "$cmd" in
   move)    do_move "$@"; exit $? ;;
   logs)    installed && compose logs --tail=150 -f ${1:+"$1"} ;;
   help|-h|--help) usage ;;
-  *) usage >&2; exit 2 ;;
+  *) usage >&2
+     echo >&2
+     err "Unknown command: $cmd (this is Melorin $(sed -n 's/^version = "\(.*\)"$/\1/p' "$APP_DIR/apps/api/pyproject.toml" | head -n1)). Newer commands arrive with: melorin update"
+     exit 2 ;;
 esac

@@ -419,12 +419,19 @@ bk_key_hint() {
 }
 # bk_opening COMMAND... : run an engine call that opens a bundle. Its stdout passes through; its messages are shown when it ends,
 # followed on failure by what they mean.
+bk_hint_not_here() {
+  err "That backup is not on THIS server. A backup made on another server has to be brought here first:"
+  echo "       melorin move     (fetches a fresh backup and its key from the old server)" >&2
+  echo "       melorin restore --from /path/to/FILE.mbk.age --identity /path/to/old-server-key.txt" >&2
+  echo "     The backups that are here: melorin backup list" >&2
+}
 bk_opening() {
   local errf rc=0
   errf="$(mktemp)" || { "$@"; return; }
   "$@" 2>"$errf" || rc=$?
   cat "$errf" >&2
   [ "$rc" = 0 ] || bk_key_hint "$errf"
+  [ "$rc" = 0 ] || ! grep -q "backup_not_found" "$errf" || bk_hint_not_here
   rm -f "$errf"
   return "$rc"
 }
@@ -456,6 +463,16 @@ _do_restore() {
   done
   # `melorin restore /path/melorin-....mbk.age` means --from (a name from `melorin backup list` never contains a slash)
   if [ -z "$from" ] && [[ "$ref" == */* ]]; then from="$ref"; ref="latest"; fi
+  # a bundle named on the command line that lies right here (where the operator stands, or where `melorin move` keeps them) is meant
+  if [ -z "$from" ] && [[ "$ref" == melorin-*.mbk.age ]]; then
+    local here="${BK_MOVE_DIR:-/root/melorin-move}" cand
+    for cand in "$(bk_path "$ref")" "$here/$ref"; do
+      [ -f "$cand" ] || continue
+      info "Using the file $cand"
+      [ -n "$idf" ] || [ "$cand" != "$here/$ref" ] || [ ! -s "$here/age-identity.txt" ] || idf="$here/age-identity.txt"   # the key brought with it
+      from="$cand"; ref="latest"; break
+    done
+  fi
   case "$action" in
     status) bk_engine restore status; return $? ;;
     commit)
