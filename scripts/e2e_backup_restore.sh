@@ -18,7 +18,8 @@
 # the migration experience on that new server: a bundle of ANOTHER server with this server's key is refused with the explanation, the
 # domains a backup records (this server's kept by default, the backup's on request, a relative --from path resolved from where the
 # operator stands), and `restore --start-paused` + `melorin resume` (bots and jobs stay down through restart and a domain change, the
-# restore stays pending until resume accepts it). About 25 more minutes: every restore restarts the whole front.
+# restore stays pending until resume accepts it), and last `melorin move` driven through a terminal (after the old-server commands it prints)
+# and the rollback of its paused restore. About 30 more minutes: every restore restarts the whole front.
 # Needs docker + docker compose + openssl + age-keygen + rsync + python3 (cryptography) on the host, free ports 80/443 (the restore
 # starts the whole front, caddy included) and about 4 GB of RAM / 10 minutes for the image builds.
 # E2E_EXTERNAL_PROXY=1 runs the same scenarios in the external-proxy install mode instead (no caddy; api/store_web/admin_web are published on
@@ -306,4 +307,79 @@ case "$pend_status" in *'"phase": "swapped"'*) fail "resume did not accept the p
 expect_restored "restore --start-paused + resume"
 expect_no_leftovers "restore --start-paused + resume"
 
-echo "E2E FULL OK: --keep-previous, --commit, --rollback, refused bundles (damaged, foreign-signed), a restore on a new server, the wrong-key explanation, the domain choice, --start-paused and resume behave on the real stack"
+step "the old-server commands the move guide prints work with the writers stopped"
+docker compose stop telegram_main telegram_reseller worker backup api >/dev/null 2>&1 || fail "the guide's stop command failed"
+out="$(bash ./melorin.sh backup now 2>&1)" || { echo "$out" >&2; fail "'melorin backup now' failed with the writers stopped"; }
+BKM="$(printf '%s\n' "$out" | sed -n 's/.*backup succeeded: \(melorin-[^ ]*\.mbk\.age\).*/\1/p' | head -n1)"
+[ -n "$BKM" ] || fail "could not read the name of the last backup from: $out"
+mkdir -p "$WORK/last-backup"   # the guide makes the folder first: download wants an existing one
+mel backup download "$BKM" "$WORK/last-backup"
+[ -s "$WORK/last-backup/$BKM" ] || fail "'melorin backup download' did not copy the last backup out"
+docker compose start api worker backup telegram_main telegram_reseller >/dev/null 2>&1 || fail "the guide's 'changed your mind' command failed"
+wait_api
+
+step "melorin move on a terminal: the old server's bundle and key, a paused restore, the health check and the next steps"
+MOVE="$WORK/move"; mkdir -p "$MOVE"
+cp "$OFFSITE/$BK1" "$MOVE/"; cp "$OFFSITE/old-identity.txt" "$MOVE/age-identity.txt"
+# what a fresh installation has: its own signing secret and its own data. The move replaces both, the rollback must give both back.
+sed -i "s|^MELORIN_JWT_SECRET=.*|MELORIN_JWT_SECRET=$(openssl rand -hex 32)|" .env
+cp .env "$WORK/env.before-move"
+psql -c "update e2e_marker set v='THIS-SERVER'" >/dev/null
+NONINTERACTIVE=0 BK_MOVE_DIR="$MOVE" BK_READY_TIMEOUT="${BK_READY_TIMEOUT:-300}" python3 - > "$WORK/move.log" <<'DRIVER' || { tail -n 30 "$WORK/move.log" >&2; fail "melorin move did not finish"; }
+import os, pty, re, select, sys, time
+
+# (the prompt to wait for, what the operator types); each is answered once, in this order
+STEPS = [("Address of the OLD server", "198.51.100.20"), ("when the last backup is made", ""), ("when both files are here", ""),
+         (r"Backup file[^\r\n]*: ", ""), (r"Key file of the OLD server[^\r\n]*: ", ""), ("Type RESTORE to continue: ", "RESTORE")]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp("bash", ["bash", "./melorin.sh", "move"])
+out, seen, step, deadline = "", 0, 0, time.time() + 1500
+while time.time() < deadline:
+    if not select.select([fd], [], [], 5)[0]:
+        continue
+    try:
+        chunk = os.read(fd, 4096)
+    except OSError:
+        break
+    if not chunk:
+        break
+    out += chunk.decode("utf-8", "replace")
+    domains = re.compile(r"Select \[1\]: ").search(out, seen)   # asked only when the backup's domains point here: keep this server's
+    if domains:
+        os.write(fd, b"1\n")
+        seen = domains.end()
+    while step < len(STEPS):
+        hit = re.compile(STEPS[step][0]).search(out, seen)
+        if not hit:
+            break
+        os.write(fd, (STEPS[step][1] + "\n").encode())
+        seen, step = hit.end(), step + 1
+else:
+    os.kill(pid, 9)
+_, status = os.waitpid(pid, 0)
+sys.stdout.write(re.sub(r"\x1b\[[0-9;]*m", "", out).replace("\r", ""))
+if step < len(STEPS):
+    sys.stdout.write(f"\nnever asked: {STEPS[step][0]}\n")
+sys.exit(1 if step < len(STEPS) else os.waitstatus_to_exitcode(status))
+DRIVER
+out="$(cat "$WORK/move.log")"
+expect_restored "melorin move"
+for want in "Step 5 of 5" "WHAT TO DO NOW" "melorin resume" "rm $MOVE/age-identity.txt" "OLD server's accounts" "live events"; do
+  case "$out" in *"$want"*) ;; *) tail -n 30 "$WORK/move.log" >&2; fail "melorin move did not say: $want" ;; esac
+done
+[ -f var/paused ] || fail "melorin move did not leave the system paused"
+for svc in worker backup telegram_main telegram_reseller; do is_running "$svc" && fail "melorin move: $svc is running"; done
+is_running api || fail "melorin move: the api is not running (running: $(running))"
+cmp -s .env "$WORK/env.before-move" && fail "melorin move did not take over the old server's signing secret"
+
+step "rolling a paused move back gives this server its data and its .env again, and starts its services"
+mel restore --rollback
+wait_api
+[ "$(psql -c 'select v from e2e_marker')" = "THIS-SERVER" ] || fail "rollback did not bring this server's data back"
+cmp -s .env "$WORK/env.before-move" || fail "rollback did not put .env back"
+[ ! -f var/paused ] || fail "rollback left the system marked paused"
+for svc in worker backup; do is_running "$svc" || fail "rollback did not start $svc (running: $(running))"; done
+expect_no_leftovers "rollback of a paused move"
+
+echo "E2E FULL OK: --keep-previous, --commit, --rollback, refused bundles (damaged, foreign-signed), a restore on a new server, the wrong-key explanation, the domain choice, --start-paused and resume, melorin move and its rollback behave on the real stack"
