@@ -176,6 +176,12 @@ move_built() { # move_built BUILT_VERSION
 }
 move_built 0.1.0; [ "$RC" = 0 ] && called "do_update" && called "restore apply" || fail "older images were not updated first (rc=$RC): $(out)"
 move_built 0.3.0; [ "$RC" = 0 ] && ! called "do_update" || fail "a current server was updated (rc=$RC)"
+# the first-login file of an earlier install here is replaced too, and it is marked only once
+move_old_login() { reset_state; printf 'password=old-install\n' >"$CRED_FILE"; cp "$T/the.kit" "$HOME_DIR/m.kit"; printf 'AGE-SECRET-KEY-1NEW\n' >"$T/right-key"
+  printf 'AGE-SECRET-KEY-1RECEIVER\n' >"$APP_DIR/secrets/backup/age-identity.txt"; BUILT_VERSION=0.3.0 run do_move "$HOME_DIR/m.kit" < <(printf 'abcd-efgh-jkmn-pqrs-tuvw\nRESTORE\nn\n'); }
+move_old_login; [ "$RC" = 0 ] || fail "move failed (rc=$RC): $(out)"
+read -r cred_first <"$CRED_FILE"; [[ "$cred_first" == *"NOT VALID"* ]] || fail "the login file of an earlier install was left looking valid"
+bk_move_mark_credentials "$CRED_FILE"; [ "$(grep -c "NOT VALID" "$CRED_FILE")" = 1 ] || fail "the login file was marked twice"
 UPDATE_RC=1 move_built 0.1.0; [ "$RC" = 1 ] && ! called "restore apply" || fail "a failed update must stop the move (rc=$RC)"
 echo "ok 9b a server with older images is updated before the restore"
 

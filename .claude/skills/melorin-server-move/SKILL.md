@@ -63,11 +63,15 @@ git checkout feat/easy-restore && git pull --ff-only && cat .claude/skills/melor
 - [x] ۵. README دو زبانه، docs/18، طراحی، CHANGELOG، متن پنل ادمین
 - [x] ۶. تست end-to-end روی `newsrv` (۲۰۲۶-۱۲-۲۳): export روی سیستم ریستورشده → پاک کردن کامل → `get.sh --ref feat/easy-restore move FILE.kit`
       روی سرور خالی → نصب، کد اشتباه رد شد، ریستور paused، تنظیمات منتقل شد، `rotate-encryption-key` موفق (زنجیرهٔ کلیدها سالم).
-- [ ] ۶ب. `E2E_FULL=1 bash scripts/e2e_backup_restore.sh` روی Docker داخلی (CI آن را اجرا نمی‌کند)
-- [ ] ۷. PR به `main`؛ merge و تگ release (مثلاً `v0.3.0`) فقط با «go» مالک (merge به `main` خودکار روی استک زنده deploy می‌شود)
+- [x] ۶ب. `E2E_FULL=1 bash scripts/e2e_backup_restore.sh` روی Docker داخلی: **E2E FULL OK** (CI آن را اجرا نمی‌کند)
+- [x] ۶ج. سناریوی مالک: نصب v0.1.0 + همان بک‌آپ و کلید در `/root` → `get.sh --ref feat/easy-restore move FILE.mbk.age`:
+      اول آپدیت شد، کلید خودکار پیدا شد، ریستور paused، exit 0.
+- [ ] ۷. PR به `main` (https://github.com/archerhabibi/Melorin/compare/main...feat/easy-restore)؛ merge و تگ release (مثلاً
+      `v0.3.0`، با بالا بردن نسخه در `apps/api/pyproject.toml`) فقط با «go» مالک (merge به `main` خودکار روی استک زنده deploy می‌شود)
 
 نکته برای بعد از انتشار: دستور `get.sh .../releases/latest/... move` فقط از release بعدی کار می‌کند. سرور قدیمیِ بدون `export`
 (v0.1.0 / v0.2.0) را می‌توان با `move root@OLD` منتقل کرد، یا اول آن را آپدیت کرد.
+سرور آزمایشی `newsrv` پاک شده است (داده و کلید واقعی داشت)؛ برای ساختن دوباره `bash /root/rehearsal/up.sh`.
 
 # تست
 

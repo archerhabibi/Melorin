@@ -81,9 +81,11 @@ REMOTE
   return "$rc"
 }
 
-# The first-login file of an install made a moment ago names an account that the old server's database has just replaced.
+# The first-login file of an install on this server names an account that the old server's database has just replaced.
 bk_move_mark_credentials() { # bk_move_mark_credentials FILE
   [ -f "$1" ] || return 0
+  local first=""; read -r first <"$1" || true
+  [[ "$first" != "# NOT VALID"* ]] || return 0
   ( umask 077
     { echo "# NOT VALID after the move: the old server's database replaced this account. Sign in with the OLD server's accounts."
       echo "# (It works again only after 'melorin restore --rollback'.)"
@@ -281,7 +283,10 @@ _do_move() { # _do_move KIND VALUE WORK IDENTITY DOMAINS YES
     return 1
   fi
   BK_NEXT_HOLD=0
-  [ "$fresh" != 1 ] || bk_move_mark_credentials "${CRED_FILE:-/root/melorin-credentials.txt}"
+  # an account made by an install on THIS server (just now, or earlier) is gone once another server's database is in place
+  if [ "$fresh" = 1 ] || [ "${BK_NEXT[2]:-0}" = 1 ] || [ "${BK_NEXT[3]:-0}" = 1 ]; then
+    bk_move_mark_credentials "${CRED_FILE:-/root/melorin-credentials.txt}"
+  fi
   [ -n "$old_key" ] || old_key="$APP_DIR/secrets/backup/age-identity.txt"
 
   bk_settings_apply "$work/settings.env"
