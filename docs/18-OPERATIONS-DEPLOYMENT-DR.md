@@ -14,20 +14,38 @@
 
 ### انتقال به سرور جدید
 
-1. **کلید را از قبل بیرون از سرور داشته باشید.** فایل `secrets/backup/age-identity.txt` تنها چیزی است که پشتیبان‌ها را باز می‌کند. `melorin backup key` مسیر، اثرانگشت و دستور آمادهٔ کپی را نشان می‌دهد و `melorin backup key saved` داشتن کپی را ثبت می‌کند.
-2. روی سرور جدید ملورین را نصب کنید. **فایل `.env` داخل پشتیبان نیست**: توکن ربات و هر چیزی که دستی اضافه کرده‌اید (کلید OCR، هشدارها، نشانی کپی بیرونی) را همان‌جا وارد کنید.
-3. روی سرور جدید `melorin move` را اجرا کنید (منو: Backups ← 6). دستورهای سرور قدیمی (توقف سرویس‌های نویسنده، آخرین پشتیبان، دانلود آن) و دستور آوردن فایل‌ها را نشان می‌دهد و بعد restore را «مکث‌شده» اجرا می‌کند.
-4. اگر دامنه‌های بک‌آپ و این سرور فرق داشت، انتخاب کنید. پیش‌فرض دامنهٔ همین سرور است؛ بعداً با `melorin domain set --store D --admin D` عوضش کنید.
-5. سرور قدیمی را خاموش نگه دارید، DNS را به سرور جدید ببرید، سپس `melorin resume`. تا پیش از آن `melorin restore --rollback` همه‌چیز را برمی‌گرداند.
-6. `melorin backup now`، ذخیرهٔ کلید سرور جدید (کلید قدیمی را هم نگه دارید؛ پشتیبان‌های قدیمی فقط با آن باز می‌شوند)، حذف کپی موقت کلید قدیمی، و در صورت نیاز `docker compose exec api python -m melorin.cli rotate-encryption-key`.
+**راه اصلی، دو دستور:**
 
-بدون ترمینال: `melorin restore --from FILE --identity OLD-KEY --start-paused --yes`. طراحی و تصمیم‌ها: `docs/designs/restore-migration-ux-v1.md`.
+1. روی سرور **قدیمی**: `melorin export` (منو: ۱۱). یک فایل رمزشده `melorin-transfer-<UTC>.kit` می‌سازد (پشتیبان تازه، کلید آن و تنظیمات شما مثل توکن ربات و هشدارها) و **کد انتقال** را یک بار نشان می‌دهد. برای انتقال واقعی به سؤال «Stop this server now?» جواب `y` بدهید تا بعد از پشتیبان چیزی نوشته نشود. دستور `scp` آماده را هم چاپ می‌کند.
+2. روی سرور **جدید** (حتی خالی)، بعد از کپی فایل:
+
+   ```bash
+   bash <(curl -fsSL https://github.com/archerhabibi/Melorin/releases/latest/download/get.sh) move /root/melorin-transfer-XXXX.kit
+   ```
+
+   اگر ملورین نصب است: `melorin move FILE.kit` (منو: ۱۰). کد انتقال را می‌پرسد، اگر لازم باشد خودش نصب می‌کند، «مکث‌شده» restore می‌کند، تنظیمات را برمی‌گرداند، وضعیت سلامت را نشان می‌دهد و می‌پرسد ربات‌ها روشن شوند یا نه.
+3. DNS را به سرور جدید ببرید (دامنه‌های اختصاصی نمایندگان را هم)، سرور قدیمی را خاموش نگه دارید و `melorin resume` را بزنید. تا پیش از آن `melorin restore --rollback` همه‌چیز را برمی‌گرداند.
+4. با حساب ادمین **سرور قدیمی** وارد پنل شوید (رمز و کد احراز همان است). بعد `melorin backup now`، ذخیرهٔ کلید سرور جدید (`melorin backup key`)، پاک کردن فایل `.kit` در هر دو سرور.
+
+**راه‌های دیگر (اگر فایل `.kit` ندارید):**
+
+| وضعیت | دستور روی سرور جدید |
+|---|---|
+| سرور قدیمی روشن است و SSH دارد (یا نسخه‌اش `export` ندارد) | `move root@OLD-SERVER` (رمز را خود `ssh` می‌پرسد) |
+| فقط یک فایل `.mbk.age` و کلید دارید | هر دو را در یک پوشه بگذارید و `move FILE.mbk.age`؛ کلید خودش پیدا می‌شود. تنظیمات `.env` در این راه منتقل نمی‌شود. |
+| فقط restore روی سرور نصب‌شده | `melorin restore --from FILE` (کلید کنار فایل یا در `/root` خودکار پیدا می‌شود؛ وگرنه `--identity KEY`) |
+
+کلید `secrets/backup/age-identity.txt` تنها چیزی است که پشتیبان‌ها را باز می‌کند؛ از قبل یک کپی بیرون از سرور داشته باشید (`melorin backup key`). اگر سرور قدیمی از دست رفته و کلید را ندارید، پشتیبان‌ها باز نمی‌شوند.
+
+بدون ترمینال: `MELORIN_KIT_CODE=... melorin export --stop` و `MELORIN_KIT_CODE=... melorin move FILE.kit --domains keep-old --yes`. طراحی و تصمیم‌ها: `docs/designs/restore-migration-ux-v1.md`.
 
 ## English section
 
 **Purpose:** install, run, deploy, monitor, back up and recover.
 
 **Install and run:** `get.sh`/`melorin.sh` and `scripts/install_server.sh`; Docker Compose with postgres, redis, the one-shot `migrate` service (baseline), api, worker, backup and caddy. Checks: `/healthz`, Prometheus/Alertmanager, `make install-verify`.
+
+**Move to a new server:** `melorin export` on the old server, then `get.sh ... move /root/FILE.kit` on the new one; `move root@OLD` fetches over SSH instead. Details in the Persian section above.
 
 **Recovery:** complete encrypted backups (database, uploaded files and encryption keys in one bundle), a safe `melorin restore` that rolls back by itself, a restore drill (`scripts/backup_restore_drill.sh`), runbooks for PostgreSQL/Redis/panel/gateway failures, and rollback. See "Backup and restore (v1)" below. The S3 restore drill has no real-environment evidence yet (doc 21).
 
@@ -76,7 +94,7 @@ Decisions and phases: [`designs/backup-restore-v1.md`](designs/backup-restore-v1
 
 **Schedule and retention.** One policy stored in `system_settings` (admin API `PUT /api/v1/admin/backups/policy`): 1 to 4 UTC times a day (default: one run at 02:00), `retention_days` (default 30) and `keep_min` (default 7: the newest backups survive retention even if the scheduler stalled). The `backup` container runs the schedule, catches up one slot that was missed while it was down, retries a failed scheduled run (after 15 min, then 30 min, 1 h, 2 h and every 4 h) until a backup has succeeded since that slot, and takes "back up now" requests queued through the admin API. Only one backup runs at a time per folder. The PasarGuard panel backup keeps its own fixed 02:40 UTC slot and is not part of the bundle.
 
-**Commands on the server** (`melorin backup help`): `melorin backup [now|list|verify|prune|pin|unpin|download|key]` and `melorin restore [NAME|latest] [--from FILE] [--identity FILE] [--yes] [--no-safety-backup] [--allow-key-mismatch] [--keep-previous] [--domain keep|backup] [--skip-dns-check] [--start-paused]`, plus `melorin restore --status | --commit | --rollback`. For a move to another server: `melorin move`, `melorin resume` and `melorin domain [show|set]` (see «انتقال به سرور جدید» above). `melorin update` and `scripts/deploy.sh` take a pre-update backup before they migrate.
+**Commands on the server** (`melorin backup help`): `melorin backup [now|list|verify|prune|pin|unpin|download|key]` and `melorin restore [NAME|latest] [--from FILE] [--identity FILE] [--yes] [--no-safety-backup] [--allow-key-mismatch] [--keep-previous] [--domain keep|backup] [--skip-dns-check] [--start-paused]`, plus `melorin restore --status | --commit | --rollback`. For a move to another server: `melorin export [--stop|--keep-running]` on the old one (one sealed transfer file with the backup, its key and the operator's `.env` settings, opened by a code shown once), `melorin move [FILE.kit|root@OLD|BACKUP.mbk.age]` on the new one (installs first when needed, restores paused), then `melorin resume`; `melorin domain [show|set]` changes domains (see «انتقال به سرور جدید» above). Without `--identity`, `restore --from` finds the key by itself (this server's, then key files next to the backup, in the current folder, `/root/melorin-move` and `/root`). `melorin update` and `scripts/deploy.sh` take a pre-update backup before they migrate.
 
 **Backups are signed.** age encryption gives confidentiality only: anyone who knows the public key in `recipients.txt` could build a bundle that decrypts, and `pg_restore` runs as the PostgreSQL superuser of the compose stack. So every bundle is also signed with an Ed25519 key (`secrets/backup/signing-key.pem`, mounted only into the `backup` service and owned by its user, uid 10001), and `restore`, `import` and `verify --deep/--drill` refuse a bundle that is unsigned, altered or signed by an unknown key, before anything in it is parsed or written. The trusted **verify key** is a `# melorin-backup-verify-key: ...` comment line in `age-identity.txt` (`melorin install` adds it, `melorin backup key` prints it; or set `MELORIN_BACKUP_VERIFY_KEY`). **Keep your off-server copy of the identity file up to date with that line**, including the copy stored in the `BACKUP_AGE_IDENTITY` secret of the restore drill. If the signing key is ever replaced, a new line is added and the old ones stay, so older backups remain restorable. Bundles of the unsigned format 1 are refused (an installation that predates signing runs `melorin install` once to get its key). Off-site copies are only ever added: retention, pruning and deleting apply to the local folder, so give the bucket its own lifecycle rule. Someone who controls the server itself can still sign what they like.
 

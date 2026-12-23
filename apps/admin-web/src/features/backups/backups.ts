@@ -146,4 +146,5 @@ export const RESTORE_STATUS_COMMAND = 'melorin restore --status';
 export const KEY_COMMAND = 'melorin backup key';
 export const KEY_PATH = '/opt/melorin/secrets/backup/age-identity.txt';
 export const KEY_COPY_COMMAND = `scp root@SERVER:${KEY_PATH} .`;
+export const EXPORT_COMMAND = 'melorin export';
 export const MOVE_COMMAND = 'melorin move';

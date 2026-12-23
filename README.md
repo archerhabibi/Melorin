@@ -41,6 +41,17 @@ cd apps/api && python -m venv .venv && . .venv/bin/activate && pip install -r re
 alembic upgrade head && pytest -q
 ```
 
+## Moving to a new server
+
+```bash
+# old server
+melorin export                      # one encrypted file + a transfer code (shown once)
+# new server (may be empty), after copying the file there
+bash <(curl -fsSL https://github.com/archerhabibi/Melorin/releases/latest/download/get.sh) move /root/melorin-transfer-XXXX.kit
+```
+
+Then point the DNS records at the new server and run `melorin resume`. No transfer file? `move root@OLD-SERVER` fetches everything over SSH.
+
 Full install, deployment, backup/restore and local development: [docs/18-OPERATIONS-DEPLOYMENT-DR.md](docs/18-OPERATIONS-DEPLOYMENT-DR.md). Database baseline: [docs/19-DATABASE-MIGRATIONS.md](docs/19-DATABASE-MIGRATIONS.md).
 
 ## Install notes
