@@ -13,6 +13,7 @@ Moving to a new server is now two commands.
 - `melorin move` (menu 10) on the new server, also straight from the installer: `get.sh ... move /root/FILE.kit`. It installs Melorin when the server is empty, restores paused, copies the settings, shows the health check and asks before starting the bots.
 - `melorin move root@OLD-SERVER` fetches the backup, key and settings over SSH (also from older installations without `export`).
 - The menu and `melorin status` show the installed version and whether a newer release exists.
+- `melorin move` on a server whose images are older than its files (an old installation, newest installer) updates it before restoring.
 
 ### Changed
 - **Breaking:** `melorin move` no longer prints a step-by-step guide and waits for files; it takes a transfer file, a server address or a backup file.

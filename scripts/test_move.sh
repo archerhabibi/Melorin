@@ -46,6 +46,7 @@ compose() { # fake: the engine "opens" a bundle only with the identity whose sec
   local got=""
   case "$*" in *"--identity -"*) got="$(cat)" ;; esac
   case "$*" in
+    *"--no-deps api python -c"*) echo "${BUILT_VERSION:-}" ;;   # before the engine calls: its python source says 'import'
     *"cat > "*) cat >"$T/incoming" ;;
     *"import "*) if grep -qF "$(cat "$T/right-key")" <<<"$got"; then printf '%s\n' "$got" >"$T/identity.used"; echo "$NAME"
                  else echo "error [identity_mismatch]: wrong key" >&2; return 1; fi ;;
@@ -164,6 +165,19 @@ called "do_install domain=new.example.com admin=admin.new.example.com email=me@e
 called "restore apply" || fail "nothing was restored on the fresh server"
 read -r cred_first <"$CRED_FILE"; [[ "$cred_first" == *"NOT VALID"* ]] && grep -q "^password=fresh-one" "$CRED_FILE" && [ "$(stat -c %a "$CRED_FILE")" = 600 ] || fail "the first-login file of the fresh install was not marked as replaced"
 echo "ok 9 an empty server is installed first and then restored"
+
+# 9b an installed server whose images are older than the files is updated before the restore; matching versions are left alone
+mkdir -p "$APP_DIR/apps/api"; printf '[project]\nname = "melorin-api"\nversion = "0.3.0"\n[tool.x]\n' >"$APP_DIR/apps/api/pyproject.toml"
+installed() { [ "${INSTALLED:-1}" = 1 ]; }
+do_update() { echo "do_update" >>"$LOG"; return "${UPDATE_RC:-0}"; }
+move_built() { # move_built BUILT_VERSION
+  reset_state; cp "$T/the.kit" "$HOME_DIR/m.kit"; printf 'AGE-SECRET-KEY-1NEW\n' >"$T/right-key"; printf 'AGE-SECRET-KEY-1RECEIVER\n' >"$APP_DIR/secrets/backup/age-identity.txt"
+  BUILT_VERSION="$1" run do_move "$HOME_DIR/m.kit" < <(printf 'abcd-efgh-jkmn-pqrs-tuvw\nRESTORE\nn\n')
+}
+move_built 0.1.0; [ "$RC" = 0 ] && called "do_update" && called "restore apply" || fail "older images were not updated first (rc=$RC): $(out)"
+move_built 0.3.0; [ "$RC" = 0 ] && ! called "do_update" || fail "a current server was updated (rc=$RC)"
+UPDATE_RC=1 move_built 0.1.0; [ "$RC" = 1 ] && ! called "restore apply" || fail "a failed update must stop the move (rc=$RC)"
+echo "ok 9b a server with older images is updated before the restore"
 
 # 10 over SSH: same path, the old server's settings travel too
 reset_state; : >"$T/installed"

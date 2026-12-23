@@ -9,7 +9,7 @@
 #
 # Sourced by melorin.sh after lib/backup_cli.sh (do_restore, bk_path, bk_is_tty, bk_ssh_addr, bk_key_candidates), lib/backup_domains.sh,
 # lib/backup_pause.sh (do_resume) and lib/move_kit.sh. installed, do_install, do_status, confirm, ask_domain, ask_email, env_get,
-# server_ip, info, ok, warn, err and APP_DIR are melorin.sh's.
+# server_ip, info, ok, warn, err, do_update and APP_DIR are melorin.sh's.
 
 BK_MOVE_DIR="${BK_MOVE_DIR:-/root/melorin-move}"   # where the old server's key is kept after a move, and a place to drop files
 
@@ -191,6 +191,17 @@ bk_move_install() { # bk_move_install WORK DOMAINS(ask|keep-old)
   installed
 }
 
+# The restore engine is inside the images, and get.sh may just have fetched newer files than they were built from (an older installation
+# moved with the newest installer). Such a server is updated first: an old engine refuses newer backups and unknown options.
+bk_move_current() {
+  local files built
+  files="$(sed -n '/^\[project\]/,/^\[tool/s/^version *= *"\([^"]*\)".*/\1/p' "$APP_DIR/apps/api/pyproject.toml" 2>/dev/null | head -n1)"
+  built="$(compose run -T --rm --no-deps api python -c 'from melorin._version import __version__; print(__version__)' </dev/null 2>/dev/null | tail -n1 | tr -d '\r')"
+  [[ "$files" =~ ^[0-9]+\.[0-9]+\.[0-9]+ && "$built" =~ ^[0-9]+\.[0-9]+\.[0-9]+ && "$files" != "$built" ]] || return 0
+  bk_move_title "Updating this server first (it runs $built, the files here are $files)"
+  do_update || { err "The update did not finish. Fix the reason above ('melorin update'), then run the same 'melorin move' again."; return 1; }
+}
+
 do_move() {
   local src="" idf="" mode=ask yes="${ASSUME_YES:-0}"
   while [ $# -gt 0 ]; do
@@ -248,6 +259,7 @@ _do_move() { # _do_move KIND VALUE WORK IDENTITY DOMAINS YES
   if ! installed; then bk_move_install "$work" "$mode" || return 1; fresh=1
   else
     bk_paused && { err "This system is already PAUSED after a restore. Run 'melorin resume' (or 'melorin restore --rollback') first."; return 1; }
+    bk_move_current || return 1
   fi
 
   # The old key is needed later for the old server's backups: keep one copy in a known place (the temporary folder is removed).
