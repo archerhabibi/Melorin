@@ -291,7 +291,7 @@ run_install_detached() {
   # The screen shows the installer's own messages; BuildKit's per-step noise (hundreds of "#12 ..." lines) stays in the log file.
   # MELORIN_VERBOSE=1 shows everything. The subshell is killed together with its tail/grep children below.
   if [ "${MELORIN_VERBOSE:-0}" = 1 ]; then ( tail -n 0 -f "$log" ) & tailpid=$!
-  else ( tail -n 0 -f "$log" | grep --line-buffered -v -E '^#[0-9]+ |^[[:space:]]*$' ) & tailpid=$!; fi
+  else ( tail -n 0 -f "$log" | grep --line-buffered -v -E '^#[0-9]+ |^[[:space:]]*$' ) 2>/dev/null & tailpid=$!; fi   # no 'Terminated' when it is stopped
   setsid -f bash -c 'echo $$ >"$2"; bash "$1" >>"$3" 2>&1 </dev/null; echo $? >"$4"' _ \
     "$APP_DIR/scripts/install_server.sh" "$pidf" "$log" "$rcf"
   trap 'interrupted=1' INT
@@ -649,12 +649,19 @@ do_status() {
   if [ -n "$tok" ]; then u="$(bot_username "$tok")"; echo "  Bot       : ${u:-token set (could not reach Telegram)}"; else echo "  Bot       : ${CY}token NOT set${C0}"; fi
   bk_pause_banner
   echo
-  compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Health}}\t{{.Status}}' 2>/dev/null || compose ps
+  compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' 2>/dev/null || compose ps
   echo
-  echo "  API ready :"; health_check 2>/dev/null | sed 's/^/    /' || warn "API not reachable"
+  local ready; ready="$(health_check 2>/dev/null)" || ready=""
+  echo "  API ready :"
+  # a paused system answers 503 only because the worker is held back on purpose: say that, not a wall of JSON
+  if bk_paused && [[ "$ready" == *'"database": "ok"'* && "$ready" == *'"redis": "ok"'* && "$ready" == *'"worker": "unavailable"'* ]]; then
+    echo "    yes - database and redis are fine (the background worker is paused on purpose)"
+  elif [ -n "$ready" ]; then sed 's/^/    /' <<<"$ready"
+  else warn "API not reachable"; fi
   if [ "$EXTERNAL_PROXY" != true ]; then
     for d in "$dom" "$adm"; do
-      code="$(curl -sS -m 8 -o /dev/null -w '%{http_code}' "https://$d/health/live" 2>/dev/null || echo ---)"
+      code="$(curl -sS -m 8 -o /dev/null -w '%{http_code}' "https://$d/health/live" 2>/dev/null)" || code=""
+      [[ -n "$code" && "$code" != 000 ]] || code="no answer yet (does its DNS point here? is the certificate issued?)"
       echo "  https://$d/health/live -> $code"
     done
   fi

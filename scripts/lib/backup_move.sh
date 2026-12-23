@@ -81,6 +81,15 @@ REMOTE
   return "$rc"
 }
 
+# The first-login file of an install made a moment ago names an account that the old server's database has just replaced.
+bk_move_mark_credentials() { # bk_move_mark_credentials FILE
+  [ -f "$1" ] || return 0
+  ( umask 077
+    { echo "# NOT VALID after the move: the old server's database replaced this account. Sign in with the OLD server's accounts."
+      echo "# (It works again only after 'melorin restore --rollback'.)"
+      cat "$1"; } >"$1.tmp" && mv "$1.tmp" "$1" ) || warn "Note: $1 no longer works (the old server's accounts replaced it)."
+}
+
 usage_move() {
   cat <<'HELP'
 melorin move [FILE.kit | root@OLD-SERVER | BACKUP.mbk.age] [--identity KEY-FILE]
@@ -260,6 +269,7 @@ _do_move() { # _do_move KIND VALUE WORK IDENTITY DOMAINS YES
     return 1
   fi
   BK_NEXT_HOLD=0
+  [ "$fresh" != 1 ] || bk_move_mark_credentials "${CRED_FILE:-/root/melorin-credentials.txt}"
   [ -n "$old_key" ] || old_key="$APP_DIR/secrets/backup/age-identity.txt"
 
   bk_settings_apply "$work/settings.env"
@@ -311,6 +321,7 @@ bk_next_steps() { # bk_next_steps IDENTITY PAUSED KEY_ADDED FOREIGN_KEY SAME_ADD
   fi
   if [ "$added" = 1 ] || [ "$foreign_key" = 1 ]; then
     bk_step "Sign in to the admin panel with the OLD server's accounts: its database replaced the one made during this install."
+    echo "     Same password as there, and the same authenticator code if that was on."
   fi
   bk_step "Make the first backup from this server:    melorin backup now"
   if [ "$foreign_key" = 1 ]; then

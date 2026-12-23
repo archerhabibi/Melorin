@@ -320,7 +320,7 @@ build_images() {
     # tee: the build streams to the screen/log live (it takes minutes) and is kept for the failure analysis
     if compose build 2>&1 | tee "$out"; then rc=0; break; fi
     if [ "$n" -lt 3 ] && transient_failure "$out"; then
-      echo "!! network hiccup while building (attempt $n/3); trying again in $((n * 15))s" >&2; sleep $((n * 15))
+      echo "!! temporary error while building (attempt $n/3); trying again in $((n * 15))s" >&2; sleep $((n * 15))
     else
       break
     fi

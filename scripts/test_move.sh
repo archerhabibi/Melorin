@@ -10,7 +10,7 @@ fail() { echo "FAIL: $*"; exit 1; }
 APP_DIR="$T/app"; OLD="$T/old"; HOME_DIR="$T/root"
 mkdir -p "$APP_DIR/secrets/backup" "$APP_DIR/var" "$OLD" "$HOME_DIR"; cd "$APP_DIR"
 ORIG_PWD="$HOME_DIR"
-BK_KEY_DIRS=("$HOME_DIR"); BK_MOVE_DIR="$HOME_DIR/melorin-move"; BK_EXPORT_DIR="$HOME_DIR"
+BK_KEY_DIRS=("$HOME_DIR"); BK_MOVE_DIR="$HOME_DIR/melorin-move"; BK_EXPORT_DIR="$HOME_DIR"; export CRED_FILE="$HOME_DIR/melorin-credentials.txt"
 LOG="$T/calls.log"
 # shellcheck source=lib/common.sh
 . "$SRC/scripts/lib/common.sh"
@@ -157,11 +157,12 @@ echo "ok 8 the bots start only when asked"
 reset_state; cp "$T/the.kit" "$HOME_DIR/m.kit"; printf 'AGE-SECRET-KEY-1NEW\n' >"$T/right-key"; printf 'AGE-SECRET-KEY-1RECEIVER\n' >"$APP_DIR/secrets/backup/age-identity.txt"
 do_install() { echo "do_install domain=$OPT_DOMAIN admin=$OPT_ADMIN_DOMAIN email=$OPT_EMAIL token=${MAIN_BOT_TOKEN:-none} dns_skip=$OPT_SKIP_DNS noninteractive=$NONINTERACTIVE" >>"$LOG"; : >"$T/installed"; }
 installed() { [ -f "$T/installed" ]; }
-rm -f "$T/installed"
+rm -f "$T/installed"; printf 'password=fresh-one\n' >"$CRED_FILE"
 MAIN_BOT_TOKEN=999:zzz run do_move "$HOME_DIR/m.kit" < <(printf 'abcd-efgh-jkmn-pqrs-tuvw\n\nn\n')
 [ "$RC" = 0 ] || fail "move onto an empty server (rc=$RC): $(out)"
 called "do_install domain=new.example.com admin=admin.new.example.com email=me@example.com token=none dns_skip=1 noninteractive=1" || fail "install arguments: $(grep do_install "$LOG")"
 called "restore apply" || fail "nothing was restored on the fresh server"
+read -r cred_first <"$CRED_FILE"; [[ "$cred_first" == *"NOT VALID"* ]] && grep -q "^password=fresh-one" "$CRED_FILE" && [ "$(stat -c %a "$CRED_FILE")" = 600 ] || fail "the first-login file of the fresh install was not marked as replaced"
 echo "ok 9 an empty server is installed first and then restored"
 
 # 10 over SSH: same path, the old server's settings travel too
