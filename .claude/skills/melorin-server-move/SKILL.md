@@ -56,16 +56,20 @@ git checkout feat/easy-restore && git pull --ff-only && cat .claude/skills/melor
 
 # پیشرفت (بعد از هر گام به‌روز کن)
 
-- [x] ۱. نسخه و اصلاح update (`scripts/lib/version.sh`، `scripts/test_version.sh`، `melorin version`، `update --latest`)
-- [x] ۱ب. دریافت بک‌آپ و کلید از سرور قدیمی با SSH داخل `melorin move` (روی سرور نصب‌شده)
-- [ ] ۲. پیدا کردن خودکار کلید در restore
-- [ ] ۳. kit، export و move از فایل kit
-- [ ] ۴. منو و get.sh (`get.sh move` روی سرور خالی)
-- [ ] ۵. مستندات و CHANGELOG
-- [ ] ۶. تست end-to-end روی «سرور جدید» آزمایشی
-- [ ] ۷. PR به `main`؛ merge و تگ release فقط با «go» مالک (merge به `main` خودکار روی استک زنده deploy می‌شود)
+- [x] ۱. نسخه و اصلاح update (`scripts/lib/version.sh`، `scripts/test_version.sh`، `melorin version`)
+- [x] ۲. پیدا کردن خودکار کلید در restore (`bk_key_candidates` / `bk_open_file`)
+- [x] ۳. `melorin export` (`scripts/lib/move_kit.sh`) و `melorin move FILE.kit | root@OLD | BACKUP` (`scripts/lib/backup_move.sh`)
+- [x] ۴. منو (۱۰ و ۱۱) و `get.sh ... move FILE` روی سرور خالی؛ تکرار خودکار build در خطای `already exists`
+- [x] ۵. README دو زبانه، docs/18، طراحی، CHANGELOG، متن پنل ادمین
+- [x] ۶. تست end-to-end روی `newsrv` (۲۰۲۶-۱۲-۲۳): export روی سیستم ریستورشده → پاک کردن کامل → `get.sh --ref feat/easy-restore move FILE.kit`
+      روی سرور خالی → نصب، کد اشتباه رد شد، ریستور paused، تنظیمات منتقل شد، `rotate-encryption-key` موفق (زنجیرهٔ کلیدها سالم).
+- [ ] ۶ب. `E2E_FULL=1 bash scripts/e2e_backup_restore.sh` روی Docker داخلی (CI آن را اجرا نمی‌کند)
+- [ ] ۷. PR به `main`؛ merge و تگ release (مثلاً `v0.3.0`) فقط با «go» مالک (merge به `main` خودکار روی استک زنده deploy می‌شود)
+
+نکته برای بعد از انتشار: دستور `get.sh .../releases/latest/... move` فقط از release بعدی کار می‌کند. سرور قدیمیِ بدون `export`
+(v0.1.0 / v0.2.0) را می‌توان با `move root@OLD` منتقل کرد، یا اول آن را آپدیت کرد.
 
 # تست
 
-`bash scripts/test_backup_cli.sh && bash scripts/test_version.sh && bash scripts/test_deploy.sh`
-و shellcheck: `docker run --rm -v "$PWD":/mnt koalaman/shellcheck:stable -x melorin.sh get.sh scripts/lib/*.sh`
+`bash scripts/test_move.sh && bash scripts/test_backup_cli.sh && bash scripts/test_version.sh && bash scripts/test_deploy.sh`
+CI روی هر push هر برنچ اجرا می‌شود. shellcheck نسخهٔ 0.10 (نسخهٔ جدیدتر هشدارهای SC2337 از قبل موجود را نشان می‌دهد).
