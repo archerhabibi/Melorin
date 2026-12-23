@@ -155,7 +155,7 @@ ensure_docker() {
 
 # transient_failure LOGFILE -> 0 when the log looks like a flaky network, i.e. when trying again can help.
 transient_failure() {
-  grep -qiE 'i/o timeout|TLS handshake timeout|Temporary failure in name resolution|connection reset|unexpected EOF|received unexpected HTTP status: 50[234]|503 Service Unavailable|failed to do request|dial tcp.*(timeout|refused)' "$1" 2>/dev/null
+  grep -qiE 'i/o timeout|TLS handshake timeout|Temporary failure in name resolution|connection reset|unexpected EOF|received unexpected HTTP status: 50[234]|503 Service Unavailable|failed to do request|dial tcp.*(timeout|refused)|image "[^"]*": already exists' "$1" 2>/dev/null
 }
 
 # docker_failure_hint LOGFILE -> prints the most likely cause and the fix for a failed pull/build. Returns 0 when it knew one.
