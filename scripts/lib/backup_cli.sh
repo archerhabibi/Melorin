@@ -145,7 +145,8 @@ melorin restore [NAME|latest] [--from FILE] [--identity FILE] [--yes] [--no-safe
                                      make Telegram answer 409). The restore stays pending meanwhile, so it can still be undone.
 melorin restore --status | --commit | --rollback
 melorin resume [--yes] [--keep-previous]   start the bots and jobs after --start-paused
-melorin move                       guided move from another server to this one (menu: Backups -> 6)
+melorin export                     on the OLD server: one encrypted file with everything, for a new server
+melorin move [FILE.kit|root@OLD]   on the NEW server: bring it over (installs first when needed)
 HELP
 }
 
@@ -395,12 +396,60 @@ bk_restore_env() { if [ -f var/env.before-restore ]; then cp -p var/env.before-r
 
 bk_pending_phase() { bk_engine restore status 2>/dev/null | bk_json_get phase; }
 
-bk_import() { # bk_import IDENTITY FILE -> prints the catalog name of the imported bundle
-  local name rc=0
-  compose run -T --rm --no-deps backup sh -c "mkdir -p \"\$(dirname $BK_INCOMING)\" && umask 077 && cat > $BK_INCOMING" <"$2" || return 1
-  name="$(bk_engine_id "$1" import "$BK_INCOMING" | tail -n1)" || rc=1
+# ---------------------------------------------------------------- opening a backup FILE: the operator does not need to know which key
+# A backup made on another server opens only with that server's key, and operators usually bring both files together. So when no key was
+# named, every age identity lying next to the file (or in the usual places) is tried before anyone is asked about "keys".
+BK_KEY_DIRS=("${BK_KEY_DIRS[@]:-/root}")
+bk_key_candidates() { # bk_key_candidates FILE -> key files, one per line: this server's own first, no two with the same secret
+  local d f sum seen=" " list=()
+  for d in "$APP_DIR/secrets/backup/age-identity.txt" "$(dirname "$1")"/* "${ORIG_PWD:-$PWD}"/* "${BK_MOVE_DIR:-/root/melorin-move}"/* "${BK_KEY_DIRS[@]}"; do
+    if [ -d "$d" ]; then list=("$d"/*); else list=("$d"); fi
+    for f in "${list[@]}"; do
+      if [ ! -f "$f" ] || [ "$(stat -c %s "$f" 2>/dev/null || echo 999999)" -gt 8192 ] || ! grep -q '^AGE-SECRET-KEY-' "$f" 2>/dev/null; then continue; fi
+      sum="$(grep -E '^(AGE-SECRET-KEY-|# melorin-backup-verify-key:)' "$f" | sha256sum | cut -c1-64)"
+      [[ "$seen" != *" $sum "* ]] || continue
+      seen="$seen$sum "
+      printf '%s\n' "$f"
+    done
+  done
+}
+
+bk_open_file() { # bk_open_file FILE KEY_OR_EMPTY INTERACTIVE -> BK_REF (catalog name) and BK_IDF (the key that opened it)
+  local file="$1" given="$2" interactive="$3" idf errf name="" answer cands=() i=0
+  BK_REF=""; BK_IDF=""
+  if [ -n "$given" ]; then cands=("$given"); else mapfile -t cands < <(bk_key_candidates "$file"); fi
+  errf="$(mktemp)" || return 1
+  compose run -T --rm --no-deps backup sh -c "mkdir -p \"\$(dirname $BK_INCOMING)\" && umask 077 && cat > $BK_INCOMING" <"$file" \
+    || { rm -f "$errf"; err "Could not hand the file to the backup service."; return 1; }
+  while true; do
+    while [ "$i" -lt "${#cands[@]}" ]; do
+      idf="${cands[$i]}"; i=$((i + 1))
+      if name="$(bk_engine_id "$idf" import "$BK_INCOMING" 2>"$errf" | tail -n1)" && [ -n "$name" ]; then
+        BK_REF="$name"; BK_IDF="$idf"; break 2
+      fi
+      name=""
+      grep -qE '\[(identity_mismatch|identity_missing|bundle_unauthentic)\]' "$errf" || break 2   # not a key problem: another key cannot help
+    done
+    [ -z "$given" ] && [ "$interactive" = 1 ] || break
+    warn "This backup was made on another server, and its key file was not found here."
+    echo "     The key is the file /opt/melorin/secrets/backup/age-identity.txt of the OLD server (or your saved copy)."
+    echo "     Put it on this server (any name, e.g. /root/old-key.txt) and give its path."
+    read -r -p "Path of the old key file (Enter = I put it in /root, search again; q = stop): " answer || break
+    [[ ! "$answer" =~ ^[Qq]$ ]] || break
+    if [ -z "$answer" ]; then
+      mapfile -t cands < <(bk_key_candidates "$file"); i=0
+    elif [ -f "$(bk_path "$answer")" ]; then cands+=("$(bk_path "$answer")")
+    else err "File not found: $(bk_path "$answer")"
+    fi
+  done
   compose run -T --rm --no-deps backup rm -f "$BK_INCOMING" </dev/null >/dev/null 2>&1 || true
-  [ "$rc" = 0 ] && [ -n "$name" ] && printf '%s\n' "$name"
+  if [ -z "$BK_REF" ]; then
+    if [ -s "$errf" ]; then cat "$errf" >&2; bk_key_hint "$errf"; else err "No key file was found that could open this backup."; fi
+    rm -f "$errf"; return 1
+  fi
+  rm -f "$errf"
+  [ "$BK_IDF" = "$APP_DIR/secrets/backup/age-identity.txt" ] || info "Opened with the key file $BK_IDF"
+  return 0
 }
 
 # What a failed attempt to open a bundle most likely means, in the operator's terms. $1 = the engine's messages, as captured.
@@ -501,7 +550,8 @@ _do_restore() {
     from="$(bk_path "$from")"
     [ -f "$from" ] || { err "File not found: $from"; err "  (a relative path is taken from the folder you ran melorin in: ${ORIG_PWD:-$PWD})"; return 1; }
   fi
-  idf="$(bk_identity "$idf")" || return 1
+  # with --from the key may be one of several files and is found below; without it there is one key, and it must exist
+  if [ -n "$idf" ] || [ -z "$from" ]; then idf="$(bk_identity "$idf")" || return 1; fi
   compose up -d --wait postgres redis >/dev/null 2>&1 || { err "PostgreSQL / Redis could not be started."; return 1; }
   # A restore that was never accepted or undone still needs its way back (the previous database, uploads and the .env copy). Refuse here,
   # before anything is stopped or that copy is touched: the engine would refuse too, but only after both had happened.
@@ -512,8 +562,11 @@ _do_restore() {
     *) err "A previous restore is still pending. Keep it ('melorin restore --commit') or undo it ('melorin restore --rollback') first. Nothing was changed."; return 1 ;;
   esac
   if [ -n "$from" ]; then
-    info "Importing $from ..."
-    ref="$(bk_opening bk_import "$idf" "$from")" || { err "Could not import that file (the reason is above). Nothing was changed."; return 1; }
+    info "Opening $from ..."
+    local ask=1
+    if [ "$yes" = 1 ] || [ "${NONINTERACTIVE:-0}" = 1 ]; then ask=0; fi
+    bk_open_file "$from" "$idf" "$ask" || { err "Could not open that file (the reason is above). Nothing was changed."; return 1; }
+    ref="$BK_REF"; idf="$BK_IDF"
   fi
 
   info "Checking the backup (decrypting and verifying everything; nothing is changed yet)..."
@@ -543,7 +596,7 @@ _do_restore() {
   local same_address=0   # 1: the system ends up on the domains of the server that made the backup (for the next-steps box)
   case "$(printf '%s' "$plan" | bk_json_get domain_action):$BK_DOMAIN" in same:*|backup:*|keep:backup) same_address=1 ;; esac
   echo
-  if [ "$yes" != 1 ]; then
+  if [ "$yes" != 1 ] && [ "${BK_CONFIRMED:-0}" != 1 ]; then
     if [ "${NONINTERACTIVE:-0}" = 1 ]; then err "Refusing to restore without a terminal; add --yes to confirm."; return 1; fi
     local ans; read -r -p "This REPLACES all current data. Type RESTORE to continue: " ans || return 1
     [ "$ans" = "RESTORE" ] || { info "Cancelled; nothing changed."; return 1; }
@@ -680,7 +733,7 @@ bk_after_crash() {
 }
 
 bk_menu_restore() { # asks which backup (a name from the list, or the path of a file) and which key; relative paths: from ORIG_PWD
-  local c f k what="this server's key" args=()
+  local c f k args=()
   read -r -p "Backup name (Enter = latest) or the path of a backup file: " c || return 0
   if [ -z "$c" ]; then args=(latest)
   else
@@ -690,10 +743,11 @@ bk_menu_restore() { # asks which backup (a name from the list, or the path of a 
       err "File not found: $f"; err "  (a relative path is taken from the folder you ran melorin in: ${ORIG_PWD:-$PWD})"; return 0
     else args=("$c"); fi
   fi
-  echo "A backup made on another server opens only with THAT server's key file (age-identity.txt)."
-  [ -s "$APP_DIR/secrets/backup/age-identity.txt" ] || what="this server has none, so give the path of your copy"
-  read -r -p "Key file (Enter = $what): " k || return 0
-  [ -z "$k" ] || args+=(--identity "$(bk_path "$k")")
+  # A file finds its key by itself (bk_open_file asks only when none fits). Only a catalog backup on a server without its key needs the path.
+  if [ "${args[0]}" != --from ] && [ ! -s "$APP_DIR/secrets/backup/age-identity.txt" ]; then
+    read -r -p "This server has no backup key. Path of your copy of age-identity.txt: " k || return 0
+    [ -z "$k" ] || args+=(--identity "$(bk_path "$k")")
+  fi
   do_restore "${args[@]}"
 }
 
@@ -702,7 +756,7 @@ backup_menu() {
   while true; do
     echo
     echo "   1) Back up now        2) List backups       3) Verify latest (deep)"
-    echo "   4) Restore a backup   5) Backup key         6) Move from another server"
+    echo "   4) Restore a backup   5) Backup key         6) Move from another server   7) Export for a new server"
     echo "   0) Back"
     read -r -p "Select: " c || return 0
     case "$c" in
@@ -712,6 +766,7 @@ backup_menu() {
       4) bk_menu_restore; pause ;;
       5) bk_key_menu; pause ;;
       6) do_move; pause ;;
+      7) do_export; pause ;;
       0|q|"") return 0 ;;
       *) warn "Invalid choice." ;;
     esac

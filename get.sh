@@ -54,6 +54,7 @@ Melorin installer
 
 Commands (handled by melorin.sh): menu (default) | install | update | status | doctor | restart | logs
   install --domain D --admin-domain A --email E [--admin-tg ID] [--bot-token-file F] [--external-proxy] [--skip-dns-check] --yes
+  move [FILE.kit|root@OLD]     bring a Melorin from another server here (installs it first); FILE.kit comes from 'melorin export' there
   doctor                       read-only check of this server; installs no Melorin component (only the download prerequisites)
 
 get.sh options:
@@ -181,6 +182,7 @@ install_prereqs() {
   command -v git     >/dev/null 2>&1 || need+=(git)
   command -v curl    >/dev/null 2>&1 || need+=(curl)
   command -v openssl >/dev/null 2>&1 || need+=(openssl)
+  command -v python3 >/dev/null 2>&1 || need+=(python3)
   command -v ss      >/dev/null 2>&1 || need+=(iproute2)
   command -v flock   >/dev/null 2>&1 || need+=(util-linux)
   [ -e /etc/ssl/certs/ca-certificates.crt ] || need+=(ca-certificates)

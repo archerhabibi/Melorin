@@ -9,9 +9,11 @@
 #   6) Status     health summary
 #   7) Uninstall  full removal
 #   9) Backups    back up now / list / verify / restore
+#  10) Move here  bring a Melorin from another server (transfer file, SSH, or a backup file)
+#  11) Move away  make the transfer file for a new server
 #   0) Exit
 #
-# Shortcuts:  melorin install|update|status|doctor|restart|logs|panel|backup|restore|resume|domain|move|help
+# Shortcuts:  melorin install|update|status|doctor|restart|logs|panel|backup|restore|resume|domain|export|move|help
 #
 # Unattended install (no questions; for automation, ssh without a terminal, cloud-init):
 #   melorin install --domain shop.example.com --admin-domain admin.example.com --email you@example.com --yes
@@ -45,6 +47,8 @@ fi
 . "$APP_DIR/scripts/lib/backup_pause.sh"
 # shellcheck source=scripts/lib/domain_cmd.sh
 . "$APP_DIR/scripts/lib/domain_cmd.sh"
+# shellcheck source=scripts/lib/move_kit.sh
+. "$APP_DIR/scripts/lib/move_kit.sh"
 # shellcheck source=scripts/lib/backup_move.sh
 . "$APP_DIR/scripts/lib/backup_move.sh"
 REPO_URL="${MELORIN_REPO_URL:-https://github.com/archerhabibi/Melorin.git}"
@@ -216,7 +220,7 @@ EOF
     compose ps --status running --services 2>/dev/null | grep -qx api && st="running"
     printf '  store: %s   admin: %s   [%s]\n' "$(env_get MELORIN_DOMAIN)" "$(env_get MELORIN_ADMIN_DOMAIN)" "$st"
   else
-    printf '  not installed yet - choose 1 to install\n'
+    printf '  not installed yet - 1) new installation   10) move from another server\n'
   fi
   printf '  version: %s\n\n' "$(ver_line)"
 }
@@ -758,7 +762,8 @@ melorin - manage this Melorin server
   melorin backup [now|list|verify|prune|pin|unpin|download|key]   encrypted backups (melorin backup help)
   melorin restore [NAME|latest] [--from FILE] [--identity FILE] [--yes]   put a backup back (checks first, rolls back on failure)
   melorin resume                start the Telegram bots and background jobs after 'restore --start-paused'
-  melorin move                  guided move of an installation from another server to this one
+  melorin export                on the OLD server: one encrypted transfer file (backup + key + settings)
+  melorin move [FILE|root@OLD]  on the NEW server: bring it over; installs first when needed (melorin move --help)
   melorin domain [show|set]     change the store / admin domain without the menu (melorin domain help)
   melorin restart | logs [service]
 EOF
@@ -793,6 +798,8 @@ main_menu() {
    ${CB}7${C0}) Uninstall    remove everything
    ${CB}8${C0}) Doctor       check this server / find problems
    ${CB}9${C0}) Backups      back up now / list / verify / restore
+  ${CB}10${C0}) Move here    bring your Melorin from another server
+  ${CB}11${C0}) Move away    make the transfer file for a new server
    ${CB}0${C0}) Exit
 EOF
     read -r -p "Select: " c || exit 0
@@ -808,6 +815,8 @@ EOF
       7) do_uninstall; pause ;;
       8) do_doctor; pause ;;
       9) backup_menu ;;
+      10) do_move; pause ;;
+      11) do_export; pause ;;
       0|q|"") exit 0 ;;
       *) warn "Invalid choice."; sleep 1 ;;
     esac
@@ -841,6 +850,7 @@ case "$cmd" in
   restart) installed && bk_locked bk_restart ;;
   resume)  do_resume "$@"; exit $? ;;
   domain)  do_domain "$@"; exit $? ;;
+  export)  do_export "$@"; exit $? ;;
   move)    do_move "$@"; exit $? ;;
   logs)    installed && compose logs --tail=150 -f ${1:+"$1"} ;;
   help|-h|--help) usage ;;
