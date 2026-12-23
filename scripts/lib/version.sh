@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# The installed version, the newest published release, and the ref `melorin update` moves to.
+# Sourced by melorin.sh. Needs APP_DIR; reads REPO_REF and PINNED (load_mode).
+
+ver_git() { git -C "$APP_DIR" "$@"; }
+ver_only_releases() { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; }   # v1.0.0-rc1 is not a release
+ver_is_release() { [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
+ver_newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" = "$1" ]; }   # ver_newer A B : A > B
+ver_newest_local() { ver_git tag --list 'v[0-9]*' | ver_only_releases | sort -V | tail -n1; }
+ver_base() { ver_git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null; }   # the last release HEAD contains
+
+ver_current() { # v0.2.0 | v0.2.0+3 (abc1234) | abc1234
+  local base n sha
+  sha="$(ver_git rev-parse --short HEAD 2>/dev/null)" || { echo unknown; return 0; }
+  base="$(ver_base)" || { echo "$sha"; return 0; }
+  n="$(ver_git rev-list --count "$base..HEAD")"
+  if [ "$n" = 0 ]; then echo "$base"; else echo "$base+$n ($sha)"; fi
+}
+
+# The newest release published on the remote, "" when unknown. Cached in var/latest-release ("<epoch> <tag>") so that the menu does
+# not wait for the network on every redraw; a failed check is retried after 5 minutes and keeps the last known answer.
+# shellcheck disable=SC2120  # the argument is optional
+ver_latest() { # ver_latest [refresh]
+  local f="$APP_DIR/var/latest-release" ttl="${MELORIN_VERSION_TTL:-3600}" now ts=0 tag="" out
+  now="$(date +%s)"
+  if [ -f "$f" ]; then read -r ts tag <"$f" || true; fi
+  [[ "$ts" =~ ^[0-9]+$ ]] || ts=0
+  ver_is_release "$tag" || tag=""
+  if [ "${1:-}" != refresh ] && [ $((now - ts)) -lt "$ttl" ]; then echo "$tag"; return 0; fi
+  if out="$(GIT_TERMINAL_PROMPT=0 timeout "${MELORIN_VERSION_TIMEOUT:-5}" git -C "$APP_DIR" ls-remote --tags --refs origin 'v[0-9]*' 2>/dev/null)"; then
+    tag="$(printf '%s\n' "$out" | sed 's#.*refs/tags/##' | ver_only_releases | sort -V | tail -n1)"
+    ts="$now"
+  else
+    ts=$((now - ttl + 300))
+  fi
+  mkdir -p "$APP_DIR/var" 2>/dev/null && printf '%s %s\n' "$ts" "$tag" >"$f" 2>/dev/null
+  echo "$tag"
+}
+
+ver_line() { # one line: what runs here and whether something newer exists
+  local cur base latest note
+  cur="$(ver_current)"; base="$(ver_base)"; latest="$(ver_latest)"
+  if [ -z "$latest" ]; then note="could not check for updates"
+  elif [ -z "$base" ] || ver_newer "$latest" "$base"; then note="UPDATE AVAILABLE: $latest  (melorin update)"
+  elif [ "$cur" = "$latest" ]; then note="latest release"
+  else note="newer than the latest release $latest"
+  fi
+  [ "${PINNED:-0}" != 1 ] || note="$note; pinned to $REPO_REF"
+  echo "$cur  -  $note"
+}
+
+# What `melorin update` checks out (tags must have been fetched). Releases move forward only, never back:
+#   pinned install (get.sh --ref/--commit)  -> the pinned ref
+#   HEAD already past the newest release    -> the followed branch, else stay
+#   everything else                         -> the newest release (also an install made from an older release tag)
+ver_update_target() {
+  local newest head tip
+  if [ "${PINNED:-0}" = 1 ]; then
+    if ver_git rev-parse --verify --quiet "origin/${REPO_REF}^{commit}" >/dev/null; then echo "origin/$REPO_REF"; else echo "$REPO_REF"; fi
+    return 0
+  fi
+  newest="$(ver_newest_local)"
+  head="$(ver_git rev-parse HEAD)"
+  if [ -n "$newest" ]; then
+    tip="$(ver_git rev-parse "refs/tags/$newest^{commit}")"
+    if [ "$head" = "$tip" ] || ! ver_git merge-base --is-ancestor "$tip" "$head"; then echo "$newest"; return 0; fi
+  fi
+  if ver_git rev-parse --verify --quiet "origin/${REPO_REF}^{commit}" >/dev/null; then echo "origin/$REPO_REF"; else echo HEAD; fi
+}
+
+ver_remember() { # ver_remember TARGET : record the ref in var/install-mode so the next update starts from the truth
+  local ref="${1#origin/}" f="$APP_DIR/var/install-mode"
+  [ "$ref" != HEAD ] || return 0
+  REPO_REF="$ref"
+  mkdir -p "$APP_DIR/var" || return 1
+  { grep -vE '^(REPO_REF|PINNED)=' "$f" 2>/dev/null || true; printf 'REPO_REF=%s\nPINNED=%s\n' "$ref" "${PINNED:-0}"; } >"$f.tmp" && mv "$f.tmp" "$f"
+}

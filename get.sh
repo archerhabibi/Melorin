@@ -226,6 +226,11 @@ fetch_project() {
 
 checkout_target() {
   local latest target
+  # --commit, or a ref that is not a release (a branch, a bare commit), pins the install: `melorin update` stays on it.
+  # A release tag only says what to install now; the next `melorin update` moves on to newer releases.
+  if [ -n "$REPO_COMMIT" ] || { [ -n "$REPO_REF" ] && [ "$REPO_REF" != main ] && ! [[ "$REPO_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; }; then
+    export MELORIN_PINNED=1
+  fi
   latest="$(latest_release_tag "$APP_DIR")"
   if [ -z "$REPO_REF" ]; then
     if [ -n "$latest" ]; then

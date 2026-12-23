@@ -45,6 +45,7 @@ jobs:
       - run: python ../../scripts/gen_docs.py --check
       - run: bash ../../scripts/test_deploy.sh
       - run: bash ../../scripts/test_backup_cli.sh
+      - run: bash ../../scripts/test_version.sh
       - run: bash ../../scripts/run_quality_gate.sh
       - run: lint-imports
       - run: ruff check melorin --config pyproject.toml

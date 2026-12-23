@@ -32,7 +32,7 @@ description: ادامه‌ی کار «انتقال/ریستور ملورین ر�
 - بسته‌ی انتقال (kit): tar با پوشه‌ی melorin-kit/{melorin-*.mbk.age, age-identity.txt, settings.env, kit.info}.
 
 # پیشرفت (بعد از هر گام به‌روز کن)
-- [ ] ۱. نسخه و اصلاح update
+- [x] ۱. نسخه و اصلاح update (scripts/lib/version.sh، scripts/test_version.sh؛ `melorin version`، `update --latest`)
 - [ ] ۲. پیدا کردن خودکار کلید در restore
 - [ ] ۳. kit، export و move
 - [ ] ۴. منو و get.sh
