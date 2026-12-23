@@ -240,13 +240,26 @@ set_domains() { # set_domains STORE ADMIN: the .env lines a domain change touche
     -e "s|^MELORIN_CORS_ORIGINS=.*|MELORIN_CORS_ORIGINS=[\"https://$1\",\"https://$2\"]|" .env
 }
 
-step "a bundle of another server, opened with this server's key, is refused and explained (nothing changes)"
+step "a bundle of another server with no key file at hand is refused and explained (nothing changes)"
+mkdir -p "$WORK/alone"; cp "$OFFSITE/$BK1" "$WORK/alone/"
 before_row="$(psql -c 'select v from e2e_marker')"
-if out="$(melfull restore --from "$OFFSITE/$BK1" --yes)"; then fail "another server's bundle was accepted with this server's key: $out"; fi
+# run from the folder that holds only the bundle: the key search looks next to it and where the operator stands
+alone() { ( cd "$WORK/alone" && BK_READY_TIMEOUT="${BK_READY_TIMEOUT:-300}" bash "$WORK/melorin.sh" "$@" 2>&1 | strip ); }
+if out="$(alone restore --from "$BK1" --yes)"; then fail "another server's bundle was accepted without its key: $out"; fi
 case "$out" in *"ANOTHER server"*"THAT server's key"*) ;; *) fail "the wrong-key refusal did not explain whose key is needed: $out" ;; esac
 case "$out" in *"--identity"*) ;; *) fail "the wrong-key refusal did not say how to give the other key: $out" ;; esac
 [ "$(psql -c 'select v from e2e_marker')" = "$before_row" ] || fail "a refused restore changed the data"
 expect_no_leftovers "wrong-key restore"
+
+step "with the old server's key lying next to the bundle, --from finds it by itself"
+cp "$OFFSITE/old-identity.txt" "$WORK/alone/any-name.txt"
+damage DAMAGE-K
+out="$(alone restore --from "$BK1" --yes)" || { echo "$out" >&2; fail "restore --from did not find the key next to the bundle"; }
+wait_api
+expect_restored "restore with the key found by itself"
+expect_no_leftovers "restore with the key found by itself"
+case "$out" in *"Opened with the key file"*any-name.txt*) ;; *) fail "the restore did not say which key file it used: $out" ;; esac
+rm -rf "$WORK/alone"
 
 step "a backup records the server's domains; a restore on a server with other domains keeps its own by default"
 set_domains old-shop.example.com old-admin.example.com
@@ -394,4 +407,4 @@ cmp -s .env "$WORK/env.before-move" || fail "rollback did not put .env back"
 for svc in worker backup; do is_running "$svc" || fail "rollback did not start $svc (running: $(running))"; done
 expect_no_leftovers "rollback of a paused move"
 
-echo "E2E FULL OK: --keep-previous, --commit, --rollback, refused bundles (damaged, foreign-signed), a restore on a new server, the wrong-key explanation, the domain choice, --start-paused and resume, melorin export and move and its rollback behave on the real stack"
+echo "E2E FULL OK: --keep-previous, --commit, --rollback, refused bundles (damaged, foreign-signed), a restore on a new server, the wrong-key explanation, the key found by itself, the domain choice, --start-paused and resume, melorin export and move and its rollback behave on the real stack"
