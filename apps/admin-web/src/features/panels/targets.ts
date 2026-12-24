@@ -79,7 +79,7 @@ export function placementSummary(p: Json) {
   if (!p) return null;
   return {
     where: `${p.panel?.name || '—'} · ${p.server?.name || '—'}`,
-    target: describeTarget(p.target),
+    target: describeTarget(p.target, storedListing(p)),
     how: `${p.selected_by === 'manual' ? 'انتخاب مشتری' : 'خودکار'} · ${balancingText(p.balancing)}`,
   };
 }

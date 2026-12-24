@@ -395,6 +395,7 @@ async def resolve_allocation(session: AsyncSession, order, product) -> tuple[Ser
 
 def placement_snapshot(*, order, group: Bundle | None, panel: Panel, server: Server, remote_ref: str | None) -> dict:
     """Immutable audit snapshot stored on the account at creation. Destination keys only: never credentials, tokens or other config."""
+    checked = server.destination_health or {}
     return {
         "v": 1,
         "allocated_at": utcnow().replace(microsecond=0).isoformat().replace("+00:00", "Z"),
@@ -404,5 +405,7 @@ def placement_snapshot(*, order, group: Bundle | None, panel: Panel, server: Ser
         "panel": {"id": str(panel.id), "name": panel.name, "kind": panel.kind},
         "server": {"id": str(server.id), "name": server.name},
         "target": effective_destination(panel.kind, panel.config, server.target),
+        # What the last capacity check called them, so support reads names instead of ids.
+        **{key: checked[key] for key in ("group_names", "template_names") if key in checked},
         "remote_ref": remote_ref,
     }
