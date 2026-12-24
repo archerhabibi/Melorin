@@ -29,13 +29,38 @@ class NodesMixin:
             data = data.get("user_templates") or data.get("templates") or []
         return [t for t in (data or []) if isinstance(t, dict)]
 
+    async def list_groups_detailed(self) -> tuple[list[dict], bool]:
+        """Groups for the admin picker, and whether the panel also told us their details (state, users, inbounds).
+
+        ``GET /api/groups`` needs ``groups.read``; a role with only ``groups.read_simple`` gets the names from
+        ``/api/groups/simple``, and the details are then reported as unknown (``None``), never as "enabled, no users".
+        """
+        try:
+            rows, detailed = await self.list_groups_full(), True
+        except PanelError as exc:
+            if exc.status not in (403, 404):
+                raise
+            rows, detailed = await self.list_groups(), False
+        groups: dict[int, dict] = {}
+        for g in rows:
+            if g.get("id") is None:
+                continue
+            gid = int(g["id"])
+            tags = g.get("inbound_tags")
+            users = g.get("total_users")
+            groups[gid] = {
+                "id": gid,
+                "name": str(g.get("name") or gid),
+                "disabled": bool(g.get("is_disabled", False)) if detailed else None,
+                "total_users": int(users) if detailed and users is not None else None,
+                "inbound_tags": [str(t) for t in tags] if detailed and tags is not None else None,
+            }
+        return list(groups.values()), detailed
+
     async def list_targets(self) -> dict:
         """Everything an admin can aim a server at: ``{"groups": [...], "templates": [...]}`` in a flat, UI-ready shape."""
-        groups = [
-            {"id": int(g["id"]), "name": str(g.get("name") or g["id"]), "disabled": bool(g.get("is_disabled", False))}
-            for g in await self.list_groups()
-            if g.get("id") is not None
-        ]
+        groups, detailed = await self.list_groups_detailed()
+        templates_available = True
         try:
             templates = [
                 {
@@ -50,8 +75,14 @@ class NodesMixin:
                 if t.get("id") is not None
             ]
         except PanelError:
-            templates = []  # an older build or a role without template access: groups still work
-        return {"kind": "pasarguard", "groups": groups, "templates": templates}
+            templates, templates_available = [], False  # an older build or a role without template access: groups still work
+        return {
+            "kind": "pasarguard",
+            "groups": groups,
+            "templates": templates,
+            "details_available": detailed,
+            "templates_available": templates_available,
+        }
 
     # ------------------------------------------------------------------ capacity listings (CapacityOps, PG-08)
     async def _paged(self, path: str, *keys: str) -> list[dict]:

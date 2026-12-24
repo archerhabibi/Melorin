@@ -132,11 +132,13 @@ class PasarGuardCore:
                 _TOKENS[self._key] = (self._credential_fingerprint, token, time.monotonic() + _TOKEN_TTL)
                 return token
             if last.status_code in (401, 403):
-                raise PanelError(ErrorKind.PERMANENT, f"pasarguard: login failed ({last.status_code})")
+                raise PanelError(ErrorKind.PERMANENT, f"pasarguard: login failed ({last.status_code})", last.status_code)
             if last.status_code != 422:  # 422 => retry without grant_type
                 break
         last = require(last, "last")  # the loop above runs at least once
-        raise PanelError(_classify(last.status_code), f"pasarguard: login http {last.status_code}: {_error_detail(last.text)}")
+        raise PanelError(
+            _classify(last.status_code), f"pasarguard: login http {last.status_code}: {_error_detail(last.text)}", last.status_code
+        )
 
     def _uses_api_key(self) -> bool:
         return bool(self.creds.get("api_key"))
@@ -175,15 +177,17 @@ class PasarGuardCore:
         if ok409 and r.status_code == 409:
             return {"__conflict__": True}
         if 300 <= r.status_code < 400:
-            raise PanelError(ErrorKind.PERMANENT, f"pasarguard: unexpected redirect {r.status_code} (check base_url)")
+            raise PanelError(ErrorKind.PERMANENT, f"pasarguard: unexpected redirect {r.status_code} (check base_url)", r.status_code)
         if r.status_code >= 400:
-            raise PanelError(_classify(r.status_code), f"pasarguard {method} {path} -> {r.status_code}: {_error_detail(r.text)}")
+            raise PanelError(
+                _classify(r.status_code), f"pasarguard {method} {path} -> {r.status_code}: {_error_detail(r.text)}", r.status_code
+            )
         if r.status_code == 204 or not r.content:
             return {}
         try:
             return r.json()
         except ValueError as e:
-            raise PanelError(ErrorKind.PERMANENT, "pasarguard: non-JSON response (is base_url the API root?)") from e
+            raise PanelError(ErrorKind.PERMANENT, "pasarguard: non-JSON response (is base_url the API root?)", r.status_code) from e
 
     # ------------------------------------------------------------------ health
     async def health_check(self) -> bool:
