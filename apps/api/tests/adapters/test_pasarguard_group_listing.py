@@ -3,6 +3,7 @@
 import httpx
 import pytest
 
+from melorin.modules.panel_integrations.addresses import api_root
 from melorin.modules.panel_integrations.adapters.base import PanelError
 from melorin.modules.panel_integrations.adapters.pasarguard import PasarGuardAdapter
 
@@ -55,3 +56,49 @@ async def test_a_real_failure_is_not_hidden_behind_the_names_only_fallback(statu
 
     assert caught.value.status == status
     assert "/api/groups/simple" not in seen
+
+
+@pytest.mark.parametrize(
+    "pasted",
+    [
+        "https://panel.example.com:8000",
+        "https://panel.example.com:8000/",
+        "https://panel.example.com:8000/dashboard/",
+        "https://panel.example.com:8000/dashboard/#/login",
+        "  https://panel.example.com:8000/?lang=fa  ",
+    ],
+)
+def test_the_dashboards_address_bar_is_accepted_as_the_panel_address(pasted):
+    assert api_root(pasted) == "https://panel.example.com:8000"
+
+
+def test_a_reverse_proxy_prefix_is_part_of_the_address():
+    assert api_root("https://example.com/secret-path/dashboard/#/users") == "https://example.com/secret-path"
+
+
+@pytest.mark.parametrize("bad", ["", "panel.example.com", "ftp://panel.example.com", "https://panel.example.com:99999"])
+def test_an_address_that_cannot_be_reached_is_refused_up_front(bad):
+    with pytest.raises(PanelError, match="invalid base_url"):
+        api_root(bad)
+
+
+async def test_a_pasted_key_loses_spaces_line_breaks_and_invisible_marks():
+    sent: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request.headers["x-api-key"])
+        return httpx.Response(200, json=FULL if request.url.path == "/api/groups" else [])
+
+    panel = PasarGuardAdapter(
+        base_url="https://panel.example.com", credentials={"api_key": "\u200f pg_key_ab\ncd\u200c "}, transport=httpx.MockTransport(handle)
+    )
+    await panel.list_targets()
+
+    assert set(sent) == {"pg_key_abcd"}
+
+
+async def test_a_key_that_cannot_go_into_a_header_is_reported_not_crashed_on():
+    panel = PasarGuardAdapter(base_url="https://panel.example.com", credentials={"api_key": "کلید"})
+
+    with pytest.raises(PanelError, match="cannot be sent"):
+        await panel.list_targets()

@@ -14,6 +14,7 @@ import json
 from melorin.core.crypto import decrypt
 from melorin.core.errors import AppError
 from melorin.kernel.models.vpn import Panel
+from melorin.modules.panel_integrations.addresses import api_root
 from melorin.modules.panel_integrations.adapters.base import PanelError
 from melorin.modules.panel_integrations.adapters.registry import build_adapter
 from melorin.modules.panel_integrations.session import close_adapter
@@ -28,7 +29,7 @@ def reusable_credentials(panel: Panel, *, kind: str, base_url: str, verify_tls: 
     A stored secret must never travel to a new address (or over a weaker connection) because someone edited the URL field.
     """
     weaker_tls = not verify_tls and (panel.config or {}).get("verify_tls", True) is not False
-    if panel.kind != kind or panel.base_url.strip().rstrip("/") != base_url.strip().rstrip("/") or weaker_tls:
+    if panel.kind != kind or _root(panel.base_url) != _root(base_url) or weaker_tls:
         raise AppError(
             "PANEL_CREDENTIALS_REQUIRED",
             "آدرس یا تنظیم امنیتی پنل تغییر کرده است؛ برای امنیت، کلید یا رمز عبور را دوباره وارد کنید.",
@@ -38,6 +39,14 @@ def reusable_credentials(panel: Panel, *, kind: str, base_url: str, verify_tls: 
     if not credentials:
         raise AppError("PANEL_CREDENTIALS_REQUIRED", "برای این پنل اعتبارنامه‌ای ذخیره نشده است؛ آن را وارد کنید.", 422)
     return credentials
+
+
+def _root(url: str) -> str:
+    """The address a credential is really sent to; an address that cannot be read is only equal to itself."""
+    try:
+        return api_root(url)
+    except PanelError:
+        return url
 
 
 def _refusal(exc: PanelError) -> AppError:
@@ -55,6 +64,8 @@ def _refusal(exc: PanelError) -> AppError:
         return AppError("PANEL_NOT_PASARGUARD", "در این آدرس API پاسارگارد پیدا نشد؛ آدرس، پورت و مسیر پنل را بررسی کنید.", 502)
     if "invalid base_url" in text:
         return AppError("PANEL_URL_INVALID", "آدرس پنل معتبر نیست (مثال: https://panel.example.com:8000).", 422)
+    if "cannot be sent" in text:
+        return AppError("PANEL_KEY_UNREADABLE", "API Key نویسه‌ی غیرمجاز دارد؛ آن را دوباره و فقط خود کلید را کپی کنید.", 422)
     if "credentials missing" in text:
         return AppError("PANEL_CREDENTIALS_REQUIRED", "اعتبارنامه‌ی پنل کامل نیست.", 422)
     if "CERTIFICATE" in text or "SSL" in text:

@@ -32,7 +32,7 @@ def _resolves_public(url: str) -> bool:
         return False
     try:
         addresses = {str(item[4][0]) for item in socket.getaddrinfo(parsed.hostname, parsed.port or 443, type=socket.SOCK_STREAM)}
-    except socket.gaierror:
+    except (socket.gaierror, ValueError):  # ValueError: a port outside 0-65535
         return False
     return bool(addresses) and not any(netpolicy.is_forbidden_ip(address) for address in addresses)
 
