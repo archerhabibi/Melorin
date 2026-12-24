@@ -21,7 +21,7 @@ from melorin.core.limits import INT32_MAX
 from melorin.kernel.models.vpn import Panel, Server
 from melorin.modules.panelops import panel_preview, queries
 from melorin.modules.panelops.panel_probes import fetch_listing, live_group_health
-from melorin.modules.panel_integrations.targets import normalize_target, validate_target
+from melorin.modules.panel_integrations.targets import effective_destination, normalize_target, validate_target
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -124,21 +124,34 @@ async def panel_targets(panel_id: uuid.UUID, _: AdminUser, session: Session):
         raise AppError("TARGETS_UNAVAILABLE", "فهرست گروه/اینباند از پنل خوانده نشد (پنل در دسترس نیست یا پشتیبانی نمی‌کند).", 502)
     servers = await queries.servers_of_panel(session, panel.id)
 
+    targets = [(s, normalize_target(s.target)) for s in servers]
+    # A server without a target of its own sells on the panel's config. That is reported apart from ``used_by``, which
+    # decides what the wizard still offers.
+    default = normalize_target(effective_destination(panel.kind, panel.config, None)) or {}
+    if "user_template_id" in default:
+        default.pop("group_ids", None)  # the template decides the groups
+
+    def holds(target: dict, key: str, value: int) -> bool:
+        have = target.get(key)
+        return value in have if isinstance(have, list) else have == value
+
+    def ref(server: Server) -> dict:
+        return {"id": str(server.id), "name": server.name}
+
     def used(key: str, value: int) -> list[dict]:
-        out = []
-        for s in servers:
-            t = normalize_target(s.target) or {}
-            have = t.get(key)
-            if (isinstance(have, list) and value in have) or (not isinstance(have, list) and have == value):
-                out.append({"id": str(s.id), "name": s.name})
-        return out
+        return [ref(s) for s, target in targets if target and holds(target, key, value)]
+
+    def by_default(key: str, value: int) -> list[dict]:
+        return [ref(s) for s, target in targets if not target] if holds(default, key, value) else []
 
     health = await live_group_health(panel) or {}  # PG-08: each group with its real state (a broken one is flagged, not hidden)
     for g in listing.get("groups", []):
         g["health"] = health.get(g["id"])
         g["used_by"] = used("group_ids", g["id"])
+        g["default_of"] = by_default("group_ids", g["id"])
     for t in listing.get("templates", []):
         t["used_by"] = used("user_template_id", t["id"])
+        t["default_of"] = by_default("user_template_id", t["id"])
     for i in listing.get("inbounds", []):
         i["used_by"] = used("inbound_ids", i["id"])
     return {"panel_id": panel.id, "panel_kind": panel.kind, "capacity_default": DEFAULT_CAPACITY, **listing}

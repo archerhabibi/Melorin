@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { PanelSection } from '../src/features/panels/PanelSection.tsx';
-import { describeTarget, lacksNames, storedListing } from '../src/features/panels/targets.ts';
+import { GroupList } from '../src/features/panels/GroupList.tsx';
+import { describeTarget, lacksNames, placementSummary, storedListing } from '../src/features/panels/targets.ts';
 
 const plain = (s) => s.replace(/[\u2068\u2069]/g, '');
 
@@ -89,5 +90,28 @@ describe('server cards of a PasarGuard panel', () => {
     show({ group_names: { 2: 'VIP1', 3: 'VIP2' } });
     expect(badge()).toBe('گروه VIP1، VIP2');
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('names beyond the server card', () => {
+  it('shows the names an account was created with', () => {
+    const snapshot = { target: { group_ids: [2, 3] }, group_names: { 2: 'VIP1', 3: 'VIP2' } };
+    expect(plain(placementSummary(snapshot).target)).toBe('گروه VIP1، VIP2');
+    expect(placementSummary({ target: { group_ids: [2] } }).target).toBe('گروه ۲');
+  });
+
+  it('marks a group the default destination sells on without withholding it from the wizard', () => {
+    const onChange = vi.fn();
+    render(
+      <GroupList
+        groups={[{ id: 2, name: 'VIP1', used_by: [], default_of: [{ id: 's1', name: 'main' }] }]}
+        values={[]}
+        onChange={onChange}
+        eligible={(g) => !g.used_by?.length}
+      />,
+    );
+    expect(screen.getByText('در مقصد پیش‌فرض «main»')).toBeTruthy();
+    screen.getByRole('button', { name: 'انتخاب همه' }).click();
+    expect(onChange).toHaveBeenCalledWith([2]);
   });
 });

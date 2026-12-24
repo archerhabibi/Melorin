@@ -166,6 +166,23 @@ async def test_sanaei_inbounds_can_be_one_set_or_one_each(session, no_panel_list
     assert [c["target"] for c in each["created"]] == [{"inbound_ids": [6]}, {"inbound_ids": [7]}]
 
 
+async def test_panel_targets_endpoint_reports_the_default_destination_apart_from_used_by(session, monkeypatch):
+    p = await _panel(session, config={"group_ids": [2, 3]})
+    session.add_all(
+        [Server(name="default", panel_id=p.id, capacity=10), Server(name="own", panel_id=p.id, capacity=10, target={"group_ids": [3]})]
+    )
+    await session.commit()
+
+    async def listing(_panel):
+        return {"kind": "pasarguard", "groups": [{"id": i, "name": str(i)} for i in (2, 3, 4)], "templates": [{"id": 2, "name": "t"}]}
+
+    monkeypatch.setattr(admin_targets, "fetch_listing", listing)
+    out = await admin_targets.panel_targets(p.id, ADMIN, session)
+    seen = {g["id"]: ([u["name"] for u in g["used_by"]], [u["name"] for u in g["default_of"]]) for g in out["groups"]}
+    assert seen == {2: ([], ["default"]), 3: (["own"], ["default"]), 4: ([], [])}
+    assert out["templates"][0]["default_of"] == []  # template 2 is not group 2
+
+
 async def test_panel_targets_endpoint_marks_groups_already_used_and_reports_an_unreachable_panel(session, monkeypatch):
     p = await _panel(session)
     session.add(Server(name="S", panel_id=p.id, capacity=10, target={"group_ids": [2]}))

@@ -13,6 +13,7 @@ export type GroupItem = {
   inbound_tags?: string[] | null;
   host_ids?: number[] | null;
   used_by?: UsedBy;
+  default_of?: UsedBy;
   health?: { status?: string; reasons?: string[] } | null;
 };
 export type TemplateItem = {
@@ -21,6 +22,7 @@ export type TemplateItem = {
   disabled?: boolean;
   group_ids?: number[];
   used_by?: UsedBy;
+  default_of?: UsedBy;
 };
 
 const HEALTH: Record<string, [string, string]> = {
@@ -50,8 +52,21 @@ const Tag = ({ children }: { children: React.ReactNode }) => (
   </bdi>
 );
 
-const usedText = (used: UsedBy) =>
-  `در مقصد «${used[0].name}»${used.length > 1 ? ` و ${num(used.length - 1)} مورد دیگر` : ''}`;
+const usedText = (used: UsedBy, as = 'در مقصد') =>
+  `${as} «${used[0].name}»${used.length > 1 ? ` و ${num(used.length - 1)} مورد دیگر` : ''}`;
+
+/** Where a row is already sold: by a destination that names it, and by the one that follows the panel's own config. */
+function Usage({ item }: { item: GroupItem | TemplateItem }) {
+  const lines = [
+    item.used_by?.length ? usedText(item.used_by) : '',
+    item.default_of?.length ? usedText(item.default_of, 'در مقصد پیش‌فرض') : '',
+  ].filter(Boolean);
+  return lines.map((line) => (
+    <span key={line} className="mt-1 block text-[11px] text-[var(--mu)]">
+      {line}
+    </span>
+  ));
+}
 
 /** The inbounds a new account would actually get: the union over the chosen, enabled groups. */
 export function reachedInbounds(groups: GroupItem[], ids: number[]) {
@@ -108,9 +123,7 @@ function GroupRow({ group, on, onToggle }: { group: GroupItem; on: boolean; onTo
             </span>
           )}
           {reason && <span className="mt-1 block text-[11px] leading-5 text-[var(--wn)]">{reason}</span>}
-          {!!group.used_by?.length && (
-            <span className="mt-1 block text-[11px] text-[var(--mu)]">{usedText(group.used_by)}</span>
-          )}
+          <Usage item={group} />
         </span>
         {group.total_users != null && (
           <span className="shrink-0 text-[11px] text-[var(--mu)]">{num(group.total_users)} کاربر</span>
@@ -308,9 +321,7 @@ export function TemplateList({
                 {!!t.group_ids?.length && (
                   <span className="mt-1 block text-[11px] text-[var(--mu)]">گروه‌ها: {names(t.group_ids)}</span>
                 )}
-                {!!t.used_by?.length && (
-                  <span className="mt-1 block text-[11px] text-[var(--mu)]">{usedText(t.used_by)}</span>
-                )}
+                <Usage item={t} />
               </span>
             </label>
           </li>
