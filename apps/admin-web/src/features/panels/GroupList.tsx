@@ -42,7 +42,10 @@ const Empty = ({ children }: { children: React.ReactNode }) => (
 );
 
 const Tag = ({ children }: { children: React.ReactNode }) => (
-  <bdi dir="ltr" className="max-w-full rounded-md bg-[var(--mb)] px-1.5 py-0.5 text-[10px] font-semibold [overflow-wrap:anywhere]">
+  <bdi
+    dir="ltr"
+    className="max-w-full rounded-md bg-[var(--mb)] px-1.5 py-0.5 text-[10px] font-semibold [overflow-wrap:anywhere]"
+  >
     {children}
   </bdi>
 );
