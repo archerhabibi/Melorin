@@ -26,9 +26,7 @@ export type PreviewRequest = components['schemas']['TargetsPreview'];
  * With `withCreds` false (editing, credential untouched) the server uses the stored credential of `panelId`.
  */
 export function previewRequest(f: ScopeForm, withCreds: boolean, panel?: SavedPanel): PreviewRequest | null {
-  const base_url = (f.url || '')
-    .trim()
-    .replace(/\/+$/, '');
+  const base_url = (f.url || '').trim().replace(/\/+$/, '');
   if (!/^https?:\/\/[^/\s]+/i.test(base_url)) return null;
   const common = { kind: 'pasarguard', base_url, verify_tls: !!f.verifyTls, ...(panel ? { panel_id: panel.id } : {}) };
   if (!withCreds) return panel?.has_credentials ? common : null;
