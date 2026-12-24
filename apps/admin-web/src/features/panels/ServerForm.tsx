@@ -282,19 +282,29 @@ export function ServerForm({
         title="مقصد اتصال"
         hint="اکانت‌های جدید این مقصد روی همین گروه/اینباند ساخته می‌شوند. اکانت‌های موجود هرگز جابه‌جا نمی‌شوند."
       >
-        <TargetPicker api={api} panel={panel} value={f.target} onChange={set('target')} />
-        {showErr('target') && <p className="text-[11px] text-[var(--bd)]">{err.target}</p>}
-        {edit && (
-          <p className="text-[11px] text-[var(--mu)]">
-            فعلاً:{' '}
-            {describeTarget(
-              server.effective_target && Object.keys(server.effective_target).length
-                ? server.effective_target
-                : server.target,
-            )}{' '}
-            · آخرین تخصیص: {ago(server.last_assigned_at)}
-          </p>
-        )}
+        <TargetPicker
+          api={api}
+          panel={panel}
+          value={f.target}
+          onChange={set('target')}
+          note={(listing) => (
+            <>
+              {showErr('target') && <p className="text-[11px] text-[var(--bd)]">{err.target}</p>}
+              {edit && (
+                <p className="text-[11px] text-[var(--mu)]">
+                  فعلاً:{' '}
+                  {describeTarget(
+                    server.effective_target && Object.keys(server.effective_target).length
+                      ? server.effective_target
+                      : server.target,
+                    listing,
+                  )}{' '}
+                  · آخرین تخصیص: {ago(server.last_assigned_at)}
+                </p>
+              )}
+            </>
+          )}
+        />
         {edit && (server.warnings || []).map((w: Json) => <Warn key={w}>{w}</Warn>)}
       </Section>
 

@@ -1,0 +1,311 @@
+// Choosing a PasarGuard group or user template by name. Presentation only: the panel form feeds it from
+// targets-preview, the server form and the wizard from /panels/{id}/targets, so all of them look and behave the same.
+import { useId, useState } from 'react';
+import { AlertTriangle, ChevronDown, Search, X } from 'lucide-react';
+import { num } from '../../shared/kit.tsx';
+
+export type UsedBy = { id: string; name: string }[];
+export type GroupItem = {
+  id: number;
+  name: string;
+  disabled?: boolean | null;
+  total_users?: number | null;
+  inbound_tags?: string[] | null;
+  used_by?: UsedBy;
+  health?: { status?: string; reasons?: string[] } | null;
+};
+export type TemplateItem = {
+  id: number;
+  name: string;
+  disabled?: boolean;
+  group_ids?: number[];
+  used_by?: UsedBy;
+};
+
+const HEALTH: Record<string, [string, string]> = {
+  degraded: ['مختل', 'b-wn'],
+  blocked: ['مسدود', 'b-bd'],
+};
+
+export const Notice = ({ children }: { children: React.ReactNode }) => (
+  <div className="flex items-start gap-2 rounded-lg bg-[var(--wnb)] p-3 text-xs leading-6 text-[var(--wn)]">
+    <AlertTriangle size={15} className="mt-1 shrink-0" />
+    <div className="min-w-0 flex-1">{children}</div>
+  </div>
+);
+
+const Empty = ({ children }: { children: React.ReactNode }) => (
+  <p className="rounded-xl border border-dashed border-[var(--ln)] p-4 text-center text-xs leading-6 text-[var(--mu)]">
+    {children}
+  </p>
+);
+
+const Tag = ({ children }: { children: React.ReactNode }) => (
+  <bdi dir="ltr" className="max-w-full truncate rounded-md bg-[var(--mb)] px-1.5 py-0.5 text-[10px] font-semibold">
+    {children}
+  </bdi>
+);
+
+const usedText = (used: UsedBy) =>
+  `در مقصد «${used[0].name}»${used.length > 1 ? ` و ${num(used.length - 1)} مورد دیگر` : ''}`;
+
+/** The inbounds a new account would actually get: the union over the chosen, enabled groups. */
+export function reachedInbounds(groups: GroupItem[], ids: number[]) {
+  const tags = groups.filter((g) => ids.includes(g.id) && !g.disabled).flatMap((g) => g.inbound_tags || []);
+  return [...new Set(tags)].sort();
+}
+
+const listClass = 'max-h-80 divide-y divide-[var(--ln)] overflow-y-auto rounded-xl border border-[var(--ln)]';
+const rowClass = (on: boolean) =>
+  `flex cursor-pointer items-start gap-3 px-3 py-2.5 transition ${on ? 'bg-[var(--acb)]' : 'hover:bg-[var(--sf2)]'}`;
+
+/** Name, #id and state of one row; the same for groups and templates. */
+function Title({ item }: { item: GroupItem | TemplateItem }) {
+  const health = !item.disabled && 'health' in item ? HEALTH[item.health?.status || ''] : undefined;
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-2">
+      <bdi className="min-w-0 max-w-full truncate text-sm font-extrabold text-[var(--tx)]" title={item.name}>
+        {item.name}
+      </bdi>
+      <bdi dir="ltr" className="text-[11px] text-[var(--mu)]">
+        #{item.id}
+      </bdi>
+      {item.disabled && <span className="badge b-wn">غیرفعال در پنل</span>}
+      {health && <span className={`badge ${health[1]}`}>{health[0]}</span>}
+    </span>
+  );
+}
+
+function GroupRow({ group, on, onToggle }: { group: GroupItem; on: boolean; onToggle: () => void }) {
+  const tags = group.inbound_tags;
+  const reason = !group.disabled && HEALTH[group.health?.status || ''] ? group.health?.reasons?.[0] : undefined;
+  return (
+    <li>
+      <label className={rowClass(on)}>
+        <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-[var(--ac)]" checked={on} onChange={onToggle} />
+        <span className="min-w-0 flex-1">
+          <Title item={group} />
+          {tags && (
+            <span className="mt-1.5 flex flex-wrap items-center gap-1 text-[var(--mu)]">
+              {tags.slice(0, 4).map((t) => (
+                <Tag key={t}>{t}</Tag>
+              ))}
+              {tags.length > 4 && <span className="text-[10px]">و {num(tags.length - 4)} مورد دیگر</span>}
+              {!tags.length && <span className="text-[10px]">بدون inbound</span>}
+            </span>
+          )}
+          {reason && <span className="mt-1 block text-[11px] leading-5 text-[var(--wn)]">{reason}</span>}
+          {!!group.used_by?.length && (
+            <span className="mt-1 block text-[11px] text-[var(--mu)]">{usedText(group.used_by)}</span>
+          )}
+        </span>
+        {group.total_users != null && (
+          <span className="shrink-0 text-[11px] text-[var(--mu)]">{num(group.total_users)} کاربر</span>
+        )}
+      </label>
+    </li>
+  );
+}
+
+/**
+ * Choose groups by name. `values` are group ids; ids the panel does not list are reported, never dropped silently.
+ * `reach` adds the inbounds the chosen set gives together (wrong where every group becomes its own destination).
+ */
+export function GroupList({
+  groups,
+  detailsAvailable = true,
+  values,
+  onChange,
+  reach = true,
+  selectAll = 'انتخاب همه',
+  eligible = (g: GroupItem) => !g.disabled,
+}: {
+  groups: GroupItem[];
+  detailsAvailable?: boolean;
+  values: number[];
+  onChange: (ids: number[]) => void;
+  reach?: boolean;
+  selectAll?: string;
+  eligible?: (g: GroupItem) => boolean;
+}) {
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase().replace(/^#/, '');
+  const shown = q ? groups.filter((g) => g.name.toLowerCase().includes(q) || String(g.id) === q) : groups;
+  const chosen = groups.filter((g) => values.includes(g.id));
+  const missing = values.filter((id) => !groups.some((g) => g.id === id));
+  const off = chosen.filter((g) => g.disabled);
+  const inbounds = reachedInbounds(groups, values);
+  const toAdd = shown.filter((g) => eligible(g) && !values.includes(g.id)).map((g) => g.id);
+  const toggle = (id: number) => onChange(values.includes(id) ? values.filter((x) => x !== id) : [...values, id]);
+  const without = (ids: number[]) => onChange(values.filter((x) => !ids.includes(x)));
+
+  if (!groups.length && !missing.length)
+    return <Empty>این پنل هنوز گروهی ندارد. در پاسارگارد از بخش Groups یک گروه بسازید و دوباره دریافت کنید.</Empty>;
+  return (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[10rem] flex-1">
+          <Search
+            size={14}
+            className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[var(--mu)]"
+          />
+          <input
+            type="search"
+            className="inp !pr-9"
+            aria-label="جست‌وجوی گروه"
+            placeholder="جست‌وجوی نام یا شناسه"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+        <button
+          type="button"
+          className="btn btn-g !py-2"
+          disabled={!toAdd.length}
+          onClick={() => onChange([...values, ...toAdd])}
+        >
+          {selectAll}
+        </button>
+        <button type="button" className="btn btn-g !py-2" disabled={!values.length} onClick={() => onChange([])}>
+          هیچ‌کدام
+        </button>
+      </div>
+
+      <ul aria-label="گروه‌های پنل" className={listClass}>
+        {shown.map((g) => (
+          <GroupRow key={g.id} group={g} on={values.includes(g.id)} onToggle={() => toggle(g.id)} />
+        ))}
+        {!shown.length && <li className="p-4 text-center text-xs text-[var(--mu)]">گروهی با این نام پیدا نشد.</li>}
+      </ul>
+
+      <div className="rounded-xl bg-[var(--sf2)] p-3" aria-live="polite">
+        {values.length ? (
+          <>
+            <div className="flex max-h-24 flex-wrap items-center gap-1.5 overflow-y-auto">
+              <b className="text-xs">{num(values.length)} گروه انتخاب شده</b>
+              {chosen.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-[var(--ac)] px-2.5 py-0.5 text-xs font-bold"
+                  aria-label={`حذف گروه ${g.name}`}
+                  onClick={() => without([g.id])}
+                >
+                  <bdi className="min-w-0 truncate">{g.name}</bdi>
+                  <X size={12} className="shrink-0" />
+                </button>
+              ))}
+            </div>
+            {reach && detailsAvailable && chosen.length > 0 && (
+              <div className="mt-2.5 border-t border-[var(--ln)] pt-2.5 text-[11px] leading-5 text-[var(--mu)]">
+                {inbounds.length ? (
+                  <>
+                    <span>اکانت‌های جدید به این {num(inbounds.length)} inbound دسترسی می‌گیرند:</span>
+                    <span className="mt-1.5 flex flex-wrap gap-1">
+                      {inbounds.map((t) => (
+                        <Tag key={t}>{t}</Tag>
+                      ))}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-[var(--wn)]">
+                    این انتخاب هیچ inbound فعالی ندارد؛ اکانت ساخته‌شده سرویسی نمی‌گیرد.
+                  </span>
+                )}
+              </div>
+            )}
+          </>
+        ) : (
+          <p className="text-xs text-[var(--mu)]">هنوز گروهی انتخاب نشده است.</p>
+        )}
+      </div>
+
+      {missing.length > 0 && (
+        <Notice>
+          این شناسه‌ها روی پنل پیدا نشدند: <bdi dir="ltr">{missing.map((id) => `#${id}`).join(', ')}</bdi>{' '}
+          <button type="button" className="font-bold underline" onClick={() => without(missing)}>
+            حذف از انتخاب
+          </button>
+        </Notice>
+      )}
+      {off.length > 0 && <Notice>گروه غیرفعال انتخاب شده است؛ تا فعال نشود اکانت از آن سرویس نمی‌گیرد.</Notice>}
+      {!detailsAvailable && (
+        <p className="text-[11px] leading-5 text-[var(--mu)]">
+          نقش این حساب فقط اجازه‌ی دیدن نام گروه‌ها را دارد؛ وضعیت، تعداد کاربر و inboundها نمایش داده نمی‌شود.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Choose a user template by name (several in the wizard, where each one becomes its own destination). */
+export function TemplateList({
+  templates,
+  groups,
+  values,
+  onChange,
+  available = true,
+  multiple = false,
+}: {
+  templates: TemplateItem[];
+  groups: GroupItem[];
+  values: number[];
+  onChange: (ids: number[]) => void;
+  available?: boolean;
+  multiple?: boolean;
+}) {
+  const name = useId();
+  const names = (ids: number[]) => ids.map((id) => groups.find((g) => g.id === id)?.name || `#${id}`).join('، ');
+  if (!available) return <Notice>این حساب اجازه‌ی دیدن قالب‌ها را ندارد؛ شناسه‌ی قالب را دستی وارد کنید.</Notice>;
+  if (!templates.length) return <Empty>این پنل هنوز قالب کاربر (User Template) ندارد.</Empty>;
+  return (
+    <ul aria-label="قالب‌های پنل" role={multiple ? undefined : 'radiogroup'} className={listClass}>
+      {templates.map((t) => {
+        const on = values.includes(t.id);
+        return (
+          <li key={t.id}>
+            <label className={rowClass(on)}>
+              <input
+                type={multiple ? 'checkbox' : 'radio'}
+                name={name}
+                className="mt-1 h-4 w-4 shrink-0 accent-[var(--ac)]"
+                checked={on}
+                onChange={() =>
+                  onChange(!multiple ? [t.id] : on ? values.filter((x) => x !== t.id) : [...values, t.id])
+                }
+              />
+              <span className="min-w-0 flex-1">
+                <Title item={t} />
+                {!!t.group_ids?.length && (
+                  <span className="mt-1 block text-[11px] text-[var(--mu)]">گروه‌ها: {names(t.group_ids)}</span>
+                )}
+                {!!t.used_by?.length && (
+                  <span className="mt-1 block text-[11px] text-[var(--mu)]">{usedText(t.used_by)}</span>
+                )}
+              </span>
+            </label>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Typing ids stays possible everywhere: a panel that is down must never block saving. */
+export function ManualEntry({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="space-y-2">
+      <button
+        type="button"
+        className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--mu)]"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <ChevronDown size={13} className={open ? '' : 'rotate-90'} />
+        ورود دستی شناسه
+      </button>
+      {open && children}
+    </div>
+  );
+}
