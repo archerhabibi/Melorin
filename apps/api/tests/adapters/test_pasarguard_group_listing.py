@@ -23,9 +23,7 @@ def adapter(answers: dict[str, tuple[int, object]], seen: list[str] | None = Non
         status, body = answers.get(request.url.path, (404, {"detail": "Not Found"}))
         return httpx.Response(status, json=body)
 
-    return PasarGuardAdapter(
-        base_url="https://panel.example.com", credentials={"api_key": "k"}, transport=httpx.MockTransport(handle)
-    )
+    return PasarGuardAdapter(base_url="https://panel.example.com", credentials={"api_key": "k"}, transport=httpx.MockTransport(handle))
 
 
 async def test_groups_carry_names_state_users_and_inbounds():

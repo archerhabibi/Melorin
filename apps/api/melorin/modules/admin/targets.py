@@ -19,7 +19,7 @@ from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError, NotFound
 from melorin.core.limits import INT32_MAX
 from melorin.kernel.models.vpn import Panel, Server
-from melorin.modules.panelops import queries
+from melorin.modules.panelops import panel_preview, queries
 from melorin.modules.panelops.panel_probes import fetch_listing, live_group_health
 from melorin.modules.panel_integrations.targets import normalize_target, validate_target
 
@@ -64,6 +64,53 @@ async def target_warnings(session, panel: Panel, target: dict | None, *, exclude
         return []
     listing = await fetch_listing(panel)
     return [*listing_warnings(panel, target, listing), *await duplicate_warning(session, panel, target, exclude=exclude)]
+
+
+class TargetsPreview(BaseModel):
+    """Where and how to reach a PasarGuard panel that is being added or edited. ``panel_id``: reuse its stored credential."""
+
+    kind: str = Field(default="pasarguard", pattern="^pasarguard$")
+    base_url: str = Field(min_length=8, max_length=500)
+    credentials: dict[str, Annotated[str, Field(max_length=4096)]] | None = Field(default=None, max_length=4)
+    verify_tls: bool = True
+    panel_id: uuid.UUID | None = None
+
+
+class PreviewGroup(BaseModel):
+    id: int
+    name: str
+    disabled: bool | None = None  # None: the panel role may only read names
+    total_users: int | None = None
+    inbound_tags: list[str] | None = None
+
+
+class PreviewTemplate(BaseModel):
+    id: int
+    name: str
+    data_limit: int = 0
+    expire_duration: int = 0
+    group_ids: list[int] = []
+    disabled: bool = False
+
+
+class TargetsPreviewOut(BaseModel):
+    groups: list[PreviewGroup]
+    templates: list[PreviewTemplate]
+    details_available: bool
+    templates_available: bool
+    panel_version: str | None = None
+
+
+@router.post("/panels/targets-preview", response_model=TargetsPreviewOut)
+async def preview_panel_targets(body: TargetsPreview, _: AdminUser, session: Session):
+    """The groups and user templates of a panel by name, before it is saved. Stores nothing."""
+    credentials = body.credentials
+    if not credentials:
+        panel = await session.get(Panel, body.panel_id) if body.panel_id else None
+        if not panel:
+            raise AppError("PANEL_CREDENTIALS_REQUIRED", "برای دریافت گروه‌ها، اعتبارنامه‌ی پنل را وارد کنید.", 422)
+        credentials = panel_preview.reusable_credentials(panel, kind=body.kind, base_url=body.base_url, verify_tls=body.verify_tls)
+    return await panel_preview.preview_listing(kind=body.kind, base_url=body.base_url, credentials=credentials, verify_tls=body.verify_tls)
 
 
 @router.get("/panels/{panel_id}/targets")

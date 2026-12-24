@@ -1609,6 +1609,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/panels/targets-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Panel Targets
+         * @description The groups and user templates of a panel by name, before it is saved. Stores nothing.
+         */
+        post: operations["preview_panel_targets_api_v1_admin_panels_targets_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/panels/{panel_id}": {
         parameters: {
             query?: never;
@@ -10162,6 +10182,46 @@ export interface components {
             /** Remote Status */
             remote_status?: string | null;
         };
+        /** PreviewGroup */
+        PreviewGroup: {
+            /** Disabled */
+            disabled?: boolean | null;
+            /** Id */
+            id: number;
+            /** Inbound Tags */
+            inbound_tags?: string[] | null;
+            /** Name */
+            name: string;
+            /** Total Users */
+            total_users?: number | null;
+        };
+        /** PreviewTemplate */
+        PreviewTemplate: {
+            /**
+             * Data Limit
+             * @default 0
+             */
+            data_limit: number;
+            /**
+             * Disabled
+             * @default false
+             */
+            disabled: boolean;
+            /**
+             * Expire Duration
+             * @default 0
+             */
+            expire_duration: number;
+            /**
+             * Group Ids
+             * @default []
+             */
+            group_ids: number[];
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+        };
         /** PriceBatchIn */
         PriceBatchIn: {
             /** Items */
@@ -10969,6 +11029,43 @@ export interface components {
         SyncIn: {
             /** Panel Id */
             panel_id?: string | null;
+        };
+        /**
+         * TargetsPreview
+         * @description Where and how to reach a PasarGuard panel that is being added or edited. ``panel_id``: reuse its stored credential.
+         */
+        TargetsPreview: {
+            /** Base Url */
+            base_url: string;
+            /** Credentials */
+            credentials?: {
+                [key: string]: string;
+            } | null;
+            /**
+             * Kind
+             * @default pasarguard
+             */
+            kind: string;
+            /** Panel Id */
+            panel_id?: string | null;
+            /**
+             * Verify Tls
+             * @default true
+             */
+            verify_tls: boolean;
+        };
+        /** TargetsPreviewOut */
+        TargetsPreviewOut: {
+            /** Details Available */
+            details_available: boolean;
+            /** Groups */
+            groups: components["schemas"]["PreviewGroup"][];
+            /** Panel Version */
+            panel_version?: string | null;
+            /** Templates */
+            templates: components["schemas"]["PreviewTemplate"][];
+            /** Templates Available */
+            templates_available: boolean;
         };
         /** TelegramBotLogin */
         TelegramBotLogin: {
@@ -14731,6 +14828,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PanelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_panel_targets_api_v1_admin_panels_targets_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetsPreview"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TargetsPreviewOut"];
                 };
             };
             /** @description Validation Error */

@@ -35,7 +35,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 
 <!-- BEGIN GENERATED ROUTES (scripts/gen_docs.py) -->
 
-### `admin` (207)
+### `admin` (208)
 
 | Method | Path | Operation |
 |---|---|---|
@@ -118,6 +118,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | POST | `/api/v1/admin/panel-orphans/{orphan_id}/reopen` | Reopen Orphan |
 | GET | `/api/v1/admin/panels` | Panels |
 | POST | `/api/v1/admin/panels` | Create Panel |
+| POST | `/api/v1/admin/panels/targets-preview` | Preview Panel Targets |
 | PATCH | `/api/v1/admin/panels/{panel_id}` | Update Panel |
 | DELETE | `/api/v1/admin/panels/{panel_id}` | Delete Panel |
 | GET | `/api/v1/admin/panels/{panel_id}/capacity` | Panel Capacity |
