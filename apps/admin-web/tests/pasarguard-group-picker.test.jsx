@@ -126,6 +126,10 @@ describe('PasarGuard group picker', () => {
     expect(groups).toHaveBeenCalledWith([3, 4]);
     await userEvent.type(screen.getByLabelText('جست‌وجوی گروه'), 'nether');
     expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+    // Filtered: the button names what it will really add, not «all».
+    expect(screen.queryByRole('button', { name: 'انتخاب همه' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'انتخاب ۱ نتیجه' }));
+    expect(groups).toHaveBeenLastCalledWith([4]);
   });
 
   it('shows groups made of single hosts by their hosts, sorted the way people count', async () => {

@@ -195,7 +195,8 @@ export function GroupList({
           disabled={!toAdd.length}
           onClick={() => onChange([...values, ...toAdd])}
         >
-          {selectAll}
+          {/* While searching it adds only what is shown, so it says how many instead of «all». */}
+          {!q ? selectAll : toAdd.length ? `انتخاب ${num(toAdd.length)} نتیجه` : 'انتخاب نتایج'}
         </button>
         <button
           type="button"
