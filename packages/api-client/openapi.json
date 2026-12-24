@@ -9694,17 +9694,6 @@
             "title": "Groups",
             "type": "array"
           },
-          "panel_version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Panel Version"
-          },
           "templates": {
             "items": {
               "$ref": "#/components/schemas/PreviewTemplate"

@@ -11060,8 +11060,6 @@ export interface components {
             details_available: boolean;
             /** Groups */
             groups: components["schemas"]["PreviewGroup"][];
-            /** Panel Version */
-            panel_version?: string | null;
             /** Templates */
             templates: components["schemas"]["PreviewTemplate"][];
             /** Templates Available */

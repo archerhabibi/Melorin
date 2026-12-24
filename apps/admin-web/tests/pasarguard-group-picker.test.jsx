@@ -19,7 +19,6 @@ const LISTING = {
   templates: [{ id: 2, name: 'gold', group_ids: [3], disabled: false }],
   details_available: true,
   templates_available: true,
-  panel_version: '5.6.0',
 };
 
 function mockApi(preview = () => json(LISTING)) {

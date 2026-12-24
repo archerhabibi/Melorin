@@ -98,7 +98,6 @@ class TargetsPreviewOut(BaseModel):
     templates: list[PreviewTemplate]
     details_available: bool
     templates_available: bool
-    panel_version: str | None = None
 
 
 @router.post("/panels/targets-preview", response_model=TargetsPreviewOut)

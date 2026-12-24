@@ -14,12 +14,12 @@ import json
 from melorin.core.crypto import decrypt
 from melorin.core.errors import AppError
 from melorin.kernel.models.vpn import Panel
-from melorin.modules.panel_integrations.adapters.base import PanelAdapter, PanelError
+from melorin.modules.panel_integrations.adapters.base import PanelError
 from melorin.modules.panel_integrations.adapters.registry import build_adapter
 from melorin.modules.panel_integrations.session import close_adapter
 
 REQUEST_TIMEOUT = 10  # seconds per request to the panel
-TOTAL_TIMEOUT = 40  # and for the whole listing (login, groups, templates, version)
+TOTAL_TIMEOUT = 40  # and for the whole listing (login, groups, templates)
 
 
 def reusable_credentials(panel: Panel, *, kind: str, base_url: str, verify_tls: bool) -> dict:
@@ -62,20 +62,8 @@ def _refusal(exc: PanelError) -> AppError:
     return AppError("PANEL_UNREACHABLE", "پنل در دسترس نیست؛ روشن بودن آن، آدرس، پورت و فایروال را بررسی کنید.", 502)
 
 
-async def _panel_version(adapter: PanelAdapter) -> str | None:
-    """The PasarGuard version, when the role may read it. Informative only: never fails the listing."""
-    stats = getattr(adapter, "get_system_stats", None)
-    if not callable(stats):
-        return None
-    try:
-        version = (await stats()).get("version")
-    except PanelError:
-        return None
-    return str(version)[:40] if version else None
-
-
 async def preview_listing(*, kind: str, base_url: str, credentials: dict, verify_tls: bool) -> dict:
-    """Groups and user templates of a panel that need not exist in Melorin, plus the panel's own version."""
+    """Groups and user templates of a panel that need not exist in Melorin."""
     panel = Panel(kind=kind, base_url=base_url.strip().rstrip("/"), config={"verify_tls": verify_tls, "timeout": REQUEST_TIMEOUT})
     adapter = None
     try:
@@ -83,7 +71,6 @@ async def preview_listing(*, kind: str, base_url: str, credentials: dict, verify
         list_targets = getattr(adapter, "list_targets")  # noqa: B009 - optional on the adapter protocol
         async with asyncio.timeout(TOTAL_TIMEOUT):
             listing = await list_targets()
-            listing["panel_version"] = await _panel_version(adapter)
         return listing
     except AppError as exc:
         if exc.code != "PANEL_TLS_VERIFY_REQUIRED":

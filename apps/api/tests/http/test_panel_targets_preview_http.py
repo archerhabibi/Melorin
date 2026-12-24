@@ -50,8 +50,6 @@ class Upstream:
             return httpx.Response(status, json=body or {"groups": [row], "total": 1})
         if path == "/api/user_templates":
             return httpx.Response(200, json=[{"id": 2, "name": "gold", "group_ids": [3]}])
-        if path == "/api/system":
-            return httpx.Response(200, json={"version": "5.6.0"})
         return httpx.Response(404, json={"detail": "Not Found"})
 
 
@@ -77,7 +75,7 @@ async def test_lists_groups_by_name_and_saves_nothing(monkeypatch):
 
         assert r.status_code == 200, r.text
         assert r.json()["groups"] == [{"id": 3, "name": "germany", "disabled": False, "total_users": 5, "inbound_tags": ["vless"]}]
-        assert r.json()["templates"][0]["name"] == "gold" and r.json()["panel_version"] == "5.6.0"
+        assert r.json()["templates"][0]["name"] == "gold"
         assert upstream.requests[0].headers["x-api-key"] == "typed"
         async with maker() as s:
             assert await s.scalar(select(func.count()).select_from(Panel)) == 0
