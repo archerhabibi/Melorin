@@ -13,7 +13,7 @@
 | API paths | 414 |
 | Test files / test functions (static count) | 353 / 3002 |
 | Coverage | not measured here (CI writes `apps/api/coverage.xml`; run `pytest --cov=melorin --cov-report=xml`) |
-| Documents: repo root / `docs/` / `docs/history/` (tests only) | 7 / 24 / 0 |
+| Documents: repo root / `docs/` / `docs/history/` (tests only) | 6 / 24 / 0 |
 
 Where things live: requirements and design `docs/01`-`docs/17` (13-17 are design records; 12 and 15 were merged into `DECISIONS.md` and `14`); route list `docs/API.md`;
 operations `docs/18-OPERATIONS-DEPLOYMENT-DR.md`; decisions `docs/06-ARCHITECTURE-DECISIONS.md`; change log `docs/06-ARCHITECTURE-DECISIONS.md`;

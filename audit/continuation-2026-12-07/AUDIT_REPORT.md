@@ -11,5 +11,5 @@ and both frontends (lint, typecheck, format, 709 tests, build, npm audit). The f
 
 Not proven: real payment provider, clean-host install, TLS issuance, backup + restore with S3, E2E in a browser, deploy pipeline. These are the conditions for a public GO.
 
-Details: `AUDIT_FINDINGS.md` · evidence and gaps: `AUDIT_TEST_EVIDENCE.md` · decision: `RELEASE_READINESS.md` · next steps: `AGENT_HANDOFF.md`, `REMAINING_TASKS.md`.
+Details: `AUDIT_FINDINGS.md` · evidence and gaps: `AUDIT_TEST_EVIDENCE.md` · decision: `RELEASE_READINESS.md` · next steps: `REMAINING_TASKS.md`.
 Coverage is sample-based for code review (admin, reseller, wallet, orders, identity routes, panel adapters, worker, bots not fully read).
