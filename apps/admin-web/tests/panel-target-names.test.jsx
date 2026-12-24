@@ -1,0 +1,93 @@
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import { PanelSection } from '../src/features/panels/PanelSection.tsx';
+import { describeTarget, lacksNames, storedListing } from '../src/features/panels/targets.ts';
+
+const plain = (s) => s.replace(/[\u2068\u2069]/g, '');
+
+describe('server destination labels', () => {
+  const names = storedListing({ group_names: { 2: 'VIP1', 3: 'VIP2', 11: 'VIP10' } });
+
+  it('reads groups by the names the health check stored', () => {
+    expect(plain(describeTarget({ group_ids: [2, 3, 11] }, names))).toBe('گروه VIP1، VIP2، VIP10');
+  });
+
+  it('keeps the id for a group whose name is unknown', () => {
+    expect(plain(describeTarget({ group_ids: [2, 99] }, names))).toBe('گروه VIP1، ۹۹');
+    expect(describeTarget({ group_ids: [2, 3] }, storedListing(null))).toBe('گروه ۲، ۳');
+  });
+
+  it('shortens a long list to the first names and a count', () => {
+    expect(plain(describeTarget({ group_ids: [2, 3, 11, 12, 13] }, names, 3))).toBe(
+      'گروه VIP1، VIP2، VIP10 و ۲ مورد دیگر',
+    );
+  });
+
+  it('never labels a template with a group of the same id', () => {
+    expect(describeTarget({ user_template_id: 2 }, names)).toBe('تمپلیت ۲');
+    const stored = storedListing({ template_names: { 2: 'Monthly' } });
+    expect(plain(describeTarget({ user_template_id: 2 }, stored))).toBe('تمپلیت Monthly');
+  });
+});
+
+describe('server cards of a PasarGuard panel', () => {
+  const panel = { id: 'p1', name: 'PG', kind: 'pasarguard', base_url: 'https://pg.example.com', is_enabled: true };
+  const server = (health) => ({
+    id: 's1',
+    panel_id: 'p1',
+    name: 'main',
+    is_enabled: true,
+    capacity: 500,
+    active_accounts: 0,
+    target: { group_ids: [2, 3] },
+    destination_health: health,
+  });
+  const show = (health) =>
+    render(
+      <PanelSection
+        api={{ base: 'http://core.test' }}
+        p={panel}
+        servers={[server(health)]}
+        stat={{ n: 1, capacity: 500, active: 0 }}
+        srvBusy={new Set()}
+        groups={[]}
+      />,
+    );
+  const mockListing = () =>
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            groups: [
+              { id: 2, name: 'VIP1' },
+              { id: 3, name: 'VIP2' },
+            ],
+            templates: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+    );
+  const badge = () => plain(screen.getByTitle(/مقصد اتصال این سرور/).textContent);
+
+  it('says which names are missing', () => {
+    const known = storedListing({ group_names: { 2: 'VIP1' } });
+    expect(lacksNames({ group_ids: [2] }, known)).toBe(false);
+    expect(lacksNames({ group_ids: [2, 3] }, known)).toBe(true);
+    expect(lacksNames({ user_template_id: 2 }, known)).toBe(true);
+    expect(lacksNames(null, known)).toBe(false);
+  });
+
+  it('asks the panel once when no check has stored the names yet', async () => {
+    const fetch = mockListing();
+    show(null);
+    await waitFor(() => expect(badge()).toBe('گروه VIP1، VIP2'));
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask the panel when the stored names are complete', () => {
+    const fetch = mockListing();
+    show({ group_names: { 2: 'VIP1', 3: 'VIP2' } });
+    expect(badge()).toBe('گروه VIP1، VIP2');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});

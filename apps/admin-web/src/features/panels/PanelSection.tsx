@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { describeTarget, ago as lastAssigned } from './targets.ts';
+import { describeTarget, lacksNames, storedListing, ago as lastAssigned } from './targets.ts';
+import { usePanelTargets } from './TargetPicker.tsx';
+import type { Api } from './panelPreview.ts';
 import { Badge, dt } from '../../shared/ui.tsx';
 import { Dot, HLABEL, RelChip, health, serverState, usage } from '../panel-operations/infra.tsx';
 import { Ring, CopyButton, Switch, DeleteButton, capTone, num, tint } from '../../shared/kit.tsx';
@@ -20,10 +22,14 @@ import { ubSummary } from './upstreamBot.ts';
 import { ago, isStale, kindOf, Meter } from './panelUi.tsx';
 import type { Json, Rec } from '../../shared/types.ts';
 
+const targetOfServer = (s: Json) =>
+  s.effective_target && Object.keys(s.effective_target).length ? s.effective_target : s.target;
+
 // ---------- one panel with its servers ----------
 function ServerRow({
   s,
   panel,
+  live,
   busy,
   onEdit,
   onToggle,
@@ -31,6 +37,7 @@ function ServerRow({
 }: {
   s?: Json;
   panel?: Json;
+  live?: ReturnType<typeof storedListing>;
   busy?: Json;
   onEdit?: Json;
   onToggle?: Json;
@@ -38,6 +45,13 @@ function ServerRow({
 }) {
   const st = serverState(s, panel),
     dim = s.is_enabled ? '' : 'opacity-60';
+  const target = targetOfServer(s);
+  const stored = storedListing(s.destination_health);
+  // A live reading is newer than what the last check stored, so it is searched first.
+  const names = {
+    groups: [...(live?.groups || []), ...stored.groups],
+    templates: [...(live?.templates || []), ...stored.templates],
+  };
   return (
     <li className="grid gap-3 px-4 py-3 transition-colors hover:bg-[var(--sf2)] md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-center">
       <div className={`flex min-w-0 items-center gap-3 ${dim}`}>
@@ -65,10 +79,8 @@ function ServerRow({
             <span className={`badge b-${st.tone}`}>{st.label}</span>
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--mu)]">
-            <span className="badge b-in" title="مقصد اتصال این سرور">
-              {describeTarget(
-                s.effective_target && Object.keys(s.effective_target).length ? s.effective_target : s.target,
-              )}
+            <span className="badge b-in" title={`مقصد اتصال این سرور: ${describeTarget(target, names)}`}>
+              {describeTarget(target, names, 3)}
             </span>
             <span title="آخرین فروش جدید که به این مقصد رسید">آخرین تخصیص: {lastAssigned(s.last_assigned_at)}</span>
           </div>
@@ -96,6 +108,7 @@ function ServerRow({
 
 const STRIPE: Rec = { healthy: 'var(--ok)', degraded: 'var(--wn)', unhealthy: 'var(--bd)', unknown: 'var(--wn)' };
 export function PanelSection({
+  api,
   p,
   servers,
   stat,
@@ -115,6 +128,7 @@ export function PanelSection({
   onImport,
   onWizard,
 }: {
+  api: Api;
   p?: Json;
   servers?: Json;
   stat?: Json;
@@ -141,6 +155,12 @@ export function PanelSection({
     stale = isStale(p) && p.is_enabled;
   const [open, setOpen] = useState(true);
   const showServers = !dense && open;
+  // Right after saving, no check has stored the group names yet: read them from the panel once, only then.
+  const unnamed =
+    p.kind === 'pasarguard' &&
+    !dense &&
+    servers.some((s: Json) => lacksNames(targetOfServer(s), storedListing(s.destination_health)));
+  const live = usePanelTargets(api, unnamed ? p.id : undefined);
   return (
     <section
       id={`panel-${p.id}`}
@@ -300,6 +320,7 @@ export function PanelSection({
                     key={sv.id}
                     s={sv}
                     panel={p}
+                    live={live.data ?? undefined}
                     busy={srvBusy.has(sv.id)}
                     onEdit={onSrvEdit}
                     onToggle={onSrvToggle}

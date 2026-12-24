@@ -32,17 +32,46 @@ export function capacityLabel(panelKind: Json, target: Json) {
 
 const faNum = (n: Json) => Number(n).toLocaleString('fa-IR');
 
-/** Short human text for a target, e.g. «گروه ۲، ۳» or «تمپلیت ۵»; names win when a listing is given. */
+type Named = { id: number; name?: string; remark?: string };
+type StoredNames = { group_names?: Record<string, string>; template_names?: Record<string, string> };
 
-export function describeTarget(target: Json, listing?: Json) {
+/**
+ * Short human text for a target, e.g. «گروه VIP1، VIP2». Names come from `listing`; an id stands in for an unknown one.
+ * `max` shortens a long list to its first entries plus a count.
+ */
+export function describeTarget(target: Json, listing?: Json, max = Infinity) {
   if (!target) return 'ارث‌بری از تنظیمات پنل';
-  const label = (rows: Json, id: Json, key: Json) => rows?.find((r: Json) => r.id === id)?.[key] || faNum(id);
+  // Panel names are usually Latin: isolate each one so it cannot reorder the Persian sentence around it.
+  const label = (rows: Named[] | undefined, id: number, key: 'name' | 'remark') => {
+    const name = rows?.find((r) => r.id === id)?.[key];
+    return name ? `\u2068${name}\u2069` : faNum(id);
+  };
+  const list = (ids: number[], rows: Named[] | undefined, key: 'name' | 'remark') =>
+    ids
+      .slice(0, max)
+      .map((i) => label(rows, i, key))
+      .join('، ') + (ids.length > max ? ` و ${faNum(ids.length - max)} مورد دیگر` : '');
   if (target.user_template_id != null) return `تمپلیت ${label(listing?.templates, target.user_template_id, 'name')}`;
-  if (Array.isArray(target.inbound_ids))
-    return `اینباند ${target.inbound_ids.map((i: Json) => label(listing?.inbounds, i, 'remark')).join('، ')}`;
-  if (Array.isArray(target.group_ids))
-    return `گروه ${target.group_ids.map((i: Json) => label(listing?.groups, i, 'name')).join('، ')}`;
+  if (Array.isArray(target.inbound_ids)) return `اینباند ${list(target.inbound_ids, listing?.inbounds, 'remark')}`;
+  if (Array.isArray(target.group_ids)) return `گروه ${list(target.group_ids, listing?.groups, 'name')}`;
   return 'ارث‌بری از تنظیمات پنل';
+}
+
+/** The names the last health check read for a server's destination, as a listing for `describeTarget`. */
+export function storedListing(health?: StoredNames | null) {
+  const rows = (names: Record<string, string> = {}) =>
+    Object.entries(names).map(([id, name]) => ({ id: Number(id), name }));
+  return { groups: rows(health?.group_names), templates: rows(health?.template_names) };
+}
+
+/** True when the destination points at a group or template that `listing` cannot name. */
+export function lacksNames(
+  target: { group_ids?: number[]; user_template_id?: number } | null | undefined,
+  listing: { groups: Named[]; templates: Named[] },
+) {
+  const unknown = (rows: Named[], id: number) => !rows.some((r) => r.id === id && r.name);
+  if (target?.user_template_id != null) return unknown(listing.templates, target.user_template_id);
+  return !!target?.group_ids?.some((id) => unknown(listing.groups, id));
 }
 
 /** The first line a support agent needs from an account's creation snapshot. */
