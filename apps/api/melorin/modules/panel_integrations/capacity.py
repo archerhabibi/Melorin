@@ -2,7 +2,7 @@
 
 A server (destination) points at PasarGuard groups or a user template. A destination is only worth selling when customers created
 there can actually connect:  group enabled -> at least one enabled host it gives (by inbound tag or by name, see
-``adapters/pasarguard/reach.py``) -> at least one connected node that runs those inbounds.  Layers 1-2 (panel answers, nodes) live in :mod:`melorin.modules.panel_integrations.health`.
+``adapters/reach.py``) -> at least one connected node that runs those inbounds.  Layers 1-2 (panel answers, nodes) live in :mod:`melorin.modules.panel_integrations.health`.
 
 Pure functions first (``assess_group``, ``assess_server``, ``fill_state``), then one loader (:func:`refresh_panel`) that the health job
 calls with a live adapter. Rules that matter:
@@ -30,7 +30,7 @@ from melorin.domain.order_state import VpnStatus
 from melorin.kernel.models.vpn import Panel, Server, VpnAccount
 from melorin.modules.panel_integrations import capabilities as panel_caps
 from melorin.modules.panel_integrations.adapters.base import PanelError, supports
-from melorin.modules.panel_integrations.adapters.pasarguard.reach import group_hosts, group_inbound_tags, named_host_ids
+from melorin.modules.panel_integrations.adapters.reach import group_hosts, group_inbound_tags, named_host_ids
 from melorin.modules.panel_integrations.targets import effective_destination
 
 log = logging.getLogger("melorin.panel_integrations.capacity")

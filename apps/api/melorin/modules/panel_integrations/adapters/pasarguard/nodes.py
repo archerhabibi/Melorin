@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING, Any
 from melorin.modules.panel_integrations.adapters.base import ErrorKind, PanelError
 from melorin.modules.panel_integrations.adapters.pasarguard.core import as_rows
-from melorin.modules.panel_integrations.adapters.pasarguard.reach import group_inbound_tags, named_host_ids
+from melorin.modules.panel_integrations.adapters.reach import group_inbound_tags, named_host_ids
 
 NODE_PAGE = 100
 NODE_MAX_PAGES = 50  # 5,000 nodes: far beyond any real panel, but a runaway loop is never acceptable

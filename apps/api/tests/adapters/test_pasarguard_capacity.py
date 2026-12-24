@@ -13,7 +13,7 @@ from melorin.modules.catalog.allocation.routing import Candidate, select_allocat
 from melorin.modules.panelops.panel_notices import capacity_text, sell_blocked_text
 from melorin.modules.panel_integrations import capacity as cap
 from melorin.modules.panel_integrations.adapters.base import Capabilities, ErrorKind, PanelError
-from melorin.modules.panel_integrations.adapters.pasarguard.reach import group_hosts
+from melorin.modules.panel_integrations.adapters.reach import group_hosts
 
 GROUP = {"id": 1, "name": "VIP1", "is_disabled": False, "inbound_tags": ["vless", "trojan"], "total_users": 7}
 HOSTS = [{"inbound_tag": "vless", "is_disabled": False}, {"inbound_tag": "trojan", "is_disabled": False}]
