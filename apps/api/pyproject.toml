@@ -1,6 +1,6 @@
 [project]
 name = "melorin-api"
-version = "0.2.0"
+version = "0.3.0"
 description = "Melorin modular monolith Core API"
 license = { text = "LicenseRef-Melorin-Proprietary" }
 classifiers = ["License :: Other/Proprietary License", "Private :: Do Not Upload"]

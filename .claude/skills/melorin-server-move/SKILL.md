@@ -9,8 +9,10 @@ description: ادامه‌ی کار «ریستور/انتقال آسان ملو�
 تو ادامه‌دهنده‌ی کار «ریستور آسان روی سرور جدید» در ملورین هستی (github.com/archerhabibi/Melorin).
 از MCP به سرور قدیمی/توسعه وصلی (root، Docker). اول این را اجرا کن:
 cd /opt/melorin-dev && . /root/.config/melorin/env.sh && git fetch --all --prune &&
-git checkout feat/easy-restore && git pull --ff-only && cat .claude/skills/melorin-server-move/SKILL.md
-بعد از اولین مورد باز چک‌لیست ادامه بده. هر گام کوچک را جدا commit و push کن و همین فایل را به‌روز کن.
+git checkout main && git pull --ff-only && cat .claude/skills/melorin-server-move/SKILL.md
+(اگر این فایل در main نبود، هنوز merge نشده: git checkout feat/easy-restore)
+بعد از اولین مورد باز چک‌لیست ادامه بده (اگر همه تمام است، برای اصلاح بعدی از main برنچ جدید بساز).
+هر گام کوچک را جدا commit و push کن و همین فایل را به‌روز کن.
 ```
 
 # درخواست مالک (۲۰۲۶-۱۲-۲۳)
@@ -66,8 +68,9 @@ git checkout feat/easy-restore && git pull --ff-only && cat .claude/skills/melor
 - [x] ۶ب. `E2E_FULL=1 bash scripts/e2e_backup_restore.sh` روی Docker داخلی: **E2E FULL OK** (CI آن را اجرا نمی‌کند)
 - [x] ۶ج. سناریوی مالک: نصب v0.1.0 + همان بک‌آپ و کلید در `/root` → `get.sh --ref feat/easy-restore move FILE.mbk.age`:
       اول آپدیت شد، کلید خودکار پیدا شد، ریستور paused، exit 0.
-- [ ] ۷. PR به `main` (https://github.com/archerhabibi/Melorin/compare/main...feat/easy-restore)؛ merge و تگ release (مثلاً
-      `v0.3.0`، با بالا بردن نسخه در `apps/api/pyproject.toml`) فقط با «go» مالک (merge به `main` خودکار روی استک زنده deploy می‌شود)
+- [ ] ۷. انتشار `v0.3.0` — مالک «go» داد (۲۰۲۶-۱۲-۲۴): PR به `main` ← CI سبز (`quality`) ← merge (خودکار روی ajd4r.ir
+      deploy می‌شود) ← تگ `v0.3.0` روی همان commit ← `release.yml`. وضعیت واقعی: `git ls-remote --tags origin v0.3.0`؛
+      اگر تگ هست و صفحه‌ی releases سه فایل `get.sh`, `melorin.sh`, `SHA256SUMS` دارد، این گام تمام شده است.
 
 نکته برای بعد از انتشار: دستور `get.sh .../releases/latest/... move` فقط از release بعدی کار می‌کند. سرور قدیمیِ بدون `export`
 (v0.1.0 / v0.2.0) را می‌توان با `move root@OLD` منتقل کرد، یا اول آن را آپدیت کرد.

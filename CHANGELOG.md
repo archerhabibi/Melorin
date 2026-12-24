@@ -4,7 +4,7 @@ All notable changes to Melorin. The detailed, dated engineering log lives in
 [docs/06-ARCHITECTURE-DECISIONS.md](docs/06-ARCHITECTURE-DECISIONS.md) ("Melorin Change Log"); this file is the short,
 release-oriented summary. Until v0.1.0 the project was pre-release and breaking changes were allowed; from v0.1.0 on, schema changes are forward-only Alembic migrations and the HTTP API is kept compatible. Versions follow [Semantic Versioning](https://semver.org) (`vMAJOR.MINOR.PATCH`; the policy and the release steps are in [docs/20](docs/20-TESTING-QUALITY-RELEASE.md)); before 1.0.0 a breaking change may only ship in a MINOR release and is always listed here under **Breaking**.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-24
 
 Moving to a new server is now two commands.
 
@@ -23,6 +23,7 @@ Moving to a new server is now two commands.
 ### Fixed
 - An image build that fails because Docker Compose raced on the shared API image is retried.
 - A paused system no longer shows a raw `503` in `melorin status`.
+- A first-login file left over from installing is marked as not valid once another server's database replaces the accounts.
 
 ## [0.2.0] - 2026-12-22
 

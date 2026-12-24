@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-پلتفرم فروش و مدیریت VPN: فروشگاه اصلی، فروشگاه نمایندگان، ربات‌های تلگرام، پنل ادمین و API مرکزی (FastAPI، PostgreSQL، Redis؛ فرانت React). معماری Modular Monolith. **نسخهٔ 0.2.0.**
+پلتفرم فروش و مدیریت VPN: فروشگاه اصلی، فروشگاه نمایندگان، ربات‌های تلگرام، پنل ادمین و API مرکزی (FastAPI، PostgreSQL، Redis؛ فرانت React). معماری Modular Monolith. **نسخهٔ 0.3.0.**
 
 ## شروع سریع
 
