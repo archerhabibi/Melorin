@@ -222,6 +222,22 @@ async def test_template_target_uses_the_templates_groups(maker):
         assert srv.sellable
 
 
+async def test_refresh_remembers_the_panels_names_of_each_destination(maker):
+    async with maker() as s:
+        panel, (two, tpl_srv) = await _panel_with_servers(s, {"group_ids": [1, 9]}, {"user_template_id": 5})
+        adapter = FakeAdapter(groups=[{**GROUP, "name": "VIP1"}], templates=[{"id": 5, "name": "Monthly", "group_ids": [1]}])
+        await cap.refresh_panel(s, panel, adapter)
+        assert two.destination_health["group_names"] == {"1": "VIP1"}  # group 9 is not on the panel: no invented name
+        assert tpl_srv.destination_health["template_names"] == {"5": "Monthly"}
+        assert "group_names" not in tpl_srv.destination_health
+        adapter.groups[0]["name"] = "Gold"  # renamed on the panel
+        await cap.refresh_panel(s, panel, adapter)
+        assert two.destination_health["group_names"] == {"1": "Gold"}
+        adapter.fail = True  # a panel that is down keeps the last known names
+        await cap.refresh_panel(s, panel, adapter)
+        assert two.destination_health["group_names"] == {"1": "Gold"}
+
+
 async def test_capacity_alerts_climb_once_per_threshold_and_reset_when_load_falls(maker):
     async with maker() as s:
         panel, (srv,) = await _panel_with_servers(s, {"group_ids": [1]}, capacity=10)

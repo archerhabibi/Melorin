@@ -51,6 +51,7 @@ class Assessment:
     hosts: int = 0  # enabled hosts reachable through the destination's inbounds
     nodes: int = 0  # connected nodes that serve them
     total_users: int | None = None  # the panel's own count (a single group only)
+    name: str = ""  # the panel's name of the group
 
     @property
     def sellable(self) -> bool:
@@ -80,7 +81,8 @@ def tag_cores(inbounds: list[dict]) -> dict[str, set[int]]:
 
 def assess_group(group: dict, hosts: list[dict], nodes: list[dict], cores: dict[str, set[int]] | None = None) -> Assessment:
     """Can a customer created in ``group`` connect right now? ``blocked`` only on a positive finding."""
-    a = Assessment(total_users=group.get("total_users") if isinstance(group.get("total_users"), int) else None)
+    users = group.get("total_users")
+    a = Assessment(name=str(group.get("name") or ""), total_users=users if isinstance(users, int) else None)
     if group.get("is_disabled"):
         a.status, a.score = BLOCKED, 0
         a.reasons.append("گروه روی پنل غیرفعال است")
@@ -178,6 +180,17 @@ def assess_server(panel: Panel, server: Server, groups: dict[int, Assessment], t
     if not gids:
         return None
     return combine([groups.get(g) for g in gids])
+
+
+def target_names(target: dict, groups: dict[int, Assessment], templates: dict[int, dict] | None) -> dict:
+    """What the panel calls the groups or template a destination points at, so the server list reads by name, not by id."""
+    if "user_template_id" in target:
+        tid = int(target["user_template_id"])
+        name = str((templates or {}).get(tid, {}).get("name") or "")
+        return {"template_names": {str(tid): name}} if name else {}
+    ids = [int(g) for g in (target.get("group_ids") or [])]
+    names = {str(g): groups[g].name for g in ids if g in groups and groups[g].name}
+    return {"group_names": names} if names else {}
 
 
 def fill_percent(used: int, capacity: int) -> int:
@@ -301,7 +314,8 @@ async def refresh_panel(session: AsyncSession, panel: Panel, adapter, *, now: dt
         if verdict is not None:
             was = bool(s.sellable)
             s.sellable, s.sellable_reason = verdict.sellable, ("؛ ".join(verdict.reasons)[:300] or None) if not verdict.sellable else None
-            s.destination_health = {**verdict.to_dict(), "check": "ok", "checked_at": now.isoformat()}
+            names = target_names(target_of(panel, s), assessed, templates)
+            s.destination_health = {**verdict.to_dict(), **names, "check": "ok", "checked_at": now.isoformat()}
             if was != s.sellable and s.is_enabled:
                 changes.append(
                     Change(s.name, "sellable", "sellable" if was else "blocked", "sellable" if s.sellable else "blocked", s.sellable_reason)
