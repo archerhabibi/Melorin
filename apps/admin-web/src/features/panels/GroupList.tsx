@@ -11,6 +11,7 @@ export type GroupItem = {
   disabled?: boolean | null;
   total_users?: number | null;
   inbound_tags?: string[] | null;
+  host_ids?: number[] | null;
   used_by?: UsedBy;
   health?: { status?: string; reasons?: string[] } | null;
 };
@@ -55,9 +56,16 @@ export function reachedInbounds(groups: GroupItem[], ids: number[]) {
   return [...new Set(tags)].sort();
 }
 
-const listClass = 'max-h-80 divide-y divide-[var(--ln)] overflow-y-auto rounded-xl border border-[var(--ln)]';
+// A panel may have dozens of groups: cards flow into as many columns as fit, one on a phone.
+const listClass =
+  'grid max-h-96 grid-cols-[repeat(auto-fill,minmax(min(16rem,100%),1fr))] content-start gap-1.5 overflow-y-auto rounded-xl border border-[var(--ln)] p-1.5';
 const rowClass = (on: boolean) =>
-  `flex cursor-pointer items-start gap-3 px-3 py-2.5 transition ${on ? 'bg-[var(--acb)]' : 'hover:bg-[var(--sf2)]'}`;
+  `flex h-full cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--ac)] ${on ? 'border-[var(--ac)] bg-[var(--acb)]' : 'border-[var(--ln)] hover:bg-[var(--sf2)]'}`;
+
+// «VIP2» before «VIP10»: the panel returns groups in creation order, which is no help when looking for one.
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const byName = <T extends { id: number; name: string }>(items: T[]) =>
+  [...items].sort((a, b) => collator.compare(a.name, b.name) || a.id - b.id);
 
 /** Name, #id and state of one row; the same for groups and templates. */
 function Title({ item }: { item: GroupItem | TemplateItem }) {
@@ -78,6 +86,7 @@ function Title({ item }: { item: GroupItem | TemplateItem }) {
 
 function GroupRow({ group, on, onToggle }: { group: GroupItem; on: boolean; onToggle: () => void }) {
   const tags = group.inbound_tags;
+  const hosts = group.host_ids?.length || 0;
   const reason = !group.disabled && HEALTH[group.health?.status || ''] ? group.health?.reasons?.[0] : undefined;
   return (
     <li>
@@ -85,13 +94,14 @@ function GroupRow({ group, on, onToggle }: { group: GroupItem; on: boolean; onTo
         <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-[var(--ac)]" checked={on} onChange={onToggle} />
         <span className="min-w-0 flex-1">
           <Title item={group} />
-          {tags && (
+          {(tags || hosts > 0) && (
             <span className="mt-1.5 flex flex-wrap items-center gap-1 text-[var(--mu)]">
-              {tags.slice(0, 4).map((t) => (
+              {hosts > 0 && <span className="text-[10px] font-bold">{num(hosts)} هاست</span>}
+              {tags?.slice(0, 4).map((t) => (
                 <Tag key={t}>{t}</Tag>
               ))}
-              {tags.length > 4 && <span className="text-[10px]">و {num(tags.length - 4)} مورد دیگر</span>}
-              {!tags.length && <span className="text-[10px]">بدون inbound</span>}
+              {tags && tags.length > 4 && <span className="text-[10px]">و {num(tags.length - 4)} مورد دیگر</span>}
+              {tags && !tags.length && !hosts && <span className="text-[10px]">بدون inbound</span>}
             </span>
           )}
           {reason && <span className="mt-1 block text-[11px] leading-5 text-[var(--wn)]">{reason}</span>}
@@ -130,11 +140,16 @@ export function GroupList({
 }) {
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase().replace(/^#/, '');
-  const shown = q ? groups.filter((g) => g.name.toLowerCase().includes(q) || String(g.id) === q) : groups;
-  const chosen = groups.filter((g) => values.includes(g.id));
+  const sorted = byName(groups);
+  const shown = q ? sorted.filter((g) => g.name.toLowerCase().includes(q) || String(g.id) === q) : sorted;
+  const chosen = sorted.filter((g) => values.includes(g.id));
   const missing = values.filter((id) => !groups.some((g) => g.id === id));
   const off = chosen.filter((g) => g.disabled);
   const inbounds = reachedInbounds(groups, values);
+  // Some panels build a group from single hosts; then the hosts, not whole inbounds, are what an account gets.
+  const active = chosen.filter((g) => !g.disabled);
+  const hosts = new Set(active.flatMap((g) => g.host_ids || [])).size;
+  const onlyHosts = active.length > 0 && active.every((g) => g.host_ids?.length);
   const toAdd = shown.filter((g) => eligible(g) && !values.includes(g.id)).map((g) => g.id);
   const toggle = (id: number) => onChange(values.includes(id) ? values.filter((x) => x !== id) : [...values, id]);
   const without = (ids: number[]) => onChange(values.filter((x) => !ids.includes(x)));
@@ -200,13 +215,19 @@ export function GroupList({
               <div className="mt-2.5 border-t border-[var(--ln)] pt-2.5 text-[11px] leading-5 text-[var(--mu)]">
                 {inbounds.length ? (
                   <>
-                    <span>اکانت‌های جدید به این {num(inbounds.length)} inbound دسترسی می‌گیرند:</span>
+                    <span>
+                      {onlyHosts
+                        ? `اکانت‌های جدید ${num(hosts)} هاست روی این ${num(inbounds.length)} inbound می‌گیرند:`
+                        : `اکانت‌های جدید به این ${num(inbounds.length)} inbound دسترسی می‌گیرند:`}
+                    </span>
                     <span className="mt-1.5 flex flex-wrap gap-1">
                       {inbounds.map((t) => (
                         <Tag key={t}>{t}</Tag>
                       ))}
                     </span>
                   </>
+                ) : hosts ? (
+                  <span>اکانت‌های جدید به {num(hosts)} هاست انتخاب‌شده‌ی این گروه‌ها دسترسی می‌گیرند.</span>
                 ) : (
                   <span className="text-[var(--wn)]">
                     این انتخاب هیچ inbound فعالی ندارد؛ اکانت ساخته‌شده سرویسی نمی‌گیرد.
@@ -260,7 +281,7 @@ export function TemplateList({
   if (!templates.length) return <Empty>این پنل هنوز قالب کاربر (User Template) ندارد.</Empty>;
   return (
     <ul aria-label="قالب‌های پنل" role={multiple ? undefined : 'radiogroup'} className={listClass}>
-      {templates.map((t) => {
+      {byName(templates).map((t) => {
         const on = values.includes(t.id);
         return (
           <li key={t.id}>

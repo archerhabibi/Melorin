@@ -128,6 +128,34 @@ describe('PasarGuard group picker', () => {
     expect(screen.getAllByRole('checkbox')).toHaveLength(1);
   });
 
+  it('shows groups made of single hosts by their hosts, sorted the way people count', async () => {
+    const vip = (n, host) => ({
+      id: 100 - n,
+      name: `VIP${n}`,
+      total_users: 1,
+      inbound_tags: [`ws-${host}`],
+      host_ids: [host],
+    });
+    mockApi(() => json({ ...LISTING, groups: [vip(10, 1), vip(2, 2), { ...vip(1, 3), inbound_tags: null }] }));
+    const { rerender } = render(
+      <PasarguardScope api={api} panel={STORED} f={EDITED} withCreds={false} set={() => vi.fn()} />,
+    );
+
+    const boxes = await screen.findAllByRole('checkbox');
+    expect(boxes.map((b) => b.closest('label').querySelector('bdi').textContent)).toEqual(['VIP1', 'VIP2', 'VIP10']);
+    expect(screen.queryByText('بدون inbound')).toBeNull();
+    expect(screen.getAllByText('۱ هاست')).toHaveLength(3);
+
+    const pick = (groups) => (
+      <PasarguardScope api={api} panel={STORED} f={{ ...EDITED, groups }} withCreds={false} set={() => vi.fn()} />
+    );
+    rerender(pick([90, 98]));
+    expect(screen.getByText(/۲ هاست روی این ۲ inbound می‌گیرند/)).toBeTruthy();
+    rerender(pick([99])); // the role cannot read hosts: the inbound names are unknown, which is not "no inbound"
+    expect(screen.getByText(/به ۱ هاست انتخاب‌شده/)).toBeTruthy();
+    expect(screen.queryByText(/هیچ inbound فعالی ندارد/)).toBeNull();
+  });
+
   it('keeps manual entry available when the panel cannot be read', async () => {
     mockApi(() => json({ error: { code: 'PANEL_UNREACHABLE', message: 'پنل در دسترس نیست.' } }, 502));
     render(<PasarguardScope api={api} panel={STORED} f={EDITED} withCreds={false} set={() => vi.fn()} />);
