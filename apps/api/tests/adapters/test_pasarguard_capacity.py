@@ -13,6 +13,7 @@ from melorin.modules.catalog.allocation.routing import Candidate, select_allocat
 from melorin.modules.panelops.panel_notices import capacity_text, sell_blocked_text
 from melorin.modules.panel_integrations import capacity as cap
 from melorin.modules.panel_integrations.adapters.base import Capabilities, ErrorKind, PanelError
+from melorin.modules.panel_integrations.adapters.pasarguard.reach import group_hosts
 
 GROUP = {"id": 1, "name": "VIP1", "is_disabled": False, "inbound_tags": ["vless", "trojan"], "total_users": 7}
 HOSTS = [{"inbound_tag": "vless", "is_disabled": False}, {"inbound_tag": "trojan", "is_disabled": False}]
@@ -35,6 +36,23 @@ def test_group_without_inbounds_or_without_enabled_host_is_blocked():
     off = [{"inbound_tag": "vless", "is_disabled": True}, {"inbound_tag": "trojan", "is_disabled": True}]
     blocked = cap.assess_group(GROUP, off, NODES)
     assert blocked.status == cap.BLOCKED and "هاست" in blocked.reasons[0]
+
+
+def test_group_of_single_hosts_sells_without_inbound_tags():
+    hosts = [{"id": 1, "inbound_tag": "ws-a"}, {"id": 2, "inbound_tag": "ws-a", "is_disabled": True}]
+    group = {"id": 2, "name": "VIP1", "inbound_tags": [], "host_ids": [1]}
+    a = cap.assess_group(group, hosts, NODES)
+    assert a.status == cap.OK and a.sellable and a.hosts == 1 and not a.reasons
+
+    only_off = cap.assess_group({**group, "host_ids": [2]}, hosts, NODES)  # its own host is off; a neighbour does not count
+    assert only_off.status == cap.BLOCKED and "هاست" in only_off.reasons[0]
+    assert cap.assess_group({**group, "host_ids": [99]}, hosts, NODES).status == cap.BLOCKED  # host deleted on the panel
+
+
+def test_a_named_host_narrows_its_inbound_and_other_inbounds_stay_whole():
+    hosts = [{"id": 1, "inbound_tag": "a"}, {"id": 2, "inbound_tag": "a"}, {"id": 3, "inbound_tag": "b"}]
+    assert [h["id"] for h in group_hosts({"inbound_tags": ["a", "b"], "host_ids": [2]}, hosts)] == [2, 3]
+    assert [h["id"] for h in group_hosts({"inbound_tags": ["a"]}, hosts)] == [1, 2]
 
 
 def test_group_with_only_failing_nodes_is_blocked_but_unknown_nodes_never_block():

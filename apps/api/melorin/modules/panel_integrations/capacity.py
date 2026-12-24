@@ -1,8 +1,8 @@
 """Real capacity and sellability of a destination (PG-08): layer 3 of panel health.
 
 A server (destination) points at PasarGuard groups or a user template. A destination is only worth selling when customers created
-there can actually connect:  group enabled -> at least one enabled host on one of its inbound tags -> at least one connected node
-that runs those inbounds.  Layers 1-2 (panel answers, nodes) live in :mod:`melorin.modules.panel_integrations.health`.
+there can actually connect:  group enabled -> at least one enabled host it gives (by inbound tag or by name, see
+``adapters/pasarguard/reach.py``) -> at least one connected node that runs those inbounds.  Layers 1-2 (panel answers, nodes) live in :mod:`melorin.modules.panel_integrations.health`.
 
 Pure functions first (``assess_group``, ``assess_server``, ``fill_state``), then one loader (:func:`refresh_panel`) that the health job
 calls with a live adapter. Rules that matter:
@@ -30,6 +30,7 @@ from melorin.domain.order_state import VpnStatus
 from melorin.kernel.models.vpn import Panel, Server, VpnAccount
 from melorin.modules.panel_integrations import capabilities as panel_caps
 from melorin.modules.panel_integrations.adapters.base import PanelError, supports
+from melorin.modules.panel_integrations.adapters.pasarguard.reach import group_hosts, group_inbound_tags, named_host_ids
 from melorin.modules.panel_integrations.targets import effective_destination
 
 log = logging.getLogger("melorin.panel_integrations.capacity")
@@ -66,10 +67,6 @@ class Assessment:
         }
 
 
-def _tags(group: dict) -> list[str]:
-    return [str(t) for t in (group.get("inbound_tags") or []) if t]
-
-
 def tag_cores(inbounds: list[dict]) -> dict[str, set[int]]:
     """inbound tag -> the core config ids that define it, when the panel says so (``core_config_id`` / ``core_id``); else empty."""
     out: dict[str, set[int]] = {}
@@ -88,18 +85,18 @@ def assess_group(group: dict, hosts: list[dict], nodes: list[dict], cores: dict[
         a.status, a.score = BLOCKED, 0
         a.reasons.append("گروه روی پنل غیرفعال است")
         return a
-    tags = _tags(group)
-    if not tags:
+    tags = group_inbound_tags(group, hosts)
+    if not tags and not named_host_ids(group):
         a.status, a.score = BLOCKED, 0
-        a.reasons.append("گروه هیچ inbound ندارد؛ کاربرِ این گروه به هیچ سرویسی وصل نمی‌شود")
+        a.reasons.append("گروه هیچ inbound یا هاستی ندارد؛ کاربرِ این گروه به هیچ سرویسی وصل نمی‌شود")
         return a
 
-    live_hosts = [h for h in hosts if not h.get("is_disabled") and str(h.get("inbound_tag") or "") in tags]
-    tags_with_host = {str(h.get("inbound_tag")) for h in live_hosts}
+    live_hosts = [h for h in group_hosts(group, hosts) if not h.get("is_disabled")]
+    tags_with_host = {str(h["inbound_tag"]) for h in live_hosts if h.get("inbound_tag")}
     a.hosts = len(live_hosts)
     if not live_hosts:
         a.status, a.score = BLOCKED, 0
-        a.reasons.append("هیچ هاست فعالی روی inbound های این گروه نیست")
+        a.reasons.append("هیچ هاست فعالی برای این گروه نیست")
         return a
     for tag in tags:
         if tag not in tags_with_host:

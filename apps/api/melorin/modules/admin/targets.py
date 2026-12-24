@@ -81,7 +81,8 @@ class PreviewGroup(BaseModel):
     name: str
     disabled: bool | None = None  # None: the panel role may only read names
     total_users: int | None = None
-    inbound_tags: list[str] | None = None
+    inbound_tags: list[str] | None = None  # includes the inbounds of the hosts the group names
+    host_ids: list[int] | None = None  # hosts the group names one by one (empty: whole inbounds only)
 
 
 class PreviewTemplate(BaseModel):

@@ -32,8 +32,8 @@ async def test_groups_carry_names_state_users_and_inbounds():
 
     assert listing["details_available"] is True and listing["templates_available"] is True
     assert listing["groups"] == [
-        {"id": 1, "name": "germany", "disabled": False, "total_users": 12, "inbound_tags": ["vless", "trojan"]},
-        {"id": 4, "name": "old", "disabled": True, "total_users": 0, "inbound_tags": []},
+        {"id": 1, "name": "germany", "disabled": False, "total_users": 12, "inbound_tags": ["vless", "trojan"], "host_ids": []},
+        {"id": 4, "name": "old", "disabled": True, "total_users": 0, "inbound_tags": [], "host_ids": []},
     ]
 
 
@@ -44,7 +44,29 @@ async def test_a_role_without_group_read_still_gets_the_names(status):
     ).list_targets()
 
     assert listing["details_available"] is False and listing["templates_available"] is False
-    assert listing["groups"][1] == {"id": 4, "name": "old", "disabled": None, "total_users": None, "inbound_tags": None}
+    assert listing["groups"][1] == {"id": 4, "name": "old", "disabled": None, "total_users": None, "inbound_tags": None, "host_ids": None}
+
+
+# A group made of single hosts, as a real panel returns it: no inbound_tags at all.
+BY_HOST = {"groups": [{"id": 2, "name": "VIP1", "is_disabled": False, "total_users": 1, "inbound_tags": [], "host_ids": [12]}], "total": 1}
+
+
+@pytest.mark.parametrize(
+    ("hosts", "inbounds"),
+    [((200, [{"id": 12, "inbound_tag": "ws-8880"}, {"id": 13, "inbound_tag": "other"}]), ["ws-8880"]), ((403, {}), None)],
+)
+async def test_a_group_of_single_hosts_shows_their_inbounds_or_says_unknown(hosts, inbounds):
+    listing = await adapter({"/api/groups": (200, BY_HOST), "/api/hosts": hosts, "/api/user_templates": (200, [])}).list_targets()
+
+    assert listing["groups"][0]["host_ids"] == [12]
+    assert listing["groups"][0]["inbound_tags"] == inbounds
+
+
+async def test_hosts_are_not_read_for_a_panel_whose_groups_name_none():
+    seen: list[str] = []
+    await adapter({"/api/groups": (200, FULL), "/api/user_templates": (200, [])}, seen).list_targets()
+
+    assert "/api/hosts" not in seen
 
 
 @pytest.mark.parametrize("status", [401, 500])

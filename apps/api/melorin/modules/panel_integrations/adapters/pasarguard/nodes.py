@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING, Any
 from melorin.modules.panel_integrations.adapters.base import ErrorKind, PanelError
 from melorin.modules.panel_integrations.adapters.pasarguard.core import as_rows
+from melorin.modules.panel_integrations.adapters.pasarguard.reach import group_inbound_tags, named_host_ids
 
 NODE_PAGE = 100
 NODE_MAX_PAGES = 50  # 5,000 nodes: far beyond any real panel, but a runaway loop is never acceptable
@@ -41,19 +42,29 @@ class NodesMixin:
             if exc.status not in (403, 404):
                 raise
             rows, detailed = await self.list_groups(), False
+        hosts: list[dict] = []
+        if detailed and any(g.get("host_ids") for g in rows):
+            try:
+                hosts = await self.list_hosts()  # only to name the inbounds behind the hosts a group lists
+            except PanelError:
+                hosts = []  # no hosts.read: the group's host count is still shown, its inbound names stay unknown
         groups: dict[int, dict] = {}
         for g in rows:
             if g.get("id") is None:
                 continue
             gid = int(g["id"])
-            tags = g.get("inbound_tags")
+            named = named_host_ids(g)
+            tags = None
+            if detailed and g.get("inbound_tags") is not None:
+                tags = group_inbound_tags(g, hosts) or (None if named and not hosts else [])
             users = g.get("total_users")
             groups[gid] = {
                 "id": gid,
                 "name": str(g.get("name") or gid),
                 "disabled": bool(g.get("is_disabled", False)) if detailed else None,
                 "total_users": int(users) if detailed and users is not None else None,
-                "inbound_tags": [str(t) for t in tags] if detailed and tags is not None else None,
+                "inbound_tags": tags,
+                "host_ids": named if detailed else None,
             }
         return list(groups.values()), detailed
 

@@ -74,7 +74,9 @@ async def test_lists_groups_by_name_and_saves_nothing(monkeypatch):
         r = await c.post(URL, json={"base_url": BASE + "/", "credentials": {"api_key": "typed"}}, headers=h)
 
         assert r.status_code == 200, r.text
-        assert r.json()["groups"] == [{"id": 3, "name": "germany", "disabled": False, "total_users": 5, "inbound_tags": ["vless"]}]
+        assert r.json()["groups"] == [
+            {"id": 3, "name": "germany", "disabled": False, "total_users": 5, "inbound_tags": ["vless"], "host_ids": []}
+        ]
         assert r.json()["templates"][0]["name"] == "gold"
         assert upstream.requests[0].headers["x-api-key"] == "typed"
         async with maker() as s:

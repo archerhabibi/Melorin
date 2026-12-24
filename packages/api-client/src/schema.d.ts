@@ -10186,6 +10186,8 @@ export interface components {
         PreviewGroup: {
             /** Disabled */
             disabled?: boolean | null;
+            /** Host Ids */
+            host_ids?: number[] | null;
             /** Id */
             id: number;
             /** Inbound Tags */

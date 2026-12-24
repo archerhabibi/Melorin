@@ -7201,6 +7201,20 @@
             ],
             "title": "Disabled"
           },
+          "host_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host Ids"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
