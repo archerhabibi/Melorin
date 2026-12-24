@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-پلتفرم فروش و مدیریت VPN: فروشگاه اصلی، فروشگاه نمایندگان، ربات‌های تلگرام، پنل ادمین و API مرکزی (FastAPI، PostgreSQL، Redis؛ فرانت React). معماری Modular Monolith. **نسخهٔ 0.2.0.**
+پلتفرم فروش و مدیریت VPN: فروشگاه اصلی، فروشگاه نمایندگان، ربات‌های تلگرام، پنل ادمین و API مرکزی (FastAPI، PostgreSQL، Redis؛ فرانت React). معماری Modular Monolith. **نسخهٔ 0.3.0.**
 
 ## شروع سریع
 
@@ -40,6 +40,17 @@ sudo bash melorin.sh install        # production install from a clone (docs/18)
 cd apps/api && python -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
 alembic upgrade head && pytest -q
 ```
+
+## انتقال به سرور جدید
+
+```bash
+# سرور قدیمی
+melorin export                      # یک فایل رمزشده + کد انتقال (یک بار نشان داده می‌شود)
+# سرور جدید (می‌تواند خالی باشد)، بعد از کپی فایل
+bash <(curl -fsSL https://github.com/archerhabibi/Melorin/releases/latest/download/get.sh) move /root/melorin-transfer-XXXX.kit
+```
+
+بعد DNS را به سرور جدید ببرید و `melorin resume` را بزنید. فایل انتقال ندارید؟ `move root@OLD-SERVER` همه‌چیز را با SSH می‌آورد. جزئیات: [docs/18](docs/18-OPERATIONS-DEPLOYMENT-DR.md).
 
 نصب کامل، استقرار، پشتیبان‌گیری و توسعهٔ محلی: [docs/18-OPERATIONS-DEPLOYMENT-DR.md](docs/18-OPERATIONS-DEPLOYMENT-DR.md). مهاجرت پایه: [docs/19-DATABASE-MIGRATIONS.md](docs/19-DATABASE-MIGRATIONS.md).
 

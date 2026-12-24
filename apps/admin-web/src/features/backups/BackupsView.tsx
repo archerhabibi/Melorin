@@ -32,6 +32,7 @@ import {
   KEY_COMMAND,
   KEY_COPY_COMMAND,
   KEY_PATH,
+  EXPORT_COMMAND,
   MOVE_COMMAND,
   MAX_TIMES,
   RESTORE_STATUS_COMMAND,
@@ -548,7 +549,7 @@ function CommandRow({ command, label }: { command: string; label: string }) {
   );
 }
 
-/** Static guidance: the move itself happens on the two servers (`melorin move` asks its questions there). */
+/** Static guidance: the move itself happens on the two servers (`melorin export` there, `melorin move` here). */
 function MoveServerSection() {
   return (
     <Section
@@ -568,14 +569,13 @@ function MoveServerSection() {
       </div>
       <ol className="list-decimal space-y-1 ps-5 text-sm leading-7" data-testid="move-steps">
         <li>
-          روی سرور جدید ملورین را نصب کنید. توکن ربات و چیزهایی که خودتان در <code dir="ltr">.env</code> نوشته‌اید داخل
-          پشتیبان نیستند؛ همان‌ها را دوباره وارد کنید.
+          روی سرور قدیمی دستور <code dir="ltr">{EXPORT_COMMAND}</code> را اجرا کنید. یک فایل رمزشده (پشتیبان تازه، کلید
+          و تنظیمات) می‌سازد و کد انتقال را یک بار نشان می‌دهد؛ کد را یادداشت کنید.
         </li>
         <li>
-          روی سرور جدید دستور زیر را اجرا کنید. دستورهای سرور قدیمی (توقف سرویس‌ها و آخرین پشتیبان) و راه آوردن فایل
-          پشتیبان و کلید را خودش قدم‌به‌قدم نشان می‌دهد.
+          فایل را به سرور جدید کپی کنید و آنجا <code dir="ltr">{MOVE_COMMAND}</code> را بزنید (روی سرور خالی: همان دستور
+          نصب ملورین با <code dir="ltr">move FILE.kit</code> در انتها). خودش نصب و بازگردانی می‌کند.
         </li>
-        <li>اگر دامنه‌های دو سرور فرق داشت، انتخاب می‌کنید کدام بماند؛ پیش‌فرض دامنهٔ سرور جدید است.</li>
         <li>بازگردانی «مکث‌شده» تمام می‌شود: پنل باز است ولی ربات‌ها و کارهای پس‌زمینه خاموش‌اند.</li>
         <li>
           سرور قدیمی را خاموش کنید، DNS را به سرور جدید ببرید (دامنه‌های اختصاصی نمایندگان را هم) و{' '}
@@ -587,6 +587,7 @@ function MoveServerSection() {
           بزنید و درگاه پرداخت و ورود با گوگل و تلگرام را هم با نشانی تازه به‌روز کنید.
         </li>
       </ol>
+      <CommandRow command={EXPORT_COMMAND} label="کپی دستور خروجی گرفتن" />
       <CommandRow command={MOVE_COMMAND} label="کپی دستور انتقال" />
     </Section>
   );

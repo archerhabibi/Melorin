@@ -9,9 +9,11 @@
 #   6) Status     health summary
 #   7) Uninstall  full removal
 #   9) Backups    back up now / list / verify / restore
+#  10) Move here  bring a Melorin from another server (transfer file, SSH, or a backup file)
+#  11) Move away  make the transfer file for a new server
 #   0) Exit
 #
-# Shortcuts:  melorin install|update|status|doctor|restart|logs|panel|backup|restore|resume|domain|move|help
+# Shortcuts:  melorin install|update|status|doctor|restart|logs|panel|backup|restore|resume|domain|export|move|help
 #
 # Unattended install (no questions; for automation, ssh without a terminal, cloud-init):
 #   melorin install --domain shop.example.com --admin-domain admin.example.com --email you@example.com --yes
@@ -33,6 +35,8 @@ if [ ! -f "$APP_DIR/docker-compose.yml" ] || [ ! -f "$APP_DIR/scripts/install_se
 fi
 # shellcheck source=scripts/lib/common.sh
 . "$APP_DIR/scripts/lib/common.sh"
+# shellcheck source=scripts/lib/version.sh
+. "$APP_DIR/scripts/lib/version.sh"
 # shellcheck source=scripts/lib/backup_cli.sh
 . "$APP_DIR/scripts/lib/backup_cli.sh"
 # shellcheck source=scripts/lib/backup_keys.sh
@@ -43,6 +47,8 @@ fi
 . "$APP_DIR/scripts/lib/backup_pause.sh"
 # shellcheck source=scripts/lib/domain_cmd.sh
 . "$APP_DIR/scripts/lib/domain_cmd.sh"
+# shellcheck source=scripts/lib/move_kit.sh
+. "$APP_DIR/scripts/lib/move_kit.sh"
 # shellcheck source=scripts/lib/backup_move.sh
 . "$APP_DIR/scripts/lib/backup_move.sh"
 REPO_URL="${MELORIN_REPO_URL:-https://github.com/archerhabibi/Melorin.git}"
@@ -91,11 +97,13 @@ env_set() { # env_set KEY VALUE
 
 EXTERNAL_PROXY=false
 REPO_REF="${MELORIN_REPO_REF:-main}"
+PINNED="${MELORIN_PINNED:-0}"
 load_mode() {
   local f="$APP_DIR/var/install-mode" v
   if [ -f "$f" ]; then
     v="$(sed -n 's/^EXTERNAL_PROXY=//p' "$f" | tail -n1)"; [ -n "$v" ] && EXTERNAL_PROXY="$v"
     v="$(sed -n 's/^REPO_REF=//p' "$f" | tail -n1)"; [ -n "$v" ] && [ -z "${MELORIN_REPO_REF:-}" ] && REPO_REF="$v"
+    v="$(sed -n 's/^PINNED=//p' "$f" | tail -n1)"; [ -n "$v" ] && [ -z "${MELORIN_PINNED:-}${MELORIN_REPO_REF:-}" ] && PINNED="$v"
   fi
 }
 load_mode
@@ -210,10 +218,11 @@ EOF
   if installed; then
     local st="stopped"
     compose ps --status running --services 2>/dev/null | grep -qx api && st="running"
-    printf '  store: %s   admin: %s   [%s]\n\n' "$(env_get MELORIN_DOMAIN)" "$(env_get MELORIN_ADMIN_DOMAIN)" "$st"
+    printf '  store: %s   admin: %s   [%s]\n' "$(env_get MELORIN_DOMAIN)" "$(env_get MELORIN_ADMIN_DOMAIN)" "$st"
   else
-    printf '  not installed yet - choose 1 to install\n\n'
+    printf '  not installed yet - 1) new installation   10) move from another server\n'
   fi
+  printf '  version: %s\n\n' "$(ver_line)"
 }
 
 # ---------------------------------------------------------------- 1) Install
@@ -282,7 +291,7 @@ run_install_detached() {
   # The screen shows the installer's own messages; BuildKit's per-step noise (hundreds of "#12 ..." lines) stays in the log file.
   # MELORIN_VERBOSE=1 shows everything. The subshell is killed together with its tail/grep children below.
   if [ "${MELORIN_VERBOSE:-0}" = 1 ]; then ( tail -n 0 -f "$log" ) & tailpid=$!
-  else ( tail -n 0 -f "$log" | grep --line-buffered -v -E '^#[0-9]+ |^[[:space:]]*$' ) & tailpid=$!; fi
+  else ( tail -n 0 -f "$log" | grep --line-buffered -v -E '^#[0-9]+ |^[[:space:]]*$' ) 2>/dev/null & tailpid=$!; fi   # no 'Terminated' when it is stopped
   setsid -f bash -c 'echo $$ >"$2"; bash "$1" >>"$3" 2>&1 </dev/null; echo $? >"$4"' _ \
     "$APP_DIR/scripts/install_server.sh" "$pidf" "$log" "$rcf"
   trap 'interrupted=1' INT
@@ -432,33 +441,26 @@ do_install() {
 }
 
 # ---------------------------------------------------------------- 2) Update
-resolve_ref() {
-  if git rev-parse --verify --quiet "origin/${REPO_REF}^{commit}" >/dev/null; then echo "origin/${REPO_REF}"; else echo "$REPO_REF"; fi
-}
 do_update() {
   installed || { err "Not installed yet."; return 1; }
   if install_lock_held; then err "An installation is running right now; wait for it (tail -f $MELORIN_LOG_FILE)."; return 1; fi
-  local before after
+  local before after target
   before="$(git rev-parse --short HEAD 2>/dev/null)"
   git config core.fileMode false   # heals installs made before get.sh set it: chmod +x must not make the tree "dirty"
-  info "Fetching ($REPO_REF)..."
-  retry 3 5 git fetch --quiet --tags origin || { err "git fetch failed (network?)"; return 1; }
-  # A moving ref (main) would leave an install stuck behind newer releases: prefer the newest vX.Y.Z tag when one exists (audit V-32a).
-  if git rev-parse --verify --quiet "origin/${REPO_REF}^{commit}" >/dev/null; then
-    # strict vX.Y.Z only: a release candidate (v1.0.0-rc1) must neither win over v1.0.0 nor count as "the newest release"
-    local newest; newest="$(git tag --list 'v[0-9]*' | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n1)"
-    if [ -n "$newest" ]; then info "Newest release tag is $newest; updating to it instead of moving '$REPO_REF'."; REPO_REF="$newest"; fi
-  fi
+  info "Fetching..."
+  retry 3 5 git fetch --quiet --tags --prune origin || { err "git fetch failed (network?)"; return 1; }
+  target="$(ver_update_target)"
+  info "Installed: $(ver_current)   Latest release: $(ver_latest refresh)   Updating to: ${target}"
   # Optional release-signature gate (audit V-020): MELORIN_REQUIRE_SIGNED_TAGS=1 refuses any ref that is not a tag signed by a key
   # already in this host's GPG keyring (import the maintainer's public key first). Off by default so unsigned pre-release tags still work.
   if [ "${MELORIN_REQUIRE_SIGNED_TAGS:-0}" = "1" ]; then
-    git rev-parse --verify --quiet "refs/tags/${REPO_REF}" >/dev/null \
-      || { err "MELORIN_REQUIRE_SIGNED_TAGS=1 but '$REPO_REF' is not a tag."; return 1; }
-    git verify-tag "$REPO_REF" >/dev/null 2>&1 \
-      || { err "Tag $REPO_REF has no valid signature from a trusted key - refusing to update."; return 1; }
-    info "Tag $REPO_REF signature verified."
+    git rev-parse --verify --quiet "refs/tags/${target}" >/dev/null \
+      || { err "MELORIN_REQUIRE_SIGNED_TAGS=1 but '$target' is not a tag."; return 1; }
+    git verify-tag "$target" >/dev/null 2>&1 \
+      || { err "Tag $target has no valid signature from a trusted key - refusing to update."; return 1; }
+    info "Tag $target signature verified."
   fi
-  git -c advice.detachedHead=false checkout --quiet --detach "$(resolve_ref)" \
+  git -c advice.detachedHead=false checkout --quiet --detach "$target" \
     || { err "Checkout failed - there are local edits to tracked files in $APP_DIR."; return 1; }
   after="$(git rev-parse --short HEAD)"
   chmod +x melorin.sh scripts/*.sh 2>/dev/null || true
@@ -490,7 +492,8 @@ do_update() {
   fi
   compose run -T --rm api alembic upgrade head </dev/null || { err "Migration failed - services were NOT restarted. Roll back the code with: git checkout --detach $before"; return 1; }
   bk_up_all --remove-orphans             || { err "Could not start the services."; return 1; }
-  ok "Updated to $after. Your .env was kept (copy: var/env.before-update)."
+  ver_remember "$target" || warn "Could not record the new version in var/install-mode."
+  ok "Updated to $(ver_current). Your .env was kept (copy: var/env.before-update)."
   if [ "$before" != "$after" ]; then info "If this menu changed, close it and run 'melorin' again."; fi
   return 0
 }
@@ -639,18 +642,26 @@ do_status() {
   local dom adm tok u code
   dom="$(env_get MELORIN_DOMAIN)"; adm="$(env_get MELORIN_ADMIN_DOMAIN)"; tok="$(env_get MELORIN_TELEGRAM_TOKEN)"
   echo "${CB}Melorin status${C0}"
-  echo "  Version   : $(git rev-parse --short HEAD 2>/dev/null) ($REPO_REF)   mode: $([ "$EXTERNAL_PROXY" = true ] && echo external-proxy || echo bundled-caddy)"
+  echo "  Version   : $(ver_line)"
+  echo "  Mode      : $([ "$EXTERNAL_PROXY" = true ] && echo external-proxy || echo bundled-caddy)"
   echo "  Store     : https://$dom"
   echo "  Admin     : https://$adm"
   if [ -n "$tok" ]; then u="$(bot_username "$tok")"; echo "  Bot       : ${u:-token set (could not reach Telegram)}"; else echo "  Bot       : ${CY}token NOT set${C0}"; fi
   bk_pause_banner
   echo
-  compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Health}}\t{{.Status}}' 2>/dev/null || compose ps
+  compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' 2>/dev/null || compose ps
   echo
-  echo "  API ready :"; health_check 2>/dev/null | sed 's/^/    /' || warn "API not reachable"
+  local ready; ready="$(health_check 2>/dev/null)" || ready=""
+  echo "  API ready :"
+  # a paused system answers 503 only because the worker is held back on purpose: say that, not a wall of JSON
+  if bk_paused && [[ "$ready" == *'"database": "ok"'* && "$ready" == *'"redis": "ok"'* && "$ready" == *'"worker": "unavailable"'* ]]; then
+    echo "    yes - database and redis are fine (the background worker is paused on purpose)"
+  elif [ -n "$ready" ]; then sed 's/^/    /' <<<"$ready"
+  else warn "API not reachable"; fi
   if [ "$EXTERNAL_PROXY" != true ]; then
     for d in "$dom" "$adm"; do
-      code="$(curl -sS -m 8 -o /dev/null -w '%{http_code}' "https://$d/health/live" 2>/dev/null || echo ---)"
+      code="$(curl -sS -m 8 -o /dev/null -w '%{http_code}' "https://$d/health/live" 2>/dev/null)" || code=""
+      [[ -n "$code" && "$code" != 000 ]] || code="no answer yet (does its DNS point here? is the certificate issued?)"
       echo "  https://$d/health/live -> $code"
     done
   fi
@@ -704,6 +715,7 @@ do_doctor() {
   echo; echo "${CB}Network${C0}"; preflight_network
   if installed; then
     echo; echo "${CB}This installation${C0}"
+    pf_ok "Version $(ver_line)"
     local k mode dom adm
     for k in MELORIN_DOMAIN MELORIN_ADMIN_DOMAIN MELORIN_JWT_SECRET MELORIN_ENCRYPTION_KEY POSTGRES_PASSWORD MELORIN_DATABASE_URL \
              MELORIN_BOT_SERVICE_SECRET MELORIN_MAIN_BOT_SECRET MELORIN_RESELLER_BOT_SECRET MELORIN_METRICS_TOKEN MELORIN_HEALTH_TOKEN; do
@@ -749,26 +761,43 @@ usage() {
 melorin - manage this Melorin server
   melorin                       the interactive menu (needs a terminal)
   melorin install [options]     install; with --domain/--admin-domain/--email/--yes it asks nothing (melorin install --help)
-  melorin update                pull the newest release, back up, migrate, restart (.env is kept)
+  melorin update [--latest]     newest release: back up, migrate, restart (.env is kept); --latest drops a pin
+  melorin version               the installed version and whether a newer release exists
   melorin status                health summary
   melorin doctor                read-only check of this server and this installation
   melorin panel                 web panel URLs, health, admin password reset
   melorin backup [now|list|verify|prune|pin|unpin|download|key]   encrypted backups (melorin backup help)
   melorin restore [NAME|latest] [--from FILE] [--identity FILE] [--yes]   put a backup back (checks first, rolls back on failure)
   melorin resume                start the Telegram bots and background jobs after 'restore --start-paused'
-  melorin move                  guided move of an installation from another server to this one
+  melorin export                on the OLD server: one encrypted transfer file (backup + key + settings)
+  melorin move [FILE|root@OLD]  on the NEW server: bring it over; installs first when needed (melorin move --help)
   melorin domain [show|set]     change the store / admin domain without the menu (melorin domain help)
   melorin restart | logs [service]
 EOF
 }
 
 # ---------------------------------------------------------------- menu
+MENU_RELOAD=0
+menu_update() {
+  installed || { err "Not installed yet."; return 1; }
+  local cur latest base
+  latest="$(ver_latest refresh)"; cur="$(ver_current)"; base="$(ver_base)"
+  echo "  Installed : $cur"
+  echo "  Available : ${latest:-unknown (could not reach the repository)}"
+  [ "$PINNED" != 1 ] || echo "  Pinned to : $REPO_REF  (to follow releases again: melorin update --latest)"
+  if [ "$PINNED" != 1 ] && [ -n "$latest" ] && [ -n "$base" ] && ! ver_newer "$latest" "$base"; then
+    confirm "Nothing newer to install. Rebuild the current version anyway?" n || return 0
+  else
+    confirm "Update now (a backup is taken first)?" y || return 0
+  fi
+  bk_locked do_update && MENU_RELOAD=1
+}
 main_menu() {
   while true; do
     banner
     cat <<EOF
    ${CB}1${C0}) Install      first-time setup (domains, e-mail, bot token)
-   ${CB}2${C0}) Update       latest code, migrate, restart (.env kept)
+   ${CB}2${C0}) Update       newest release, migrate, restart (.env kept)
    ${CB}3${C0}) Edit .env    bot token / domains / editor
    ${CB}4${C0}) Web panel    URLs, health, admin password reset
    ${CB}5${C0}) Service      status / start / stop / restart / logs
@@ -776,12 +805,16 @@ main_menu() {
    ${CB}7${C0}) Uninstall    remove everything
    ${CB}8${C0}) Doctor       check this server / find problems
    ${CB}9${C0}) Backups      back up now / list / verify / restore
+  ${CB}10${C0}) Move here    bring your Melorin from another server
+  ${CB}11${C0}) Move away    make the transfer file for a new server
    ${CB}0${C0}) Exit
 EOF
     read -r -p "Select: " c || exit 0
     case "$c" in
       1) do_install; pause ;;
-      2) bk_locked do_update; pause ;;
+      2) menu_update; pause
+         # the files on disk changed: start the new menu
+         if [ "$MENU_RELOAD" = 1 ]; then unset MELORIN_REPO_REF; exec bash "$SELF"; fi ;;
       3) edit_env ;;
       4) web_panel ;;
       5) service_menu ;;
@@ -789,6 +822,8 @@ EOF
       7) do_uninstall; pause ;;
       8) do_doctor; pause ;;
       9) backup_menu ;;
+      10) do_move; pause ;;
+      11) do_export; pause ;;
       0|q|"") exit 0 ;;
       *) warn "Invalid choice."; sleep 1 ;;
     esac
@@ -806,7 +841,14 @@ case "$cmd" in
     fi
     main_menu ;;
   install) parse_install_args "$@" || exit $?; do_install; exit $? ;;
-  update)  bk_locked do_update; exit $? ;;
+  update)
+    case "${1:-}" in
+      "") ;;
+      --latest) PINNED=0; REPO_REF=main ;;
+      *) err "Usage: melorin update [--latest]"; exit 2 ;;
+    esac
+    bk_locked do_update; exit $? ;;
+  version|--version|-V) ver_line; exit 0 ;;
   status)  do_status ;;
   doctor)  do_doctor; exit $? ;;
   backup)  do_backup "$@"; exit $? ;;
@@ -815,8 +857,12 @@ case "$cmd" in
   restart) installed && bk_locked bk_restart ;;
   resume)  do_resume "$@"; exit $? ;;
   domain)  do_domain "$@"; exit $? ;;
+  export)  do_export "$@"; exit $? ;;
   move)    do_move "$@"; exit $? ;;
   logs)    installed && compose logs --tail=150 -f ${1:+"$1"} ;;
   help|-h|--help) usage ;;
-  *) usage >&2; exit 2 ;;
+  *) usage >&2
+     echo >&2
+     err "Unknown command: $cmd (this is Melorin $(sed -n 's/^version = "\(.*\)"$/\1/p' "$APP_DIR/apps/api/pyproject.toml" | head -n1)). Newer commands arrive with: melorin update"
+     exit 2 ;;
 esac

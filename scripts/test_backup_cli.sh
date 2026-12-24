@@ -37,6 +37,8 @@ export BK_POLL=0 BK_READY_TIMEOUT=1 BK_JOBS_TIMEOUT=1
 . "$SRC/scripts/lib/domain_cmd.sh"
 # shellcheck source=lib/backup_move.sh
 . "$SRC/scripts/lib/backup_move.sh"
+# shellcheck source=lib/move_kit.sh
+. "$SRC/scripts/lib/move_kit.sh"
 confirm() { local a; read -r a || a=""; a="${a:-${2:-n}}"; [[ "$a" =~ ^[Yy] ]]; }   # melorin.sh's confirm, answered from stdin here
 # the real DNS check and the real "apply now?" of melorin.sh (not copies): `melorin domain set` is built on them
 eval "$(sed -n '/^check_dns() {/,/^}/p' "$SRC/melorin.sh")"
@@ -368,17 +370,22 @@ reset
 ASSUME_YES=1 run bk_menu_restore < <(printf '\n\n')
 called "restore apply" || fail "menu: Enter must restore the latest backup: $(cat "$LOG")"
 echo "ok 30 the restore menu: file in the current folder, missing path reported, Enter = latest"; reset
-# 30b the menu asks for the key: another server's key file (relative to the operator's folder) reaches the engine
-rm -f "$T/identity.received"; ASSUME_YES=1 run bk_menu_restore < <(printf 'rel.age\nid.txt\n')
+# 30b a file needs no key question; only a catalog backup on a server without its key asks for the path
+rm -f "$T/identity.received"; ASSUME_YES=1 run bk_menu_restore <<<"rel.age"
+[ "$RC" = 0 ] && cmp -s "$APP_DIR/secrets/backup/age-identity.txt" "$T/identity.received" || fail "menu: a file must not need a key question: $(cat "$LOG" "$T/err.log")"
+reset
+mv secrets/backup/age-identity.txt "$T/own.key"; rm -f "$T/identity.received"
+ASSUME_YES=1 run bk_menu_restore < <(printf 'melorin-20261202T020000Z.mbk.age\nid.txt\n')
 [ "$RC" = 0 ] && cmp -s "$CALLER/id.txt" "$T/identity.received" || fail "menu: the given key file was not used: $(cat "$LOG" "$T/err.log")"
 reset
-ASSUME_YES=1 run bk_menu_restore < <(printf 'rel.age\nnokey.txt\n')
+ASSUME_YES=1 run bk_menu_restore < <(printf 'melorin-20261202T020000Z.mbk.age\nnokey.txt\n')
 [ "$RC" = 1 ] && grep -q "not found: $CALLER/nokey.txt" "$T/err.log" && ! called "compose up" && ! called "compose stop" \
   || fail "menu: a missing key file must stop first and say where it looked: $(cat "$T/err.log")"
 reset
-ASSUME_YES=1 run bk_menu_restore <<<"rel.age"
+ASSUME_YES=1 run bk_menu_restore <<<"melorin-20261202T020000Z.mbk.age"
 ! called "compose up" || fail "menu: end of input at the key question must cancel"
-echo "ok 30b the restore menu asks which key and uses it"; reset
+mv "$T/own.key" secrets/backup/age-identity.txt
+echo "ok 30b the restore menu asks for a key only when this server has none"; reset
 # 30c a key that cannot open the bundle is explained: it is another server's backup, or a key without the verify line
 IMPORT_ERR=identity_mismatch run do_restore --from rel.age --yes
 [ "$RC" = 1 ] && grep -q "ANOTHER server" "$T/err.log" && grep -q "identity_mismatch" "$T/out.log" && ! called "compose stop" \
@@ -782,46 +789,8 @@ BK_MOVE_DIR="$T/move"; mkdir -p "$BK_MOVE_DIR"
 do_status() { echo "do_status" >> "$LOG"; }
 boxes() { grep -c "WHAT TO DO NOW" "$T/out.log" || true; }
 
-# 65 without a terminal it asks nothing and touches nothing
-run do_move
-[ "$RC" = 2 ] && [ ! -s "$LOG" ] && grep -q "needs a terminal" "$T/err.log" || fail "move without a terminal (rc=$RC)"
-bk_is_tty() { true; }
-echo "ok 65 the guide needs a terminal"; reset
-
-# 66 stop at step 1, or with end of input: nothing happens here
-run do_move <<<$'\nq'
-[ "$RC" = 0 ] && [ ! -s "$LOG" ] || fail "q at step 1 must change nothing (rc=$RC): $(cat "$LOG")"
-grep -q "docker compose stop telegram_main telegram_reseller worker backup api" "$T/out.log" && grep -q "bot token" "$T/out.log" || fail "step 1 lacks the old-server command or the .env warning"
-run do_move </dev/null
-[ "$RC" = 0 ] && [ ! -s "$LOG" ] || fail "end of input must change nothing (rc=$RC)"
-echo "ok 66 stopping early changes nothing; the old-server commands and the .env warning are shown"; reset
-
-# 67 the whole path: commands filled in with the old address, the newest file and the old key by default, a PAUSED restore, health, box
-printf 'old' > "$BK_MOVE_DIR/melorin-20261201T020000Z.mbk.age"
-printf 'new' > "$BK_MOVE_DIR/melorin-20261205T020000Z.mbk.age"
-touch "$BK_MOVE_DIR/melorin-20261201T020000Z.mbk.age"   # newest by mtime, not by name
-printf 'AGE-SECRET-KEY-1OLD\n' > "$BK_MOVE_DIR/age-identity.txt"
-run do_move <<<$'198.51.100.20\n\n\n\n\nRESTORE'
-[ "$RC" = 0 ] || fail "guided move returned $RC: $(cat "$T/err.log" "$T/out.log")"
-grep -q "scp 'root@198.51.100.20:$BK_MOVE_DIR/melorin-\*.mbk.age' $BK_MOVE_DIR/" "$T/out.log" || fail "the copy command was not filled in"
-[ "$(cat "$T/incoming")" = new ] && cmp -s "$BK_MOVE_DIR/age-identity.txt" "$T/identity.received" || fail "wrong file or key was restored"
-[ -f var/paused ] && ! called "up -d --remove-orphans worker" || fail "the guided restore must stay paused: $(cat "$LOG")"
-[ "$(boxes)" = 1 ] && called "do_status" || fail "health check or box missing / shown twice ($(boxes))"
-grep -q "melorin resume" "$T/out.log" && grep -q "rm $BK_MOVE_DIR/age-identity.txt" "$T/out.log" && grep -q "rotate-encryption-key" "$T/out.log" \
-  && grep -q "new.example.com and admin.new.example.com -> 203.0.113.5" "$T/out.log" || fail "the box lacks a step: $(sed -n '/WHAT TO DO/,$p' "$T/out.log")"
-echo "ok 67 guided move: paused restore of the newest file with the old key, then health and the next steps"; reset
-
-# 68 the operator does not type RESTORE: nothing is stopped, no box
-run do_move <<<$'\n\n\n\n\nno'
-[ "$RC" = 1 ] && ! called "compose stop" && [ "$(boxes)" = 0 ] && [ ! -f var/paused ] || fail "a cancelled guided restore (rc=$RC, boxes=$(boxes))"
-echo "ok 68 cancelling at the confirmation changes nothing"; reset
-
-# 69 an address that is not a host name never reaches the printed commands
-run do_move <<<$'x; rm -rf /\n\nq'   # past step 1, so the copy commands are printed
-grep -q "root@OLD-SERVER" "$T/out.log" && ! grep -q "rm -rf" "$T/out.log" || fail "a bad address was put into a command: $(cat "$T/out.log")"
-echo "ok 69 a bad address is not pasted into commands"; reset
-
 # 70 the box only after a restore that came from elsewhere
+printf 'AGE-SECRET-KEY-1OLD\n' > "$BK_MOVE_DIR/age-identity.txt"
 PLAN_OVERRIDE="${PLAN/add_previous/none}" APPLY_ENV="" run do_restore latest --yes
 [ "$RC" = 0 ] && [ "$(boxes)" = 0 ] || fail "a restore of this server's own backup must not show the move box (rc=$RC)"
 reset
@@ -854,6 +823,17 @@ EXTERNAL_PROXY=false OPT_EXT="" ASSUME_YES=1 run do_install
 [ "$RC" = 1 ] && [ ! -s "$LOG" ] && grep -q "PAUSED" "$T/err.log" || fail "install on a paused system (rc=$RC): $(cat "$T/err.log" "$LOG")"
 grep -q '\[ ! -f var/paused \] || fail' "$SRC/scripts/install_server.sh" || fail "install_server.sh lost its pause guard"
 echo "ok 73 no install on a paused system"; reset
+
+# 78 a bundle named on the command line that lies in the move folder is imported, with the key beside it
+mkdir -p "$BK_MOVE_DIR"; printf 'brought' > "$BK_MOVE_DIR/melorin-20261211T020000Z.mbk.age"; printf 'AGE-SECRET-KEY-1OLD\n' > "$BK_MOVE_DIR/age-identity.txt"
+run do_restore melorin-20261211T020000Z.mbk.age --yes
+[ "$RC" = 0 ] && [ "$(cat "$T/incoming")" = brought ] && grep -q "1OLD" "$T/identity.received" || fail "the file at hand was not used (rc=$RC): $(cat "$T/err.log")"
+echo "ok 78 restore NAME picks up the file that was brought over"; reset; rm -rf "$BK_MOVE_DIR"
+
+# 79 a name that is nowhere: the answer says how to bring it here
+PLAN_RC=1 PLAN_ERR="error [backup_not_found]: backup 'melorin-20261211T020000Z.mbk.age' not found in var/backups" run do_restore melorin-20261211T020000Z.mbk.age --yes
+[ "$RC" = 1 ] && grep -q "not on THIS server" "$T/err.log" && grep -q "melorin move" "$T/out.log" || fail "no way forward for a missing backup (rc=$RC): $(cat "$T/err.log" "$T/out.log")"
+echo "ok 79 a missing backup says how to bring it over"; reset
 
 rm -f var/backup-key-saved; printf 'AGE-SECRET-KEY-1TEST\n' > secrets/backup/age-identity.txt
 echo "backup CLI tests passed"

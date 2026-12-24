@@ -210,7 +210,9 @@ describe('backups screen', () => {
     const steps = await screen.findByTestId('move-steps');
     expect(steps.textContent).toContain('melorin resume');
     expect(steps.textContent).toContain('چرخش راز'); // a new address: the panels still post to the old one
-    expect(screen.getByText('melorin move')).toBeInTheDocument();
+    // the command rows (the same words also appear inside the steps)
+    expect(screen.getAllByText('melorin export').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('melorin move').length).toBeGreaterThan(0);
     expect(screen.getByText('melorin backup key')).toBeInTheDocument();
     expect(screen.getByText('scp root@SERVER:/opt/melorin/secrets/backup/age-identity.txt .')).toBeInTheDocument();
     // the key lives on this server by default: the page must not say it does not

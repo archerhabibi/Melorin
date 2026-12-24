@@ -97,7 +97,7 @@ mkdir -p var
 # One installer at a time (a second run would race the first on .env and the database).
 exec 9>var/install.lock
 flock -n 9 || fail "Another installation is already running (var/install.lock). Follow it: tail -f ${MELORIN_LOG_FILE}"
-printf 'EXTERNAL_PROXY=%s\nREPO_REF=%s\n' "$EXTERNAL_PROXY" "$REPO_REF" > var/install-mode
+printf 'EXTERNAL_PROXY=%s\nREPO_REF=%s\nPINNED=%s\n' "$EXTERNAL_PROXY" "$REPO_REF" "${MELORIN_PINNED:-0}" > var/install-mode
 chmod +x melorin.sh get.sh 2>/dev/null || true
 # A checkout made earlier under umask 077 (manual git clone) leaves bind-mounted config unreadable for the non-root
 # containers (alertmanager/prometheus run as nobody). Re-apply readable perms on everything except secrets and .git.
@@ -320,7 +320,7 @@ build_images() {
     # tee: the build streams to the screen/log live (it takes minutes) and is kept for the failure analysis
     if compose build 2>&1 | tee "$out"; then rc=0; break; fi
     if [ "$n" -lt 3 ] && transient_failure "$out"; then
-      echo "!! network hiccup while building (attempt $n/3); trying again in $((n * 15))s" >&2; sleep $((n * 15))
+      echo "!! temporary error while building (attempt $n/3); trying again in $((n * 15))s" >&2; sleep $((n * 15))
     else
       break
     fi
