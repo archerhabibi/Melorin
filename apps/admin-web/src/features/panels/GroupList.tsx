@@ -42,7 +42,7 @@ const Empty = ({ children }: { children: React.ReactNode }) => (
 );
 
 const Tag = ({ children }: { children: React.ReactNode }) => (
-  <bdi dir="ltr" className="max-w-full truncate rounded-md bg-[var(--mb)] px-1.5 py-0.5 text-[10px] font-semibold">
+  <bdi dir="ltr" className="max-w-full rounded-md bg-[var(--mb)] px-1.5 py-0.5 text-[10px] font-semibold [overflow-wrap:anywhere]">
     {children}
   </bdi>
 );
@@ -72,7 +72,7 @@ function Title({ item }: { item: GroupItem | TemplateItem }) {
   const health = !item.disabled && 'health' in item ? HEALTH[item.health?.status || ''] : undefined;
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-2">
-      <bdi className="min-w-0 max-w-full truncate text-sm font-extrabold text-[var(--tx)]" title={item.name}>
+      <bdi className="min-w-0 max-w-full text-sm font-extrabold [overflow-wrap:anywhere] text-[var(--tx)]">
         {item.name}
       </bdi>
       <bdi dir="ltr" className="text-[11px] text-[var(--mu)]">
@@ -159,7 +159,7 @@ export function GroupList({
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[10rem] flex-1">
+        <div className="relative basis-full sm:min-w-[10rem] sm:flex-1 sm:basis-0">
           <Search
             size={14}
             className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[var(--mu)]"
@@ -175,13 +175,18 @@ export function GroupList({
         </div>
         <button
           type="button"
-          className="btn btn-g !py-2"
+          className="btn btn-g flex-1 !py-2 sm:flex-none"
           disabled={!toAdd.length}
           onClick={() => onChange([...values, ...toAdd])}
         >
           {selectAll}
         </button>
-        <button type="button" className="btn btn-g !py-2" disabled={!values.length} onClick={() => onChange([])}>
+        <button
+          type="button"
+          className="btn btn-g flex-1 !py-2 sm:flex-none"
+          disabled={!values.length}
+          onClick={() => onChange([])}
+        >
           هیچ‌کدام
         </button>
       </div>
