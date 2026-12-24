@@ -36,6 +36,7 @@ export function PanelsOverlays({
     <>
       {drawer && (drawer === 'add' || editing) && (
         <PanelDrawer
+          api={api}
           key={drawer}
           panel={drawer === 'add' ? null : editing}
           groups={infra.groups.rows || []}

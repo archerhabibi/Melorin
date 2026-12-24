@@ -126,7 +126,7 @@ export function validate(f: Json, withCreds: Json, srv: Json, edit: Json) {
     if (!f.inbounds.length && !extra.template_username) e.inbounds = 'حداقل یک Inbound ID لازم است';
   }
   if (f.kind === 'pasarguard') {
-    if (f.scope === 'groups' && !f.groups.length) e.scope = 'حداقل یک Group ID لازم است';
+    if (f.scope === 'groups' && !f.groups.length) e.scope = 'حداقل یک گروه انتخاب کنید';
     if (f.scope === 'template' && !(parseInt(f.tpl, 10) > 0)) e.scope = 'شناسه قالب باید عدد مثبت باشد';
   }
   if (!edit && srv.on && !(Number(srv.capacity) >= 1 && Number(srv.capacity) <= 100000))

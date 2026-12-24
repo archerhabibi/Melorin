@@ -1,8 +1,21 @@
 import { Field, Section, Segmented, Toggle } from '../../shared/kit.tsx';
 import { UpstreamSettings } from './UpstreamBotFields.tsx';
 import { Chips } from './panelUi.tsx';
+import { PasarguardScope } from './GroupPicker.tsx';
 
-export function PanelCredentialsSection({ edit, err, f, groups, isUb, k, set, setUb, show }: Record<string, any>) {
+export function PanelCredentialsSection({
+  api,
+  panel,
+  withCreds,
+  edit,
+  err,
+  f,
+  isUb,
+  k,
+  set,
+  setUb,
+  show,
+}: Record<string, any>) {
   return (
     <>
       {f.kind !== 'mock' && (
@@ -46,32 +59,14 @@ export function PanelCredentialsSection({ edit, err, f, groups, isUb, k, set, se
           )}
           {isUb && <UpstreamSettings ub={f.ub} setUb={setUb} err={err} show={show} />}
           {f.kind === 'pasarguard' && (
-            <>
-              <Segmented
-                label="محدوده"
-                value={f.scope}
-                onChange={set('scope')}
-                options={[
-                  ['groups', 'Group IDs'],
-                  ['template', 'قالب کاربر'],
-                ]}
-              />
-              {f.scope === 'groups' ? (
-                <Field label="Group IDها" error={show('scope') || undefined}>
-                  <Chips values={f.groups} onChange={set('groups')} placeholder="مثلاً 1" />
-                </Field>
-              ) : (
-                <Field label="شناسه قالب کاربر" error={show('scope') || undefined}>
-                  <input
-                    dir="ltr"
-                    inputMode="numeric"
-                    className="inp"
-                    value={f.tpl}
-                    onChange={(e) => set('tpl')(e.target.value.replace(/\D/g, ''))}
-                  />
-                </Field>
-              )}
-            </>
+            <PasarguardScope
+              api={api}
+              panel={panel}
+              f={f}
+              withCreds={withCreds}
+              set={set}
+              error={show('scope') || undefined}
+            />
           )}
           {!isUb && (
             <Toggle
