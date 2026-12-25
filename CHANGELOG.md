@@ -8,7 +8,7 @@ release-oriented summary. Until v0.1.0 the project was pre-release and breaking 
 
 ### Added
 - Choose PasarGuard groups by name, with search, select all and each group's users, hosts and inbounds: while adding or editing a panel, in the server form and in the setup wizard. Numeric ids can still be typed when the panel cannot be read.
-- In that list, search also finds groups by inbound name (Persian digits work), and Shift-click takes a whole range.
+- In that list, search also finds groups by inbound name (Persian digits work), an inbound filter lists one inbound's groups with their count, and Shift-click takes a whole range.
 - The list counts the choice (`10 of 48`) and can show only the chosen groups; while it is narrowed, the bulk buttons select or clear just the rows on screen.
 - Server cards name their PasarGuard groups or template (`VIP1, VIP2, VIP10` and a count of the rest) instead of numeric ids; so does the account detail.
 - The server wizard also marks the groups that the panel's default destination already sells on.

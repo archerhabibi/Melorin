@@ -237,6 +237,32 @@ describe('PasarGuard group picker', () => {
     expect(screen.getAllByRole('checkbox')).toHaveLength(3);
   });
 
+  it('lists one inbound at a time and takes its groups in one click', async () => {
+    const onChange = vi.fn();
+    const group = (id, ...inbound_tags) => ({ id, name: `g${id}`, inbound_tags });
+    const { rerender } = render(
+      <GroupList
+        groups={[group(1, 'ws-80'), group(2, 'ws-443'), group(3, 'ws-443', 'ws-80')]}
+        values={[1]}
+        onChange={onChange}
+      />,
+    );
+    const filter = screen.getByRole('combobox', { name: 'فیلتر بر اساس inbound' });
+    expect([...filter.options].map((o) => o.textContent.replace(/[\u2068\u2069]/g, ''))).toEqual([
+      'همه‌ی inboundها',
+      'ws-80 — ۲ گروه',
+      'ws-443 — ۲ گروه',
+    ]);
+    await userEvent.selectOptions(filter, 'ws-443');
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    await userEvent.click(screen.getByRole('button', { name: 'انتخاب ۲ نتیجه' }));
+    expect(onChange).toHaveBeenCalledWith([1, 2, 3]);
+    // The panel was read again and that inbound is gone: the list must not stay filtered on nothing.
+    rerender(<GroupList groups={[group(1, 'ws-80')]} values={[1]} onChange={onChange} />);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+    expect(screen.queryByRole('combobox')).toBeNull(); // one inbound is nothing to filter by
+  });
+
   it('clears the search on Escape before the drawer behind is asked to close', async () => {
     const onClose = vi.fn();
     render(

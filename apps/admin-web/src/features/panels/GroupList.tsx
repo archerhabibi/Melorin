@@ -184,6 +184,7 @@ export function GroupList({
   const [query, setQuery] = useState('');
   // «Only the chosen ones»: what was ticked when it was turned on, so unticking a row does not make it vanish.
   const [kept, setKept] = useState<number[] | null>(null);
+  const [wanted, setInbound] = useState(''); // the inbound filter
   const anchor = useRef<number | null>(null); // the row clicked last: where a Shift range starts
   // A Persian keyboard types Persian digits; ids and ports are Latin.
   const q = toEn(query).trim().toLowerCase().replace(/^#/, '');
@@ -194,10 +195,17 @@ export function GroupList({
     String(g.id) === q ||
     (!!byInbound && !!g.inbound_tags?.some((t) => t.toLowerCase().includes(byInbound)));
   const chosen = sorted.filter((g) => values.includes(g.id));
-  const pool = kept ? sorted.filter((g) => kept.includes(g.id) || values.includes(g.id)) : sorted;
+  // How many groups each inbound has, so one inbound's groups can be listed (and taken) at once.
+  const counts = new Map<string, number>();
+  for (const g of groups) for (const t of new Set(g.inbound_tags || [])) counts.set(t, (counts.get(t) || 0) + 1);
+  const options = [...counts.keys()].sort(collator.compare);
+  const inbound = counts.has(wanted) ? wanted : ''; // a fresh reading of the panel may no longer have it
+  const pool = sorted.filter(
+    (g) => (!kept || kept.includes(g.id) || values.includes(g.id)) && (!inbound || g.inbound_tags?.includes(inbound)),
+  );
   const shown = q ? pool.filter(matches) : pool;
   // While the list shows only a part, the bulk buttons act on that part and say how many rows they mean.
-  const narrowed = !!q || !!kept;
+  const narrowed = !!q || !!kept || !!inbound;
   const missing = values.filter((id) => !groups.some((g) => g.id === id));
   const off = chosen.filter((g) => g.disabled);
   const inbounds = reachedInbounds(groups, values);
@@ -222,7 +230,7 @@ export function GroupList({
   const without = (ids: number[]) => onChange(values.filter((x) => !ids.includes(x)));
   const clear = () => {
     without(toRemove);
-    if (!q) setKept(null); // nothing is left to show in «only the chosen ones»
+    if (!q && !inbound) setKept(null); // nothing is left to show in «only the chosen ones»
   };
 
   if (!groups.length && !missing.length)
@@ -237,7 +245,7 @@ export function GroupList({
           />
           <input
             type="search"
-            className="inp !pr-9"
+            className="inp h-10 !pr-9"
             aria-label="جست‌وجوی گروه"
             placeholder="جست‌وجوی نام، شناسه یا inbound"
             value={query}
@@ -251,6 +259,21 @@ export function GroupList({
             }}
           />
         </div>
+        {options.length > 1 && (
+          <select
+            className="inp h-10 !py-0 basis-full sm:!w-auto sm:max-w-[45%] sm:basis-auto"
+            aria-label="فیلتر بر اساس inbound"
+            value={inbound}
+            onChange={(e) => setInbound(e.target.value)}
+          >
+            <option value="">همه‌ی inboundها</option>
+            {options.map((t) => (
+              <option key={t} value={t}>
+                {`\u2068${t}\u2069 — ${num(counts.get(t))} گروه`}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <span role="status" className="text-xs font-bold">
@@ -286,7 +309,7 @@ export function GroupList({
             key={g.id}
             group={g}
             on={values.includes(g.id)}
-            match={byInbound}
+            match={inbound.toLowerCase() || byInbound}
             onToggle={(range) => toggle(g.id, range)}
           />
         ))}
