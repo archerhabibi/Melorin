@@ -22,6 +22,7 @@ release-oriented summary. Until v0.1.0 the project was pre-release and breaking 
 - Escape in the group search clears the search; it no longer asks to close the form and lose the choice.
 - The location field of a destination no longer draws its pin icon over the text.
 - Typing group or template ids by hand takes Persian digits, and a pasted list (`1, 2, 3`, or one per line) is no longer glued into a single wrong id.
+- In the dark theme, the admin's checkboxes, drop-down menus and scrollbars are now dark; unchecked boxes no longer show as bright white squares.
 
 ## [0.3.0] - 2026-12-24
 
