@@ -10,10 +10,12 @@ release-oriented summary. Until v0.1.0 the project was pre-release and breaking 
 - Choose PasarGuard groups by name, with search, select all and each group's users, hosts and inbounds: while adding or editing a panel, in the server form and in the setup wizard. Numeric ids can still be typed when the panel cannot be read.
 - Server cards name their PasarGuard groups or template (`VIP1, VIP2, VIP10` and a count of the rest) instead of numeric ids; so does the account detail.
 - The server wizard also marks the groups that the panel's default destination already sells on.
+- A panel with no destination yet offers the wizard on its card, so one destination per group needs no first manual destination.
 
 ### Fixed
 - PasarGuard groups made of single hosts (`host_ids`, no `inbound_tags`) are no longer treated as serving nothing, which blocked sales to them.
 - A pasted PasarGuard dashboard address or API key is accepted as copied.
+- Clicking the already open type tab of a destination no longer empties the chosen groups or resets the template.
 
 ## [0.3.0] - 2026-12-24
 
