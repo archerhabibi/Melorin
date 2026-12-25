@@ -77,7 +77,7 @@ export function reachedInbounds(groups: GroupItem[], ids: number[]) {
 
 // A panel may have dozens of groups: cards flow into as many columns as fit, one on a phone.
 const listClass =
-  'grid max-h-96 grid-cols-[repeat(auto-fill,minmax(min(16rem,100%),1fr))] content-start gap-1.5 overflow-y-auto rounded-xl border border-[var(--ln)] p-1.5';
+  'grid max-h-[min(30rem,60dvh)] grid-cols-[repeat(auto-fill,minmax(min(16rem,100%),1fr))] content-start gap-1.5 overflow-y-auto rounded-xl border border-[var(--ln)] p-1.5';
 const rowClass = (on: boolean) =>
   `flex h-full cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--ac)] ${on ? 'border-[var(--ac)] bg-[var(--acb)]' : 'border-[var(--ln)] hover:bg-[var(--sf2)]'}`;
 
@@ -182,6 +182,8 @@ export function GroupList({
   eligible?: (g: GroupItem) => boolean;
 }) {
   const [query, setQuery] = useState('');
+  // «Only the chosen ones»: what was ticked when it was turned on, so unticking a row does not make it vanish.
+  const [kept, setKept] = useState<number[] | null>(null);
   const anchor = useRef<number | null>(null); // the row clicked last: where a Shift range starts
   // A Persian keyboard types Persian digits; ids and ports are Latin.
   const q = toEn(query).trim().toLowerCase().replace(/^#/, '');
@@ -191,8 +193,11 @@ export function GroupList({
     toEn(g.name).toLowerCase().includes(q) ||
     String(g.id) === q ||
     (!!byInbound && !!g.inbound_tags?.some((t) => t.toLowerCase().includes(byInbound)));
-  const shown = q ? sorted.filter(matches) : sorted;
   const chosen = sorted.filter((g) => values.includes(g.id));
+  const pool = kept ? sorted.filter((g) => kept.includes(g.id) || values.includes(g.id)) : sorted;
+  const shown = q ? pool.filter(matches) : pool;
+  // While the list shows only a part, the bulk buttons act on that part and say how many rows they mean.
+  const narrowed = !!q || !!kept;
   const missing = values.filter((id) => !groups.some((g) => g.id === id));
   const off = chosen.filter((g) => g.disabled);
   const inbounds = reachedInbounds(groups, values);
@@ -201,6 +206,7 @@ export function GroupList({
   const hosts = new Set(active.flatMap((g) => g.host_ids || [])).size;
   const onlyHosts = active.length > 0 && active.every((g) => g.host_ids?.length);
   const toAdd = shown.filter((g) => eligible(g) && !values.includes(g.id)).map((g) => g.id);
+  const toRemove = narrowed ? shown.filter((g) => values.includes(g.id)).map((g) => g.id) : values;
   // A click flips one row. With Shift, every row from the previous click to this one takes the same state.
   const toggle = (id: number, range: boolean) => {
     const on = !values.includes(id);
@@ -214,6 +220,10 @@ export function GroupList({
     onChange(on ? [...values, ...ids.filter((x) => !values.includes(x))] : values.filter((x) => !ids.includes(x)));
   };
   const without = (ids: number[]) => onChange(values.filter((x) => !ids.includes(x)));
+  const clear = () => {
+    without(toRemove);
+    if (!q) setKept(null); // nothing is left to show in «only the chosen ones»
+  };
 
   if (!groups.length && !missing.length)
     return <Empty>این پنل هنوز گروهی ندارد. در پاسارگارد از بخش Groups یک گروه بسازید و دوباره دریافت کنید.</Empty>;
@@ -241,23 +251,33 @@ export function GroupList({
             }}
           />
         </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span role="status" className="text-xs font-bold">
+          {num(values.length - missing.length)} از {num(groups.length)} انتخاب شده
+        </span>
         <button
           type="button"
-          className="btn btn-g flex-1 !py-2 sm:flex-none"
-          disabled={!toAdd.length}
-          onClick={() => onChange([...values, ...toAdd])}
+          className={`btn btn-g !py-1 !text-[11px] ${kept ? '!border-[var(--ac)] !bg-[var(--acb)]' : ''}`}
+          aria-pressed={!!kept}
+          disabled={!kept && !chosen.length}
+          onClick={() => setKept(kept ? null : values)}
         >
-          {/* While searching it adds only what is shown, so it says how many instead of «all». */}
-          {!q ? selectAll : toAdd.length ? `انتخاب ${num(toAdd.length)} نتیجه` : 'انتخاب نتایج'}
+          فقط انتخاب‌شده‌ها
         </button>
-        <button
-          type="button"
-          className="btn btn-g flex-1 !py-2 sm:flex-none"
-          disabled={!values.length}
-          onClick={() => onChange([])}
-        >
-          هیچ‌کدام
-        </button>
+        <span className="ms-auto flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn btn-g"
+            disabled={!toAdd.length}
+            onClick={() => onChange([...values, ...toAdd])}
+          >
+            {!narrowed ? selectAll : toAdd.length ? `انتخاب ${num(toAdd.length)} نتیجه` : 'انتخاب نتایج'}
+          </button>
+          <button type="button" className="btn btn-g" disabled={!toRemove.length} onClick={clear}>
+            {!narrowed ? 'هیچ‌کدام' : toRemove.length ? `حذف ${num(toRemove.length)} نتیجه` : 'حذف نتایج'}
+          </button>
+        </span>
       </div>
 
       <ul aria-label="گروه‌های پنل" className={listClass}>
@@ -279,53 +299,48 @@ export function GroupList({
         </p>
       )}
 
-      <div className="rounded-xl bg-[var(--sf2)] p-3" aria-live="polite">
-        {values.length ? (
-          <>
-            <div className="flex max-h-24 flex-wrap items-center gap-1.5 overflow-y-auto">
-              <b className="text-xs">{num(values.length)} گروه انتخاب شده</b>
-              {chosen.map((g) => (
-                <button
-                  key={g.id}
-                  type="button"
-                  className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-[var(--ac)] px-2.5 py-0.5 text-xs font-bold"
-                  aria-label={`حذف گروه ${g.name}`}
-                  onClick={() => without([g.id])}
-                >
-                  <bdi className="min-w-0 truncate">{g.name}</bdi>
-                  <X size={12} className="shrink-0" />
-                </button>
-              ))}
-            </div>
-            {reach && detailsAvailable && chosen.length > 0 && (
-              <div className="mt-2.5 border-t border-[var(--ln)] pt-2.5 text-[11px] leading-5 text-[var(--mu)]">
-                {inbounds.length ? (
-                  <>
-                    <span>
-                      {onlyHosts
-                        ? `اکانت‌های جدید ${num(hosts)} هاست روی این ${num(inbounds.length)} inbound می‌گیرند:`
-                        : `اکانت‌های جدید به این ${num(inbounds.length)} inbound دسترسی می‌گیرند:`}
-                    </span>
-                    <span className="mt-1.5 flex flex-wrap gap-1">
-                      {inbounds.map((t) => (
-                        <Tag key={t}>{t}</Tag>
-                      ))}
-                    </span>
-                  </>
-                ) : hosts ? (
-                  <span>اکانت‌های جدید به {num(hosts)} هاست انتخاب‌شده‌ی این گروه‌ها دسترسی می‌گیرند.</span>
-                ) : (
-                  <span className="text-[var(--wn)]">
-                    این انتخاب هیچ inbound فعالی ندارد؛ اکانت ساخته‌شده سرویسی نمی‌گیرد.
+      {chosen.length > 0 && (
+        <div className="rounded-xl bg-[var(--sf2)] p-3">
+          <div className="flex max-h-24 flex-wrap items-center gap-1.5 overflow-y-auto">
+            {chosen.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-[var(--ac)] px-2.5 py-0.5 text-xs font-bold"
+                aria-label={`حذف گروه ${g.name}`}
+                onClick={() => without([g.id])}
+              >
+                <bdi className="min-w-0 truncate">{g.name}</bdi>
+                <X size={12} className="shrink-0" />
+              </button>
+            ))}
+          </div>
+          {reach && detailsAvailable && (
+            <div className="mt-2.5 border-t border-[var(--ln)] pt-2.5 text-[11px] leading-5 text-[var(--mu)]">
+              {inbounds.length ? (
+                <>
+                  <span>
+                    {onlyHosts
+                      ? `اکانت‌های جدید ${num(hosts)} هاست روی این ${num(inbounds.length)} inbound می‌گیرند:`
+                      : `اکانت‌های جدید به این ${num(inbounds.length)} inbound دسترسی می‌گیرند:`}
                   </span>
-                )}
-              </div>
-            )}
-          </>
-        ) : (
-          <p className="text-xs text-[var(--mu)]">هنوز گروهی انتخاب نشده است.</p>
-        )}
-      </div>
+                  <span className="mt-1.5 flex flex-wrap gap-1">
+                    {inbounds.map((t) => (
+                      <Tag key={t}>{t}</Tag>
+                    ))}
+                  </span>
+                </>
+              ) : hosts ? (
+                <span>اکانت‌های جدید به {num(hosts)} هاست انتخاب‌شده‌ی این گروه‌ها دسترسی می‌گیرند.</span>
+              ) : (
+                <span className="text-[var(--wn)]">
+                  این انتخاب هیچ inbound فعالی ندارد؛ اکانت ساخته‌شده سرویسی نمی‌گیرد.
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {missing.length > 0 && (
         <Notice>

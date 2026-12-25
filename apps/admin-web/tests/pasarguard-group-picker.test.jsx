@@ -205,6 +205,38 @@ describe('PasarGuard group picker', () => {
     expect(screen.queryByText(/هیچ inbound فعالی ندارد/)).toBeNull();
   });
 
+  it('counts the choice, shows only the chosen rows and clears just what is shown', async () => {
+    const changed = vi.fn();
+    function Stateful() {
+      const [values, setValues] = useState([1, 2]);
+      const groups = [1, 2, 3].map((n) => ({ id: n, name: `VIP${n}` }));
+      return <GroupList groups={groups} values={values} onChange={(v) => (setValues(v), changed(v))} />;
+    }
+    render(<Stateful />);
+    expect(screen.getByRole('status').textContent).toBe('۲ از ۳ انتخاب شده');
+
+    const only = screen.getByRole('button', { name: 'فقط انتخاب‌شده‌ها' });
+    await userEvent.click(only);
+    expect(only.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    await userEvent.click(screen.getByRole('checkbox', { name: /VIP2/ }));
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2); // unticked by mistake: still there to tick again
+    await userEvent.click(screen.getByRole('checkbox', { name: /VIP2/ }));
+    await userEvent.click(only);
+
+    // Searching narrows the bulk clear: the choice hidden by the search stays.
+    await userEvent.type(screen.getByLabelText('جست‌وجوی گروه'), 'VIP2');
+    expect(screen.queryByRole('button', { name: 'هیچ‌کدام' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'حذف ۱ نتیجه' }));
+    expect(changed).toHaveBeenLastCalledWith([1]);
+    await userEvent.clear(screen.getByLabelText('جست‌وجوی گروه'));
+    await userEvent.click(only);
+    await userEvent.click(screen.getByRole('button', { name: 'حذف ۱ نتیجه' }));
+    expect(changed).toHaveBeenLastCalledWith([]);
+    expect(only.getAttribute('aria-pressed')).toBe('false'); // an emptied view turns itself off
+    expect(screen.getAllByRole('checkbox')).toHaveLength(3);
+  });
+
   it('clears the search on Escape before the drawer behind is asked to close', async () => {
     const onClose = vi.fn();
     render(
