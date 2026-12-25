@@ -76,8 +76,10 @@ export function reachedInbounds(groups: GroupItem[], ids: number[]) {
 }
 
 // A panel may have dozens of groups: cards flow into as many columns as fit, one on a phone.
-const listClass =
-  'grid max-h-[min(30rem,60dvh)] grid-cols-[repeat(auto-fill,minmax(min(16rem,100%),1fr))] content-start gap-1.5 overflow-y-auto rounded-xl border border-[var(--ln)] p-1.5';
+const scrollClass = 'max-h-[min(30rem,60dvh)] overflow-y-auto rounded-xl border border-[var(--ln)] p-1.5';
+const listClass = `grid grid-cols-[repeat(auto-fill,minmax(min(16rem,100%),1fr))] content-start gap-1.5 ${scrollClass}`;
+// Compact tiles: the width comes from the names, and the list grows with the form instead of scrolling inside it.
+const tilesClass = 'grid grid-cols-[repeat(auto-fill,minmax(min(var(--tile),100%),1fr))] content-start gap-1.5';
 const rowClass = (on: boolean) =>
   `flex h-full cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--ac)] ${on ? 'border-[var(--ac)] bg-[var(--acb)]' : 'border-[var(--ln)] hover:bg-[var(--sf2)]'}`;
 
@@ -85,6 +87,87 @@ const rowClass = (on: boolean) =>
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const byName = <T extends { id: number; name: string }>(items: T[]) =>
   [...items].sort((a, b) => collator.compare(a.name, b.name) || a.id - b.id);
+
+// A handful of groups read well as cards. From here on the admin is looking for names, and they should all fit.
+const COMPACT_FROM = 9;
+const CHIPS = 8; // chosen names shown before «و N مورد دیگر»
+// Beyond this even the compact tiles would push the rest of the form too far down, so the list scrolls by itself.
+const CAP_FROM = 97;
+const VIEWS = [
+  ['compact', 'فشرده'],
+  ['detail', 'جزئیات'],
+] as const;
+type View = (typeof VIEWS)[number][0];
+const VIEW_KEY = 'melorin:group-view';
+const savedView = () => {
+  try {
+    const v = localStorage.getItem(VIEW_KEY);
+    return VIEWS.find(([id]) => id === v)?.[0];
+  } catch {
+    return undefined; // storage may be blocked; the default view still works
+  }
+};
+const saveView = (v: View) => {
+  try {
+    localStorage.setItem(VIEW_KEY, v);
+  } catch {
+    // only a convenience: the choice then lasts as long as the form
+  }
+};
+
+/** A row is a label around its checkbox: with Shift, a click anywhere on it takes a range. */
+const rangeClick = (onToggle: (range: boolean) => void) => ({
+  onMouseDown: (e: React.MouseEvent) => e.shiftKey && e.preventDefault(), // picking a range must not select text
+  onClick: (e: React.MouseEvent) => {
+    // Not every browser passes a Shift-click on a label on to its checkbox.
+    if (!e.shiftKey || (e.target as HTMLElement).tagName === 'INPUT') return;
+    e.preventDefault();
+    onToggle(true);
+  },
+});
+
+/** The compact row: name first, #id under it, and only what needs attention next to the id. */
+function GroupTile({ group, on, onToggle }: { group: GroupItem; on: boolean; onToggle: (range: boolean) => void }) {
+  const health = group.disabled ? undefined : HEALTH[group.health?.status || ''];
+  const used = !!(group.used_by?.length || group.default_of?.length);
+  const note = group.disabled
+    ? ['غیرفعال', 'font-bold text-[var(--wn)]']
+    : health
+      ? [health[0], 'font-bold text-[var(--wn)]']
+      : used
+        ? ['دارای مقصد', '']
+        : null;
+  // Everything the card would say, for a pointer; touch screens switch to «جزئیات» instead.
+  const details = [
+    group.name,
+    group.inbound_tags?.join(', '),
+    group.host_ids?.length ? `${num(group.host_ids.length)} هاست` : '',
+    group.total_users != null ? `${num(group.total_users)} کاربر` : '',
+    group.used_by?.length ? usedText(group.used_by) : '',
+    group.default_of?.length ? usedText(group.default_of, 'در مقصد پیش‌فرض') : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+  return (
+    <li className="min-w-0">
+      <label className={`${rowClass(on)} !items-center !gap-2 !px-2 !py-1.5`} title={details} {...rangeClick(onToggle)}>
+        <input
+          type="checkbox"
+          className="h-4 w-4 shrink-0 accent-[var(--ac)]"
+          checked={on}
+          onChange={(e) => onToggle(!!(e.nativeEvent as MouseEvent).shiftKey)}
+        />
+        <span className="min-w-0 flex-1">
+          <bdi className="block truncate text-[13px] leading-5 font-extrabold text-[var(--tx)]">{group.name}</bdi>
+          <span className="flex min-w-0 items-center gap-1.5 text-[10px] leading-4 text-[var(--mu)]">
+            <bdi dir="ltr">#{group.id}</bdi>
+            {note && <span className={`truncate ${note[1]}`}>{note[0]}</span>}
+          </span>
+        </span>
+      </label>
+    </li>
+  );
+}
 
 /** Name, #id and state of one row; the same for groups and templates. */
 function Title({ item }: { item: GroupItem | TemplateItem }) {
@@ -121,16 +204,7 @@ function GroupRow({
   const reason = !group.disabled && HEALTH[group.health?.status || ''] ? group.health?.reasons?.[0] : undefined;
   return (
     <li>
-      <label
-        className={rowClass(on)}
-        onMouseDown={(e) => e.shiftKey && e.preventDefault()} // picking a range must not select text
-        onClick={(e) => {
-          // Not every browser passes a Shift-click on a label on to its checkbox.
-          if (!e.shiftKey || (e.target as HTMLElement).tagName === 'INPUT') return;
-          e.preventDefault();
-          onToggle(true);
-        }}
-      >
+      <label className={rowClass(on)} {...rangeClick(onToggle)}>
         <input
           type="checkbox"
           className="mt-1 h-4 w-4 shrink-0 accent-[var(--ac)]"
@@ -182,10 +256,17 @@ export function GroupList({
   eligible?: (g: GroupItem) => boolean;
 }) {
   const [query, setQuery] = useState('');
+  const [allChips, setAllChips] = useState(false);
   // «Only the chosen ones»: what was ticked when it was turned on, so unticking a row does not make it vanish.
   const [kept, setKept] = useState<number[] | null>(null);
   const [wanted, setInbound] = useState(''); // the inbound filter
   const anchor = useRef<number | null>(null); // the row clicked last: where a Shift range starts
+  const [picked, setPicked] = useState(savedView);
+  const view = picked || (groups.length >= COMPACT_FROM ? 'compact' : 'detail');
+  const compact = view === 'compact';
+  const capped = !compact || groups.length >= CAP_FROM;
+  // The tile is as wide as the longest name needs: «VIP12» gives three columns even on a phone.
+  const tile = Math.min(18, Math.max(6, Math.max(0, ...groups.map((g) => g.name.length)) * 0.62 + 2.75));
   // A Persian keyboard types Persian digits; ids and ports are Latin.
   const q = toEn(query).trim().toLowerCase().replace(/^#/, '');
   const byInbound = q.length >= 3 ? q : ''; // one or two characters would match nearly every inbound
@@ -238,7 +319,9 @@ export function GroupList({
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative basis-full sm:min-w-[10rem] sm:flex-1 sm:basis-0">
+        <div
+          className={`relative sm:min-w-[10rem] sm:flex-1 sm:basis-0 ${options.length > 1 ? 'basis-full' : 'flex-1 basis-0'}`}
+        >
           <Search
             size={14}
             className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[var(--mu)]"
@@ -247,7 +330,7 @@ export function GroupList({
             type="search"
             className="inp h-10 !pr-9"
             aria-label="جست‌وجوی گروه"
-            placeholder="جست‌وجوی نام، شناسه یا inbound"
+            placeholder="نام، شناسه یا inbound"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -261,7 +344,7 @@ export function GroupList({
         </div>
         {options.length > 1 && (
           <select
-            className="inp h-10 !py-0 basis-full sm:!w-auto sm:max-w-[45%] sm:basis-auto"
+            className="inp h-10 !py-0 min-w-0 flex-1 basis-0 sm:!w-auto sm:max-w-[40%] sm:flex-none sm:basis-auto"
             aria-label="فیلتر بر اساس inbound"
             value={inbound}
             onChange={(e) => setInbound(e.target.value)}
@@ -274,47 +357,81 @@ export function GroupList({
             ))}
           </select>
         )}
+        {groups.length > 2 && (
+          <span
+            role="group"
+            aria-label="نمای فهرست"
+            className="ms-auto inline-flex h-10 overflow-hidden rounded-lg border border-[var(--ln)]"
+          >
+            {VIEWS.map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={`px-2.5 text-[11px] font-bold ${view === id ? 'bg-[var(--acb)] text-[var(--tx)]' : 'text-[var(--mu)] hover:bg-[var(--sf2)]'}`}
+                aria-pressed={view === id}
+                onClick={() => {
+                  setPicked(id);
+                  saveView(id);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </span>
+        )}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <span role="status" className="text-xs font-bold">
-          {num(values.length - missing.length)} از {num(groups.length)} انتخاب شده
-        </span>
-        <button
-          type="button"
-          className={`btn btn-g !py-1 !text-[11px] ${kept ? '!border-[var(--ac)] !bg-[var(--acb)]' : ''}`}
-          aria-pressed={!!kept}
-          disabled={!kept && !chosen.length}
-          onClick={() => setKept(kept ? null : values)}
+      <div className="space-y-2.5">
+        <div
+          className={`flex flex-wrap items-center gap-2 ${capped ? '' : 'sticky -top-4 z-10 -my-1 bg-[var(--sf)] py-2 sm:-top-5'}`}
         >
-          فقط انتخاب‌شده‌ها
-        </button>
-        <span className="ms-auto flex flex-wrap gap-2">
+          <span role="status" className="text-xs font-bold">
+            {num(values.length - missing.length)} از {num(groups.length)} انتخاب شده
+          </span>
           <button
             type="button"
-            className="btn btn-g"
-            disabled={!toAdd.length}
-            onClick={() => onChange([...values, ...toAdd])}
+            className={`btn btn-g !py-1 !text-[11px] [@media(pointer:coarse)]:!min-h-9 ${kept ? '!border-[var(--ac)] !bg-[var(--acb)]' : ''}`}
+            aria-pressed={!!kept}
+            disabled={!kept && !chosen.length}
+            onClick={() => setKept(kept ? null : values)}
           >
-            {!narrowed ? selectAll : toAdd.length ? `انتخاب ${num(toAdd.length)} نتیجه` : 'انتخاب نتایج'}
+            فقط انتخاب‌شده‌ها
           </button>
-          <button type="button" className="btn btn-g" disabled={!toRemove.length} onClick={clear}>
-            {!narrowed ? 'هیچ‌کدام' : toRemove.length ? `حذف ${num(toRemove.length)} نتیجه` : 'حذف نتایج'}
-          </button>
-        </span>
-      </div>
+          <span className="ms-auto flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn btn-g"
+              disabled={!toAdd.length}
+              onClick={() => onChange([...values, ...toAdd])}
+            >
+              {!narrowed ? selectAll : toAdd.length ? `انتخاب ${num(toAdd.length)} نتیجه` : 'انتخاب نتایج'}
+            </button>
+            <button type="button" className="btn btn-g" disabled={!toRemove.length} onClick={clear}>
+              {!narrowed ? 'هیچ‌کدام' : toRemove.length ? `حذف ${num(toRemove.length)} نتیجه` : 'حذف نتایج'}
+            </button>
+          </span>
+        </div>
 
-      <ul aria-label="گروه‌های پنل" className={listClass}>
-        {shown.map((g) => (
-          <GroupRow
-            key={g.id}
-            group={g}
-            on={values.includes(g.id)}
-            match={inbound.toLowerCase() || byInbound}
-            onToggle={(range) => toggle(g.id, range)}
-          />
-        ))}
-        {!shown.length && <li className="p-4 text-center text-xs text-[var(--mu)]">گروهی پیدا نشد.</li>}
-      </ul>
+        <ul
+          aria-label="گروه‌های پنل"
+          className={compact ? `${tilesClass} ${capped ? scrollClass : ''}` : listClass}
+          style={compact ? ({ '--tile': `${tile}rem` } as React.CSSProperties) : undefined}
+        >
+          {shown.map((g) =>
+            compact ? (
+              <GroupTile key={g.id} group={g} on={values.includes(g.id)} onToggle={(range) => toggle(g.id, range)} />
+            ) : (
+              <GroupRow
+                key={g.id}
+                group={g}
+                on={values.includes(g.id)}
+                match={inbound.toLowerCase() || byInbound}
+                onToggle={(range) => toggle(g.id, range)}
+              />
+            ),
+          )}
+          {!shown.length && <li className="col-span-full p-4 text-center text-xs text-[var(--mu)]">گروهی پیدا نشد.</li>}
+        </ul>
+      </div>
       {shown.length > 2 && (
         // A keyboard shortcut: not mentioned on a touch screen.
         <p className="hidden text-[11px] text-[var(--mu)] [@media(pointer:fine)]:block">
@@ -324,12 +441,12 @@ export function GroupList({
 
       {chosen.length > 0 && (
         <div className="rounded-xl bg-[var(--sf2)] p-3">
-          <div className="flex max-h-24 flex-wrap items-center gap-1.5 overflow-y-auto">
-            {chosen.map((g) => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(allChips ? chosen : chosen.slice(0, CHIPS)).map((g) => (
               <button
                 key={g.id}
                 type="button"
-                className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-[var(--ac)] px-2.5 py-0.5 text-xs font-bold"
+                className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-[var(--ac)] px-2.5 py-0.5 text-xs font-bold min-h-7 [@media(pointer:coarse)]:min-h-9"
                 aria-label={`حذف گروه ${g.name}`}
                 onClick={() => without([g.id])}
               >
@@ -337,6 +454,16 @@ export function GroupList({
                 <X size={12} className="shrink-0" />
               </button>
             ))}
+            {chosen.length > CHIPS && (
+              <button
+                type="button"
+                className="px-1.5 py-0.5 text-xs font-bold underline"
+                aria-expanded={allChips}
+                onClick={() => setAllChips(!allChips)}
+              >
+                {allChips ? 'نمایش کمتر' : `و ${num(chosen.length - CHIPS)} مورد دیگر`}
+              </button>
+            )}
           </div>
           {reach && detailsAvailable && (
             <div className="mt-2.5 border-t border-[var(--ln)] pt-2.5 text-[11px] leading-5 text-[var(--mu)]">

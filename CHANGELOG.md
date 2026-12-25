@@ -9,6 +9,7 @@ release-oriented summary. Until v0.1.0 the project was pre-release and breaking 
 ### Added
 - Choose PasarGuard groups by name, with search, select all and each group's users, hosts and inbounds: while adding or editing a panel, in the server form and in the setup wizard. Numeric ids can still be typed when the panel cannot be read.
 - In that list, search also finds groups by inbound name (Persian digits work), an inbound filter lists one inbound's groups with their count, and Shift-click takes a whole range.
+- From nine groups on, the list is a compact grid of name tiles sized by the longest name, so dozens of groups fit on one screen; a switch brings back the detailed cards and the browser remembers it. The count and bulk buttons stay on screen while scrolling, and the chosen names fold after eight.
 - The list counts the choice (`10 of 48`) and can show only the chosen groups; while it is narrowed, the bulk buttons select or clear just the rows on screen.
 - Server cards name their PasarGuard groups or template (`VIP1, VIP2, VIP10` and a count of the rest) instead of numeric ids; so does the account detail.
 - The server wizard also marks the groups that the panel's default destination already sells on.
@@ -23,6 +24,7 @@ release-oriented summary. Until v0.1.0 the project was pre-release and breaking 
 - The location field of a destination no longer draws its pin icon over the text.
 - Typing group or template ids by hand takes Persian digits, and a pasted list (`1, 2, 3`, or one per line) is no longer glued into a single wrong id.
 - In the dark theme, the admin's checkboxes, drop-down menus and scrollbars are now dark; unchecked boxes no longer show as bright white squares.
+- A panel's templates tab shows how a template differs from its package in gigabytes, days and group names, not raw bytes, seconds and ids.
 
 ## [0.3.0] - 2026-12-24
 

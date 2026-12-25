@@ -281,6 +281,41 @@ describe('PasarGuard group picker', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
+  const many = Array.from({ length: 12 }, (_, i) => ({
+    id: i + 1,
+    name: `VIP${i + 1}`,
+    disabled: i === 2,
+    total_users: 1,
+    inbound_tags: [`ws-${i + 1}`],
+  }));
+
+  it('shows many groups as compact name tiles, and remembers a switch to details', async () => {
+    const tile = () => screen.getByRole('checkbox', { name: /VIP12/ }).closest('label');
+    const first = render(<GroupList groups={many} values={[]} onChange={vi.fn()} />);
+    // Name and id only; the rest of the card waits in the tooltip.
+    expect(tile().textContent).toBe('VIP12#12');
+    expect(tile().title).toContain('ws-12');
+    expect(screen.getByRole('checkbox', { name: /VIP3#/ }).closest('label').textContent).toContain('غیرفعال');
+    expect(screen.getByRole('button', { name: 'فشرده' }).getAttribute('aria-pressed')).toBe('true');
+
+    await userEvent.click(screen.getByRole('button', { name: 'جزئیات' }));
+    expect(tile().textContent).toContain('ws-12');
+    first.unmount();
+    render(<GroupList groups={many} values={[]} onChange={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'جزئیات' }).getAttribute('aria-pressed')).toBe('true');
+    localStorage.clear();
+  });
+
+  it('keeps a long choice short, and opens it on request', async () => {
+    const onChange = vi.fn();
+    render(<GroupList groups={many} values={many.map((g) => g.id)} onChange={onChange} />);
+    expect(screen.getAllByRole('button', { name: /^حذف گروه/ })).toHaveLength(8);
+    await userEvent.click(screen.getByRole('button', { name: 'و ۴ مورد دیگر' }));
+    expect(screen.getAllByRole('button', { name: /^حذف گروه/ })).toHaveLength(12);
+    await userEvent.click(screen.getByRole('button', { name: 'حذف گروه VIP12' }));
+    expect(onChange).toHaveBeenCalledWith(many.map((g) => g.id).slice(0, 11));
+  });
+
   it('keeps manual entry available when the panel cannot be read', async () => {
     mockApi(() => json({ error: { code: 'PANEL_UNREACHABLE', message: 'پنل در دسترس نیست.' } }, 502));
     render(<PasarguardScope api={api} panel={STORED} f={EDITED} withCreds={false} set={() => vi.fn()} />);

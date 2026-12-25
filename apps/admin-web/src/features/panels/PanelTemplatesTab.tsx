@@ -4,11 +4,21 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle, Loader, RefreshCw } from 'lucide-react';
 import { confirmDialog } from '../../shared/ui.tsx';
 import { getJson, typedClient } from '../../api/api.ts';
+import { num } from '../../shared/kitFormat.ts';
 import type { Json, Rec, Toast } from '../../shared/types.ts';
 
 const DRIFT_LABEL: Rec = { data_limit: 'حجم', expire_duration: 'مدت', group_ids: 'گروه‌ها' };
-const driftText = (k: Json, v: Json) =>
-  `${DRIFT_LABEL[k] || k}: پکیج ${JSON.stringify(v.package)} ← پنل ${JSON.stringify(v.panel)}`;
+const GIB = 1024 ** 3;
+// The API compares what the panel stores (bytes, seconds, group ids); the admin reads package terms.
+function driftValue(key: string, value: Json, names: Rec) {
+  if (key === 'data_limit') return value ? `${num(value / GIB)} گیگابایت` : 'نامحدود';
+  if (key === 'expire_duration') return value ? `${num(value / 86400)} روز` : 'بدون انقضا';
+  if (key !== 'group_ids') return JSON.stringify(value);
+  // Names are usually Latin: isolate each one so it cannot reorder the Persian sentence around it.
+  return value.map((id: number) => `\u2068${names[id] || `#${id}`}\u2069`).join('، ') || 'بدون گروه';
+}
+const driftText = (k: string, v: Json, names: Rec) =>
+  `${DRIFT_LABEL[k] || k}: پکیج ${driftValue(k, v.package, names)} ← پنل ${driftValue(k, v.panel, names)}`;
 
 export default function PanelTemplatesTab({
   api,
@@ -183,7 +193,7 @@ export default function PanelTemplatesTab({
             )}
             {drift.map(([k, v]) => (
               <div key={k} className="text-xs text-[var(--wn)]">
-                اختلاف — {driftText(k, v)}
+                اختلاف — {driftText(k, v, data.group_names || {})}
               </div>
             ))}
           </article>

@@ -128,6 +128,17 @@ async def _open(panel: Panel):
     return adapter
 
 
+async def _group_names(adapter) -> dict[str, str]:
+    """``{id: name}`` for the group ids a drift line shows. Best effort: without them the ids are shown."""
+    list_groups = getattr(adapter, "list_groups", None)  # optional on the adapter protocol
+    if list_groups is None:
+        return {}
+    try:
+        return {str(g["id"]): str(g["name"]) for g in await list_groups() if g.get("id") is not None and g.get("name")}
+    except PanelError:
+        return {}
+
+
 def _audit(session, action: str, *, admin_id, panel: Panel, product: Product | None, data: dict) -> None:
     audit.record(
         session,
@@ -170,6 +181,7 @@ async def overview(session: AsyncSession, panel: Panel) -> dict:
         else {}
     )
     remote: dict[int, dict] | None = None
+    group_names: dict[str, str] = {}
     error: str | None = None
     try:
         adapter = await _open(panel)
@@ -178,6 +190,9 @@ async def overview(session: AsyncSession, panel: Panel) -> dict:
     if adapter is not None:
         try:
             remote = {int(t["id"]): t for t in await adapter.list_templates() if isinstance(t, dict) and t.get("id") is not None}
+            # Groups can only differ where a mapped template has none (the package then expects the panel's default ones).
+            if any(r.remote_template_id in remote and not remote[r.remote_template_id].get("group_ids") for r in rows):
+                group_names = await _group_names(adapter)
         except PanelError as exc:
             error = _panel_error(exc).message
         finally:
@@ -201,7 +216,13 @@ async def overview(session: AsyncSession, panel: Panel) -> dict:
         items.append(entry)
     mapped = {r.remote_template_id for r in rows}
     unmapped = [{"id": tid, "name": t.get("name")} for tid, t in (remote or {}).items() if tid not in mapped]
-    return {"supported": error is None or remote is not None, "error": error, "mappings": items, "unmapped": unmapped}
+    return {
+        "supported": error is None or remote is not None,
+        "error": error,
+        "mappings": items,
+        "unmapped": unmapped,
+        "group_names": group_names,
+    }
 
 
 # ------------------------------------------------------------------------------------------------------------- writes
