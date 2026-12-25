@@ -53,7 +53,12 @@ export function PasarguardScope({
             {byGroup ? 'گروه‌هایی که اکانت روی آن‌ها ساخته می‌شود' : 'قالبی که اکانت از آن ساخته می‌شود'}
           </b>
           {data && (
-            <button type="button" className="btn btn-g !py-1 !text-xs" disabled={!ready || loading} onClick={load}>
+            <button
+              type="button"
+              className="btn btn-g !py-1 !text-xs [@media(pointer:coarse)]:!min-h-9"
+              disabled={!ready || loading}
+              onClick={load}
+            >
               <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
               دریافت دوباره
             </button>

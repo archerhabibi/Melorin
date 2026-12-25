@@ -389,7 +389,7 @@ export function GroupList({
           </span>
           <button
             type="button"
-            className={`btn btn-g !py-1 !text-[11px] ${kept ? '!border-[var(--ac)] !bg-[var(--acb)]' : ''}`}
+            className={`btn btn-g !py-1 !text-[11px] [@media(pointer:coarse)]:!min-h-9 ${kept ? '!border-[var(--ac)] !bg-[var(--acb)]' : ''}`}
             aria-pressed={!!kept}
             disabled={!kept && !chosen.length}
             onClick={() => setKept(kept ? null : values)}
@@ -446,7 +446,7 @@ export function GroupList({
               <button
                 key={g.id}
                 type="button"
-                className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-[var(--ac)] px-2.5 py-0.5 text-xs font-bold"
+                className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-[var(--ac)] px-2.5 py-0.5 text-xs font-bold min-h-7 [@media(pointer:coarse)]:min-h-9"
                 aria-label={`حذف گروه ${g.name}`}
                 onClick={() => without([g.id])}
               >
