@@ -6,6 +6,10 @@ release-oriented summary. Until v0.1.0 the project was pre-release and breaking 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+PasarGuard groups are chosen by name instead of typing numeric ids.
+
 ### Added
 - Choose PasarGuard groups by name, with search, select all and each group's users, hosts and inbounds: while adding or editing a panel, in the server form and in the setup wizard. Numeric ids can still be typed when the panel cannot be read.
 - In that list, search also finds groups by inbound name (Persian digits work), an inbound filter lists one inbound's groups with their count, and Shift-click takes a whole range.
