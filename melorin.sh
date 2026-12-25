@@ -504,7 +504,7 @@ apply_env() {
   if confirm "Apply now (recreate containers)?" y; then
     bk_locked bk_up_all --force-recreate && ok "Applied." || err "Apply failed; see: compose logs"
   else
-    warn "Not applied yet. Apply later: menu Services -> Restart all."
+    warn "Not applied yet. Apply later: menu Services -> Start / apply."
   fi
 }
 set_cors() { env_set MELORIN_CORS_ORIGINS "[\"https://$(env_get MELORIN_DOMAIN)\",\"https://$(env_get MELORIN_ADMIN_DOMAIN)\"]"; }
@@ -599,38 +599,6 @@ EOF
          compose exec api python -m melorin.cli reset-admin-password "$(env_get MELORIN_BOOTSTRAP_ADMIN_EMAIL)"
          pw=""; pause ;;
       3) compose exec -T api python -m melorin.cli disable-admin-ip-allowlist; pause ;;
-      0|"") return 0 ;;
-      *) warn "Invalid choice." ;;
-    esac
-  done
-}
-
-# ---------------------------------------------------------------- 5) Service
-service_menu() {
-  installed || { err "Not installed yet."; return 1; }
-  while true; do
-    banner
-    cat <<EOF
-  ${CB}Service${C0}
-   1) Status of containers
-   2) Start
-   3) Stop
-   4) Restart all
-   5) Restart one service
-   6) Logs (Ctrl-C to leave)
-   0) Back
-EOF
-    read -r -p "Select: " c || return 0
-    case "$c" in
-      1) compose ps; pause ;;
-      2) bk_locked bk_up_all && ok "Started."; pause ;;
-      3) confirm "Stop all services (the store goes offline)?" n && compose stop && ok "Stopped."; pause ;;
-      4) bk_locked bk_restart && ok "Restarted."; pause ;;
-      5|6) local svc
-         echo "Services: $(compose config --services 2>/dev/null | tr '\n' ' ')"
-         read -r -p "Service name (Enter = all): " svc || svc=""
-         if [ "$c" = 5 ]; then bk_locked bk_restart "$svc" && ok "Restarted."; pause
-         else compose logs --tail=150 -f ${svc:+"$svc"}; fi ;;
       0|"") return 0 ;;
       *) warn "Invalid choice." ;;
     esac

@@ -26,6 +26,7 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][A-Z0-9]|\x1b[=>78]")
 
 FAKE_DOCKER = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >>/tmp/docker.calls
+if [ -s /tmp/fail ] && [[ "$*" == *"$(cat /tmp/fail)"* ]]; then exit 1; fi
 case "$*" in
   *"ps --status running --services"*) cat /tmp/running 2>/dev/null ;;
   *"config --services"*) printf 'postgres\\nmigrate\\napi\\nworker\\ncaddy\\n' ;;
@@ -103,7 +104,7 @@ def setup():
 
 
 def reset(installed=True, running=("api", "worker", "caddy")):
-    for p in (CALLS, f"{APP}/.env", "/tmp/backups"):
+    for p in (CALLS, f"{APP}/.env", "/tmp/backups", "/tmp/fail"):
         if os.path.exists(p):
             os.remove(p)
     shutil.rmtree(f"{APP}/var", ignore_errors=True)
@@ -347,14 +348,88 @@ def logs_follows_all_or_one_service():
     quit_menu(t)
 
 
+def services(t=None):
+    t = t or menu()
+    pick(t, "3", r"Repair[\s\S]*q back")
+    return t
+
+
+def done(t, back=r"Repair[\s\S]*q back"):
+    pick(t, "\r", back)
+
+
+def leave_services(t):
+    pick(t, "q", HOME)
+    quit_menu(t)
+
+
 @test
-def stop_asks_and_default_is_no():
+def stop_needs_the_typed_word_and_default_is_no():
+    for typed in ("\n", "y\n", "stop\n", "\x03", "\x04"):
+        reset()
+        t = services()
+        s = pick(t, "4", r"Type STOP to continue")
+        assert "offline" in s, s
+        s = pick(t, typed, r"Press Enter")
+        assert "nothing was changed" in s and "FAILED" not in s and "Finished" not in s, (typed, s)
+        assert " stop\n" not in calls(), calls()
+        done(t)
+        leave_services(t)
     reset()
-    t = menu()
-    pick(t, "3", r"Stop[\s\S]*Select: ")
-    pick(t, "3\n", r"go(es)? offline")
-    pick(t, "\n", r"Press Enter")
-    assert " stop" not in calls()
+    t = services()
+    pick(t, "4", r"Type STOP to continue")
+    s = pick(t, "STOP\n", r"Press Enter")
+    assert "Finished." in s and " stop\n" in calls(), (s, calls())
+    done(t)
+    leave_services(t)
+
+
+@test
+def services_list_start_and_restart():
+    reset()
+    t = services()
+    s = t.screen()
+    assert "● running" in s and "Start / apply" in s, s
+    s = pick(t, "1", r"Press Enter")
+    assert "SERVICE STATE" in s, s
+    done(t)
+    s = pick(t, "2", r"Press Enter")
+    assert "Finished." in s and " up -d\n" in calls(), (s, calls())
+    done(t)
+    pick(t, "3", r"All services[\s\S]*q back")
+    s = pick(t, "a", r"Press Enter")
+    assert "Finished." in s and " restart\n" in calls(), (s, calls())
+    done(t)
+    pick(t, "3", r"All services[\s\S]*q back")
+    pick(t, "1", r"Press Enter")
+    assert " restart postgres\n" in calls(), calls()
+    done(t)
+    pick(t, "3", r"All services[\s\S]*q back")
+    pick(t, "q", r"Repair[\s\S]*q back")  # back from the picker does nothing
+    leave_services(t)
+
+
+@test
+def a_failed_action_says_so_and_the_menu_stays():
+    reset()
+    put("/tmp/fail", "up -d")
+    t = services()
+    s = pick(t, "2", r"Press Enter")
+    assert "FAILED (code 1)" in s and "Finished" not in s, s
+    done(t)
+    leave_services(t)
+
+
+@test
+def repair_asks_first():
+    reset()
+    t = services()
+    pick(t, "5", r"Re-run the installer[\s\S]*\[y/N\]")
+    s = pick(t, "\n", r"Press Enter")
+    assert "FAILED" not in s and "Finished" not in s, s
+    assert " up " not in calls(), calls()
+    done(t)
+    leave_services(t)
 
 
 @test

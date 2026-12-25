@@ -129,6 +129,40 @@ logs_menu() {
   done
 }
 
+# ---------------------------------------------------------------- services
+menu_stop() {
+  echo "Stopping takes the store, the admin panel and the bots offline until you choose Start. No data is removed."
+  echo
+  ui_type_to_confirm STOP || return 0
+  compose stop
+}
+menu_restart() { # menu_restart SERVICE ("" = all)
+  bk_locked bk_restart "$1"
+}
+service_menu() {
+  local state colour
+  while true; do
+    state="$(menu_state)"
+    case "$state" in running) colour="$CG" ;; degraded | paused) colour="$CY" ;; *) colour="$CR" ;; esac
+    menu_title "Services"
+    ui_head "$colour" "$UI_DOT $state"
+    ui_menu services Back \
+      "1|Containers|state of each service|Look" \
+      "2|Start / apply|start, and apply .env changes|Run" \
+      "3|Restart|all services, or one|" \
+      "4|Stop|take the store offline|Careful" \
+      "5|Repair|re-run the installer, settings kept|" || return 0
+    case "$UI_CHOICE" in
+      1) menu_show compose ps ;;
+      2) menu_run "" bk_locked bk_up_all ;;
+      3) ! menu_pick_service restart "Restart" "A restart does not apply .env changes: use Start / apply for that." \
+           || menu_run "See what it printed: Logs in the main menu." menu_restart "$MENU_SERVICE" ;;
+      4) menu_run "" menu_stop ;;
+      5) menu_run "Fix the reason above, then choose Repair again." do_install ;;
+    esac
+  done
+}
+
 # ---------------------------------------------------------------- update
 menu_update() {
   installed || { err "Not installed yet."; return 1; }

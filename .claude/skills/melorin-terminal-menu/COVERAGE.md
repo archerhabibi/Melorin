@@ -15,12 +15,12 @@
 | Move server | 8 | Move away، Move here | stub (فهرست) | خود export/move از منو (`test_move.sh` تابع‌ها را می‌آزماید) |
 | Doctor | 9 | گزارش و بازگشت | stub | - |
 | Danger zone → Uninstall | d | تأیید تایپی، لغو، حذف کامل | stub | `real` |
+| Services | 3 | Containers، Start / apply، Restart (همه/یکی)، Stop (تایپ STOP)، Repair (رد)، پیام FAILED | stub | اجرای Repair، `real` |
 | Install | 1 | نصب‌نشده: پرسش‌ها | - | |
 
 ## صفحه‌هایی که هنوز شکل قدیم دارند
 | صفحه | گزینه‌ها | آزمون |
 |---|---|---|
-| Services (`service_menu`) | ps، start، stop (با تأیید)، restart همه، restart یک سرویس، logs، بازگشت | stub (فقط stop) |
 | Settings (`edit_env`) | توکن ربات، دامنهٔ فروشگاه، دامنهٔ ادمین، ویرایشگر، Telegram ID ادمین | - |
 | Web panel (`web_panel`) | health، reset password، خاموش‌کردن IP allowlist | - |
 | Backups (`backup_menu`) | now، list، verify، restore، key، move، export | - |
