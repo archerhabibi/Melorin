@@ -282,7 +282,12 @@ menu_update() {
   echo "  An update takes an encrypted backup, rebuilds, migrates the database and restarts. .env is kept."
   echo
   if [ "$PINNED" != 1 ] && [ -n "$latest" ] && [ -n "$base" ] && ! ver_newer "$latest" "$base"; then
-    confirm "Nothing newer to install. Rebuild the current version anyway?" n || { UI_CANCELLED=1; info "Nothing was changed."; return 0; }
+    local ask="Nothing newer to install. Rebuild the current version anyway?"
+    # past the release, do_update follows the branch: that can bring in newer commits, so do not call it a rebuild
+    if [ "$cur" != "$latest" ] && ver_git rev-parse --verify --quiet "origin/${REPO_REF}^{commit}" >/dev/null; then
+      ask="No newer release. This install is ahead of it: rebuild from the newest commit of '$REPO_REF'?"
+    fi
+    confirm "$ask" n || { UI_CANCELLED=1; info "Nothing was changed."; return 0; }
   else
     confirm "Update now (a backup is taken first)?" y || { UI_CANCELLED=1; info "Nothing was changed."; return 0; }
   fi

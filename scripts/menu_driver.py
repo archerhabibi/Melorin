@@ -727,6 +727,22 @@ def resume_from_the_menu_starts_the_held_jobs():
 
 
 @test
+def update_ahead_of_the_release_says_it_follows_the_branch():
+    reset()
+    copy = throwaway_copy("ahead")
+    git("commit", "-q", "--allow-empty", "-m", "past the release", cwd=copy)
+    git("update-ref", "refs/remotes/origin/main", "HEAD", cwd=copy)
+    t = Term(script=f"{copy}/melorin.sh")
+    t.expect(FRAME)
+    s = pick(t, "6", r"\[y/N\]")
+    assert "newest commit of 'main'" in s and "Rebuild the current version" not in s, s
+    pick(t, "\n", r"Press Enter")
+    assert " build" not in calls(), calls()
+    pick(t, "\r", HOME)
+    quit_menu(t)
+
+
+@test
 def update_from_the_menu_starts_the_menu_of_the_new_release():
     reset()
     copy, origin, rel = throwaway_copy("upgrading"), "/tmp/newer.git", "/tmp/release"
