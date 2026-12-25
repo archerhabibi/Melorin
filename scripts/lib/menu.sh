@@ -163,6 +163,53 @@ service_menu() {
   done
 }
 
+# ---------------------------------------------------------------- settings
+settings_menu() {
+  local tok tg
+  while true; do
+    tok="not set"; [ -z "$(env_get MELORIN_TELEGRAM_TOKEN)" ] || tok="set"
+    tg="$(env_get MELORIN_BOOTSTRAP_ADMIN_TELEGRAM_ID)"
+    menu_title "Settings"
+    ui_head "$CD" "store     $(env_get MELORIN_DOMAIN)"
+    ui_head "$CD" "admin     $(env_get MELORIN_ADMIN_DOMAIN)"
+    ui_head "$CD" "bot token $tok"
+    ui_head "$CD" "admin ID  ${tg:-not set}"
+    ui_menu settings Back \
+      "1|Bot token|the main Telegram bot|Telegram" \
+      "2|Admin Telegram ID|where admin alerts go|" \
+      "3|Store domain|the sales site|Domains" \
+      "4|Admin domain|the admin panel|" \
+      "5|Edit .env file|open it in an editor|Advanced" || return 0
+    case "$UI_CHOICE" in
+      1) menu_run "" set_bot_token ;;
+      2) menu_run "Is the stack running? See Services." set_admin_tg ;;
+      3) menu_run "" set_domain store ;;
+      4) menu_run "" set_domain admin ;;
+      5) menu_run "" edit_env_file ;;
+    esac
+  done
+}
+
+# ---------------------------------------------------------------- web panel
+web_panel() {
+  installed || { err "Not installed yet."; return 1; }
+  while true; do
+    menu_title "Web panel"
+    ui_head "$CD" "store https://$(env_get MELORIN_DOMAIN)"
+    ui_head "$CD" "admin https://$(env_get MELORIN_ADMIN_DOMAIN)"
+    ui_head "$CD" "login $(env_get MELORIN_BOOTSTRAP_ADMIN_EMAIL)"
+    ui_menu web Back \
+      "1|Health check|database, redis, worker|" \
+      "2|Reset password|new password for the first admin|" \
+      "3|IP allowlist off|if it locked you out|" || return 0
+    case "$UI_CHOICE" in
+      1) menu_run "Is the stack running? See Services." health_check ;;
+      2) menu_run "Is the stack running? See Services." reset_admin_password ;;
+      3) menu_run "Is the stack running? See Services." disable_ip_allowlist ;;
+    esac
+  done
+}
+
 # ---------------------------------------------------------------- update
 menu_update() {
   installed || { err "Not installed yet."; return 1; }
@@ -241,7 +288,7 @@ main_menu() {
       1) if installed; then menu_show do_status; else menu_run "Fix the reason above, then choose Install again." do_install; fi ;;
       2) logs_menu ;;
       3) service_menu ;;
-      4) edit_env ;;
+      4) settings_menu ;;
       5) web_panel ;;
       6)
         menu_run "Nothing is lost: the pre-update backup is in Backups. Read the messages above." menu_update

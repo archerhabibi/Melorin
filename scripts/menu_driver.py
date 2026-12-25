@@ -33,7 +33,7 @@ case "$*" in
   *"ps -a --format"*) cat /tmp/states 2>/dev/null ;;
   *"exec -T backup sh -c"*) cat /tmp/backups 2>/dev/null ;;
   *"config --format json"*) printf '{\\n  "name": "melorin"\\n}\\n' ;;
-  *"exec -T api python -"*) cat >/dev/null; printf 'HTTP 200\\n{"database": "ok"}\\n' ;;
+  *"exec -T api python -") cat >/dev/null; printf 'HTTP 200\\n{"database": "ok"}\\n' ;;
   *" ps"*) printf 'SERVICE STATE\\napi running\\n' ;;
 esac
 exit 0
@@ -430,6 +430,120 @@ def repair_asks_first():
     assert " up " not in calls(), calls()
     done(t)
     leave_services(t)
+
+
+def env_file():
+    with open(f"{APP}/.env") as f:
+        return f.read()
+
+
+SETTINGS = r"Edit \.env file[\s\S]*q back"
+WEB = r"IP allowlist off[\s\S]*q back"
+
+
+def open_screen(key, frame):
+    t = menu()
+    pick(t, key, frame)
+    return t
+
+
+def back_home(t):
+    pick(t, "q", HOME)
+    quit_menu(t)
+
+
+@test
+def settings_shows_the_values_and_every_question_can_be_given_up():
+    reset()
+    before = env_file()
+    t = open_screen("4", SETTINGS)
+    s = t.screen()
+    for want in ("shop.example.com", "admin.example.com", "bot token not set", "admin ID  not set"):
+        assert want in s, (want, s)
+    for key, prompt in (("1", "New bot token"), ("2", "Numeric Telegram ID"), ("3", "New store domain"), ("4", "New admin domain")):
+        for typed in ("\n", "\x03", "\x04"):
+            pick(t, key, prompt)
+            s = pick(t, typed, r"Press Enter")
+            assert "FAILED" not in s and "Finished" not in s, (key, typed, s)
+            pick(t, "\r", SETTINGS)
+    assert env_file() == before and " up " not in calls(), calls()
+    back_home(t)
+
+
+@test
+def settings_saves_a_bot_token_without_showing_it():
+    reset()
+    token = "123456789:" + "Ab1" * 12
+    t = open_screen("4", SETTINGS)
+    pick(t, "1", r"New bot token")
+    pick(t, token + "\n", r"Apply now")
+    s = pick(t, "n\n", r"Press Enter")
+    assert "Not applied yet" in s and "Start / apply" in s, s
+    assert token not in t.buf and f"MELORIN_TELEGRAM_TOKEN={token}\n" in env_file(), env_file()
+    pick(t, "\r", r"bot token set[\s\S]*" + SETTINGS)
+    back_home(t)
+
+
+@test
+def settings_changes_a_domain_and_applies_it():
+    reset()
+    t = open_screen("4", SETTINGS)
+    pick(t, "3", r"New store domain")
+    s = pick(t, "admin.example.com\n", r"Press Enter")
+    assert "different domains" in s and "FAILED" in s and "MELORIN_DOMAIN=shop.example.com\n" in env_file(), s
+    pick(t, "\r", SETTINGS)
+    pick(t, "3", r"New store domain")
+    pick(t, "new.example.com\n", r"Apply now")
+    s = pick(t, "\n", r"Press Enter")
+    assert "Applied." in s and "up -d --force-recreate" in calls(), (s, calls())
+    assert "MELORIN_DOMAIN=new.example.com\n" in env_file(), env_file()
+    pick(t, "\r", r"store     new\.example\.com[\s\S]*" + SETTINGS)
+    back_home(t)
+
+
+@test
+def settings_edits_the_env_file_and_asks_only_after_a_change():
+    reset()
+    t = menu(env={"EDITOR": "true"})
+    pick(t, "4", SETTINGS)
+    s = pick(t, "5", r"Press Enter")
+    assert "was not changed" in s and "Apply now" not in s, s
+    pick(t, "\r", SETTINGS)
+    back_home(t)
+
+
+@test
+def web_panel_checks_health_and_guards_the_allowlist():
+    reset()
+    t = open_screen("5", WEB)
+    assert "https://shop.example.com" in t.screen() and "ops@example.com" in t.screen(), t.screen()
+    s = pick(t, "1", r"Press Enter")
+    assert "HTTP 200" in s, s
+    pick(t, "\r", WEB)
+    pick(t, "3", r"Disable the admin IP allowlist\? \[y/N\]")
+    pick(t, "\n", r"Press Enter")
+    assert "disable-admin-ip-allowlist" not in calls(), calls()
+    pick(t, "\r", WEB)
+    pick(t, "3", r"\[y/N\]")
+    s = pick(t, "y\n", r"Press Enter")
+    assert "Finished." in s and "disable-admin-ip-allowlist" in calls(), (s, calls())
+    pick(t, "\r", WEB)
+    pick(t, "2", r"Press Enter")
+    assert "reset-admin-password ops@example.com" in calls(), calls()
+    pick(t, "\r", WEB)
+    back_home(t)
+
+
+@test
+def ctrl_c_during_the_install_questions_cancels_the_install():
+    reset(installed=False)
+    t = menu(env={"MELORIN_FORCE": "1"})
+    pick(t, "1", r"1\) Store \(sales site\) domain")
+    s = pick(t, "\x03", r"Press Enter")
+    assert "FAILED" not in s and "Admin panel domain" not in s, s
+    assert not os.path.exists(f"{APP}/.env")
+    pick(t, "\r", r"Move here[\s\S]*q quit")
+    quit_menu(t)
 
 
 @test

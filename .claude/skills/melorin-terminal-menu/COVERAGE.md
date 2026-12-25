@@ -16,13 +16,13 @@
 | Doctor | 9 | گزارش و بازگشت | stub | - |
 | Danger zone → Uninstall | d | تأیید تایپی، لغو، حذف کامل | stub | `real` |
 | Services | 3 | Containers، Start / apply، Restart (همه/یکی)، Stop (تایپ STOP)، Repair (رد)، پیام FAILED | stub | اجرای Repair، `real` |
-| Install | 1 | نصب‌نشده: پرسش‌ها | - | |
+| Settings | 4 | نمایش مقدارها، لغو هر پرسش (Enter/Ctrl-C/Ctrl-D)، توکن بدون نمایش، تغییر دامنه و اعمال، ویرایشگر بدون تغییر | stub | ذخیرهٔ Telegram ID، تغییر دامنهٔ ادمین، ویرایشگر با تغییر، `real` |
+| Web panel | 5 | health، allowlist (پیش‌فرض نه / بله)، reset password (فراخوانی) | stub | پرسش‌های مخفی رمز، `real` |
+| Install | 1 | نصب‌نشده: پرسش‌ها، لغو با Ctrl-C | stub | نصب کامل، `real` |
 
 ## صفحه‌هایی که هنوز شکل قدیم دارند
 | صفحه | گزینه‌ها | آزمون |
 |---|---|---|
-| Settings (`edit_env`) | توکن ربات، دامنهٔ فروشگاه، دامنهٔ ادمین، ویرایشگر، Telegram ID ادمین | - |
-| Web panel (`web_panel`) | health، reset password، خاموش‌کردن IP allowlist | - |
 | Backups (`backup_menu`) | now، list، verify، restore، key، move، export | - |
 | Backup key (`bk_key_menu`) | زیرگزینه‌ها | - |
 

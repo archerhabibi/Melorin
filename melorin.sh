@@ -133,11 +133,17 @@ confirm() { # confirm "question" [default y|n]. Ctrl-C (or Ctrl-D at a terminal)
 
 # norm_domain / valid_domain / valid_token / valid_email / server_ip / domain_ip / port_busy live in scripts/lib/common.sh
 
-ask_domain() { # ask_domain "label" -> sets REPLY_DOMAIN
-  local raw
+# A typed answer. Status 1 = Ctrl-C or end of input: the caller gives up, and UI_CANCELLED keeps the menu from calling it a failure.
+ask_line() { # ask_line PROMPT [secret] -> UI_ANSWER
+  ui_ask "$@" && return 0
+  echo; UI_CANCELLED=1; return 1
+}
+
+ask_domain() { # ask_domain "label" [optional: an empty line gives up] -> sets REPLY_DOMAIN
   while true; do
-    read -r -p "$1: " raw || return 1
-    REPLY_DOMAIN="$(norm_domain "$raw")"
+    ask_line "$1: " || return 1
+    if [ -z "$UI_ANSWER" ] && [ "${2:-}" = optional ]; then UI_CANCELLED=1; info "Nothing was changed."; return 1; fi
+    REPLY_DOMAIN="$(norm_domain "$UI_ANSWER")"
     valid_domain "$REPLY_DOMAIN" && return 0
     warn "Not a valid domain (example: shop.example.com)."
   done
@@ -146,18 +152,18 @@ ask_domain() { # ask_domain "label" -> sets REPLY_DOMAIN
 ask_email() { # sets REPLY_EMAIL
   local e
   while true; do
-    read -r -p "$1: " e || return 1
-    e="${e,,}"; e="${e// /}"
+    ask_line "$1: " || return 1
+    e="${UI_ANSWER,,}"; e="${e// /}"
     if valid_email "$e"; then REPLY_EMAIL="$e"; return 0; fi
     warn "Not a usable e-mail address (.test/.local/.invalid/.onion domains are refused by the app's login validator)."
   done
 }
 
-ask_token() { # sets REPLY_TOKEN (may be empty = skipped)
+ask_token() { # ask_token [prompt] -> sets REPLY_TOKEN (may be empty = skipped)
   local t
   while true; do
-    read -r -s -p "4) Telegram bot token from @BotFather (hidden, Enter to skip): " t || t=""; echo
-    t="${t// /}"
+    ask_line "${1:-4) Telegram bot token from @BotFather (hidden, Enter to skip): }" secret || return 1
+    t="${UI_ANSWER// /}"; UI_ANSWER=""
     if [ -z "$t" ]; then REPLY_TOKEN=""; return 0; fi
     if valid_token "$t"; then REPLY_TOKEN="$t"; return 0; fi
     warn "That does not look like a bot token (format 123456789:AA...)."
@@ -165,7 +171,8 @@ ask_token() { # sets REPLY_TOKEN (may be empty = skipped)
 }
 
 ask_store_name() { # sets REPLY_STORE_NAME (may be empty = the neutral default; install_server.sh cleans it)
-  read -r -p "${1:-6)} Store name as customers will see it (Enter for the default; changeable later in the admin panel): " REPLY_STORE_NAME || REPLY_STORE_NAME=""
+  ask_line "${1:-6)} Store name as customers will see it (Enter for the default; changeable later in the admin panel): " || return 1
+  REPLY_STORE_NAME="$UI_ANSWER"
 }
 
 valid_tg_id() { [[ "$1" =~ ^[1-9][0-9]{4,14}$ ]]; }
@@ -173,8 +180,8 @@ fold_digits() { printf '%s' "$1" | sed 's/۰/0/g;s/۱/1/g;s/۲/2/g;s/۳/3/g;s/۴
 ask_admin_tg() { # sets REPLY_TG (may be empty = skipped). $1 = prompt number/label
   local t
   while true; do
-    read -r -p "${1:-5)} Numeric Telegram ID of the main admin (get it from @userinfobot; Enter to skip): " t || t=""
-    t="$(fold_digits "$t")"
+    ask_line "${1:-5)} Numeric Telegram ID of the main admin (get it from @userinfobot; Enter to skip): " || return 1
+    t="$(fold_digits "$UI_ANSWER")"
     if [ -z "$t" ]; then REPLY_TG=""; return 0; fi
     if valid_tg_id "$t"; then REPLY_TG="$t"; return 0; fi
     warn "That is not a numeric Telegram ID (5-15 digits, e.g. 123456789; not the @username)."
@@ -204,27 +211,6 @@ check_dns() { # warn when a domain does not point here
     confirm "Continue anyway?" n || return 1
   fi
   return 0
-}
-
-banner() {
-  clear 2>/dev/null || true
-  printf '%s' "$CB"
-  cat <<'EOF'
-  __  __      _            _
- |  \/  | ___| | ___  _ __(_)_ __
- | |\/| |/ _ \ |/ _ \| '__| | '_ \
- | |  | |  __/ | (_) | |  | | | | |
- |_|  |_|\___|_|\___/|_|  |_|_| |_|
-EOF
-  printf '%s' "$C0"
-  if installed; then
-    local st="stopped"
-    compose ps --status running --services 2>/dev/null | grep -qx api && st="running"
-    printf '  store: %s   admin: %s   [%s]\n' "$(env_get MELORIN_DOMAIN)" "$(env_get MELORIN_ADMIN_DOMAIN)" "$st"
-  else
-    printf '  not installed yet - 1) new installation   10) move from another server\n'
-  fi
-  printf '  version: %s\n\n' "$(ver_line)"
 }
 
 # ---------------------------------------------------------------- 1) Install
@@ -373,7 +359,7 @@ do_install() {
         warn "The admin domain must be different from the store domain."
       done
       ask_email "3) Admin e-mail (login name of the first admin)" || return 1; ADMIN_EMAIL="$REPLY_EMAIL"
-      ask_token; BOT="$REPLY_TOKEN"
+      ask_token || return 1; BOT="$REPLY_TOKEN"
       if [ -n "$BOT" ]; then
         uname="$(bot_username "$BOT")"
         if [ -n "$uname" ]; then ok "Bot token verified: $uname"
@@ -381,13 +367,13 @@ do_install() {
       else
         warn "No token: the Telegram bot will not start until you add it (menu: Settings)."
       fi
-      ask_admin_tg "5)"; ADMIN_TG="$REPLY_TG"
+      ask_admin_tg "5)" || return 1; ADMIN_TG="$REPLY_TG"
       if [ -n "$ADMIN_TG" ]; then
         ok "Admin alerts will go to Telegram ID $ADMIN_TG (open the bot once and press Start so Telegram can deliver them)."
       else
         warn "No Telegram ID: admin alerts stay in the panel only (set it later: menu Settings -> Admin Telegram ID, or in the Admin panel)."
       fi
-      ask_store_name "6)"; STORE_NAME="$REPLY_STORE_NAME"
+      ask_store_name "6)" || return 1; STORE_NAME="$REPLY_STORE_NAME"
       echo
       info "Checking DNS..."
       check_dns "$DOMAIN" "$ADMIN_DOMAIN" || return 1
@@ -499,67 +485,65 @@ do_update() {
   return 0
 }
 
-# ---------------------------------------------------------------- 3) Edit .env
+# ---------------------------------------------------------------- settings (.env); the screen is in lib/menu.sh
 apply_env() {
   if confirm "Apply now (recreate containers)?" y; then
-    bk_locked bk_up_all --force-recreate && ok "Applied." || err "Apply failed; see: compose logs"
+    if bk_locked bk_up_all --force-recreate; then ok "Applied."; else err "Apply failed; see: melorin logs"; return 1; fi
   else
     warn "Not applied yet. Apply later: menu Services -> Start / apply."
   fi
 }
 set_cors() { env_set MELORIN_CORS_ORIGINS "[\"https://$(env_get MELORIN_DOMAIN)\",\"https://$(env_get MELORIN_ADMIN_DOMAIN)\"]"; }
 
-edit_env() {
-  installed || { err "Not installed yet."; return 1; }
-  while true; do
-    banner
-    cat <<EOF
-  ${CB}Edit .env${C0}
-   1) Bot token
-   2) Store domain   ($(env_get MELORIN_DOMAIN))
-   3) Admin domain   ($(env_get MELORIN_ADMIN_DOMAIN))
-   4) Open .env in an editor
-   5) Admin Telegram ID   ($(env_get MELORIN_BOOTSTRAP_ADMIN_TELEGRAM_ID))
-   0) Back
-EOF
-    read -r -p "Select: " c || return 0
-    case "$c" in
-      1) ask_token
-         if [ -z "$REPLY_TOKEN" ]; then warn "Nothing changed."; else
-           local u; u="$(bot_username "$REPLY_TOKEN")"
-           [ -n "$u" ] && ok "Token verified: $u" || warn "Could not verify the token with Telegram."
-           # Keep the alert receiver on the same bot unless the operator configured a different alert bot on purpose (T05).
-           local oldtok; oldtok="$(env_get MELORIN_MAIN_BOT_TOKEN)"
-           if [ -z "$(env_get ALERT_TELEGRAM_BOT_TOKEN)" ] || [ "$(env_get ALERT_TELEGRAM_BOT_TOKEN)" = "$oldtok" ]; then
-             env_set ALERT_TELEGRAM_BOT_TOKEN "$REPLY_TOKEN"
-           fi
-           env_set MELORIN_TELEGRAM_TOKEN "$REPLY_TOKEN"; env_set MELORIN_MAIN_BOT_TOKEN "$REPLY_TOKEN"
-           REPLY_TOKEN=""; ok "Saved."; apply_env
-         fi; pause ;;
-      2) ask_domain "New store domain"
-         write_domain store "$REPLY_DOMAIN"; check_dns "$REPLY_DOMAIN"; apply_env; pause ;;
-      3) ask_domain "New admin domain"
-         write_domain admin "$REPLY_DOMAIN"; check_dns "$REPLY_DOMAIN"; apply_env; pause ;;
-      4) local ed="${EDITOR:-}"; [ -z "$ed" ] && for ed in nano vi; do command -v "$ed" >/dev/null && break; done
-         "$ed" "$ENV_FILE_PATH"; chmod 600 "$ENV_FILE_PATH"; apply_env; pause ;;
-      5) ask_admin_tg "New"
-         if [ -z "$REPLY_TG" ]; then warn "Nothing changed."; else
-           # Linked in the database (the running API is used: no restart needed) and remembered in .env for repair runs.
-           if compose exec -T api python -m melorin.cli set-admin-telegram "$(env_get MELORIN_BOOTSTRAP_ADMIN_EMAIL)" "$REPLY_TG"; then
-             local oldtg; oldtg="$(env_get MELORIN_BOOTSTRAP_ADMIN_TELEGRAM_ID)"
-             if [ -z "$(env_get ALERT_TELEGRAM_CHAT_ID)" ] || [ "$(env_get ALERT_TELEGRAM_CHAT_ID)" = "$oldtg" ]; then
-               env_set ALERT_TELEGRAM_CHAT_ID "$REPLY_TG"   # T05: alerts follow the admin ID unless set separately
-             fi
-             env_set MELORIN_BOOTSTRAP_ADMIN_TELEGRAM_ID "$REPLY_TG"; ok "Saved. Open the main bot once and press Start."
-           else err "Could not link the Telegram ID (is the stack running? see the message above)."; fi
-         fi; pause ;;
-      0|"") return 0 ;;
-      *) warn "Invalid choice." ;;
-    esac
-  done
+set_bot_token() {
+  ask_token "New bot token from @BotFather (hidden, Enter cancels): " || return 0
+  if [ -z "$REPLY_TOKEN" ]; then UI_CANCELLED=1; info "Nothing was changed."; return 0; fi
+  local u oldtok
+  u="$(bot_username "$REPLY_TOKEN")"
+  if [ -n "$u" ]; then ok "Token verified: $u"; else warn "Could not verify the token with Telegram."; fi
+  # Keep the alert receiver on the same bot unless the operator configured a different alert bot on purpose (T05).
+  oldtok="$(env_get MELORIN_MAIN_BOT_TOKEN)"
+  if [ -z "$(env_get ALERT_TELEGRAM_BOT_TOKEN)" ] || [ "$(env_get ALERT_TELEGRAM_BOT_TOKEN)" = "$oldtok" ]; then
+    env_set ALERT_TELEGRAM_BOT_TOKEN "$REPLY_TOKEN"
+  fi
+  env_set MELORIN_TELEGRAM_TOKEN "$REPLY_TOKEN"; env_set MELORIN_MAIN_BOT_TOKEN "$REPLY_TOKEN"
+  REPLY_TOKEN=""; ok "Saved."; apply_env
 }
 
-# ---------------------------------------------------------------- 4) Web panel
+set_domain() { # set_domain store|admin
+  local other=MELORIN_ADMIN_DOMAIN
+  [ "$1" = store ] || other=MELORIN_DOMAIN
+  ask_domain "New $1 domain (Enter cancels)" optional || return 0
+  [ "$REPLY_DOMAIN" != "$(env_get "$other")" ] || { err "The store and the admin panel need different domains."; return 1; }
+  check_dns "$REPLY_DOMAIN" || { UI_CANCELLED=1; info "Nothing was changed."; return 0; }   # asked before anything is written
+  write_domain "$1" "$REPLY_DOMAIN" || return 1
+  apply_env
+}
+
+edit_env_file() {
+  local ed="${EDITOR:-}" before
+  [ -z "$ed" ] && for ed in nano vi; do command -v "$ed" >/dev/null && break; done
+  before="$(cksum <"$ENV_FILE_PATH")"
+  "$ed" "$ENV_FILE_PATH" || { err "The editor '$ed' did not finish normally."; return 1; }
+  chmod 600 "$ENV_FILE_PATH"
+  if [ "$(cksum <"$ENV_FILE_PATH")" = "$before" ]; then info "The file was not changed."; return 0; fi
+  apply_env
+}
+
+set_admin_tg() {
+  ask_admin_tg "New" || return 0
+  if [ -z "$REPLY_TG" ]; then UI_CANCELLED=1; info "Nothing was changed."; return 0; fi
+  # Linked in the database (the running API is used: no restart needed) and remembered in .env for repair runs.
+  compose exec -T api python -m melorin.cli set-admin-telegram "$(env_get MELORIN_BOOTSTRAP_ADMIN_EMAIL)" "$REPLY_TG" \
+    || { err "Could not link the Telegram ID (is the stack running? see the message above)."; return 1; }
+  local oldtg; oldtg="$(env_get MELORIN_BOOTSTRAP_ADMIN_TELEGRAM_ID)"
+  if [ -z "$(env_get ALERT_TELEGRAM_CHAT_ID)" ] || [ "$(env_get ALERT_TELEGRAM_CHAT_ID)" = "$oldtg" ]; then
+    env_set ALERT_TELEGRAM_CHAT_ID "$REPLY_TG"   # T05: alerts follow the admin ID unless set separately
+  fi
+  env_set MELORIN_BOOTSTRAP_ADMIN_TELEGRAM_ID "$REPLY_TG"; ok "Saved. Open the main bot once and press Start."
+}
+
+# ---------------------------------------------------------------- web panel
 health_check() {
   compose exec -T api python - <<'PY'
 import json, os, urllib.error, urllib.request
@@ -574,35 +558,19 @@ print(json.dumps(json.loads(body), indent=2))
 PY
 }
 
-web_panel() {
-  installed || { err "Not installed yet."; return 1; }
-  while true; do
-    banner
-    cat <<EOF
-  ${CB}Web panel${C0}
-   Store : https://$(env_get MELORIN_DOMAIN)
-   Admin : https://$(env_get MELORIN_ADMIN_DOMAIN)
-   Login : $(env_get MELORIN_BOOTSTRAP_ADMIN_EMAIL)
+reset_admin_password() {
+  local pw; pw="$(openssl rand -base64 36 | tr -d '/+=\n' | head -c 32)"
+  echo "A strong password (min 24 chars) is required. Suggested one - copy it now:"
+  echo "  ${CB}${pw}${C0}"
+  echo "Paste it (or your own) at the hidden prompts below. The existing TOTP stays unchanged."
+  pw=""
+  compose exec api python -m melorin.cli reset-admin-password "$(env_get MELORIN_BOOTSTRAP_ADMIN_EMAIL)"
+}
 
-   1) Health check (database / redis / worker)
-   2) Reset admin password
-   3) Disable admin IP allowlist (if you locked yourself out)
-   0) Back
-EOF
-    read -r -p "Select: " c || return 0
-    case "$c" in
-      1) health_check; pause ;;
-      2) local pw; pw="$(openssl rand -base64 36 | tr -d '/+=\n' | head -c 32)"
-         echo "A strong password (min 24 chars) is required. Suggested one - copy it now:"
-         echo "  ${CB}${pw}${C0}"
-         echo "Paste it (or your own) at the hidden prompts below. The existing TOTP stays unchanged."
-         compose exec api python -m melorin.cli reset-admin-password "$(env_get MELORIN_BOOTSTRAP_ADMIN_EMAIL)"
-         pw=""; pause ;;
-      3) compose exec -T api python -m melorin.cli disable-admin-ip-allowlist; pause ;;
-      0|"") return 0 ;;
-      *) warn "Invalid choice." ;;
-    esac
-  done
+disable_ip_allowlist() {
+  echo "After this, the admin panel sign-in can be reached from any IP address."
+  confirm "Disable the admin IP allowlist?" n || { UI_CANCELLED=1; info "Nothing was changed."; return 0; }
+  compose exec -T api python -m melorin.cli disable-admin-ip-allowlist
 }
 
 # ---------------------------------------------------------------- 6) Status
