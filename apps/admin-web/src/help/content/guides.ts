@@ -583,7 +583,7 @@ export const guides: HelpGuide[] = [
           ],
           [
             'رمز را فراموش کرده‌ام و من تنها مالک هستم',
-            'روی سرور دستور `python -m melorin.cli reset-admin-password <ایمیل ادمین>` را داخل سرویس `api` اجرا کنید؛ همان کار از منوی نصاب `melorin.sh` (بخش ابزار بازیابی، گزینهٔ Reset admin password) هم ممکن است. رمز تازه دست‌کم **۲۴ نویسه** است و TOTP همان می‌ماند.',
+            'روی سرور دستور `python -m melorin.cli reset-admin-password <ایمیل ادمین>` را داخل سرویس `api` اجرا کنید؛ همان کار از منوی `melorin` روی سرور هم ممکن است: **5 Web panel** ← **2 Reset password**. رمز تازه دست‌کم **۲۴ نویسه** است و TOTP همان می‌ماند.',
           ],
           [
             'گوشی را گم کرده‌ام و من تنها مالک هستم',
@@ -591,7 +591,7 @@ export const guides: HelpGuide[] = [
           ],
           [
             'IP مجاز قفل شد (IP من در فهرست نیست)',
-            'روی سرور `python -m melorin.cli disable-admin-ip-allowlist` را اجرا کنید یا از منوی `melorin.sh` گزینهٔ Disable admin IP allowlist را بزنید. فهرست مجاز خاموش می‌شود؛ بعد از ورود، فهرست درست را در [[settings#enable-ip-allowlist|تنظیمات]] دوباره بسازید.',
+            'روی سرور `python -m melorin.cli disable-admin-ip-allowlist` را اجرا کنید یا در منوی `melorin` به **5 Web panel** ← **3 IP allowlist off** بروید. فهرست مجاز خاموش می‌شود؛ بعد از ورود، فهرست درست را در [[settings#enable-ip-allowlist|تنظیمات]] دوباره بسازید.',
           ],
         ],
       },

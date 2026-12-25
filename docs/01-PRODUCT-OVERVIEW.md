@@ -182,18 +182,23 @@ secretهای production مقدار یک‌بار-مصرف یا فقط‌زمان
 
 بعد از نصب، منو را هر زمان با `melorin` (یا `bash /opt/melorin/melorin.sh`) باز کنید:
 
-| گزینه | کار |
-|---|---|
-| `1` Install | نصب خاموش؛ دامنهٔ فروش، دامنهٔ ادمین، ایمیل ادمین و توکن ربات را می‌پرسد |
-| `2` Update | دریافت کد جدید، build، migration و ری‌استارت (`.env` حفظ می‌شود) |
-| `3` Edit .env | ویرایش توکن ربات / دامنهٔ فروش / دامنهٔ ادمین یا باز کردن `.env` در ویرایشگر |
-| `4` Web panel | آدرس فروشگاه و ادمین، health، ریست رمز ادمین، غیرفعال‌کردن محدودیت IP |
-| `5` Service | وضعیت / استارت / توقف / ری‌استارت / لاگ کانتینرها |
-| `6` Status | خلاصهٔ سلامت (نسخه، ربات، کانتینرها، آمادگی API، دیسک، رم، کلید پشتیبان) |
-| `7` Uninstall | حذف کامل (برای تأیید `DELETE` تایپ کنید) |
-| `0` Exit | خروج |
+| کلید | صفحه | کار |
+|---|---|---|
+| `1` | Status & health | خلاصهٔ سلامت: نسخه، ربات، کانتینرها، آمادگی API، دیسک، رم، کلید پشتیبان |
+| `2` | Logs | دنبال‌کردن لاگ همهٔ سرویس‌ها یا یکی (توقف با Ctrl-C) |
+| `3` | Services | وضعیت کانتینرها، Start / apply، Restart، Stop (با تایپ `STOP`)، Repair |
+| `4` | Settings | توکن ربات، Telegram ID ادمین، دامنهٔ فروش و ادمین، ویرایش `.env` |
+| `5` | Web panel | آدرس‌ها، health، ریست رمز ادمین، خاموش‌کردن محدودیت IP |
+| `6` | Update | نسخهٔ جدید: پشتیبان، build، migration و ری‌استارت (`.env` حفظ می‌شود) |
+| `7` | Backups | پشتیبان‌گیری، فهرست، بررسی، بازیابی و کلید پشتیبان |
+| `8` | Move server | رفتن به سرور دیگر یا آوردن از سرور دیگر |
+| `9` | Doctor | یافتن مشکل‌ها؛ چیزی را تغییر نمی‌دهد |
+| `d` | Danger zone | حذف کامل (برای تأیید `DELETE` تایپ کنید) |
+| `q` | Quit | خروج |
 
-میان‌بر: `melorin status` · `melorin update` · `melorin restart` · `melorin logs [service]` · `melorin panel`.
+حرکت با ↑↓ (یا j/k) و Enter، یا با خود کلید (رقم فارسی هم پذیرفته می‌شود)؛ `q` یا Esc برمی‌گردد. بالای صفحه وضعیت، دامنه‌ها، نسخه و سن آخرین پشتیبان دیده می‌شود. روی سرورِ نصب‌نشده فقط `1` Install، `8` Move here، `9` Doctor و `d` هست و در حالت paused گزینهٔ `r` Resume اضافه می‌شود. برای ترمینال ساده: `MELORIN_PLAIN=1`.
+
+میان‌بر: `melorin status` · `melorin update` · `melorin apply` · `melorin restart [service]` · `melorin logs [service]` · `melorin panel` (همه: `melorin help`). بعد از تغییر دستی `.env` از `melorin apply` استفاده کنید؛ `restart` آن را دوباره نمی‌خواند.
 
 متغیرهای اختیاری دستور یک‌خطی: `REPO_REF` (شاخه، تگ یا commit؛ پیش‌فرض `main` یعنی آخرین نسخه، برای کنترل سخت‌گیرانهٔ production یک تگ/commit بازبینی‌شده بدهید)، `REPO_URL` (فورک private یا آدرس deploy key فقط‌خواندنی)، `APP_DIR` (پیش‌فرض `/opt/melorin`).
 
@@ -265,7 +270,7 @@ docker compose exec -T api python -m melorin.cli reset-admin-password admin@exam
 
 ##### 🔄 به‌روزرسانی
 
-**ساده‌ترین راه:** `melorin` را بزنید و **2) Update** را انتخاب کنید. کد را می‌گیرد، روی خود سرور build می‌کند، migration می‌زند و ری‌استارت می‌کند؛ `.env` حفظ می‌شود.
+**ساده‌ترین راه:** `melorin` را بزنید و **6 Update** را انتخاب کنید. کد را می‌گیرد، روی خود سرور build می‌کند، migration می‌زند و ری‌استارت می‌کند؛ `.env` حفظ می‌شود.
 
 **خودکار و وابسته به CI:** `.github/workflows/deploy.yml` **فقط بعد از یک اجرای سبز `CI` روی push به `main`** اجرا می‌شود و دقیقاً همان commitی را deploy می‌کند که CI تست کرده است. اجرای دستی هم بررسی می‌کند که ref روی `main` باشد و CI سبز داشته باشد. `scripts/deploy.sh` را با SSH روی سرور اجرا می‌کند و آن:
 
@@ -576,18 +581,23 @@ Production secrets are one-time bootstrap or runtime-only values: keep `.env` ro
 
 After installation the menu opens at any time with `melorin` (or `bash /opt/melorin/melorin.sh`):
 
-| Option | Action |
-|---|---|
-| `1` Install | Quiet install; asks store domain, admin domain, admin e-mail, bot token |
-| `2` Update | Pull the latest code, rebuild, run migrations, restart (`.env` is kept) |
-| `3` Edit .env | Change bot token / store domain / admin domain, or open `.env` in an editor |
-| `4` Web panel | Store and admin URLs, health check, admin password reset, IP-allowlist break-glass |
-| `5` Service | Container status / start / stop / restart / logs |
-| `6` Status | Health summary (version, bot, containers, API readiness, disk, memory, backup key) |
-| `7` Uninstall | Complete removal (type `DELETE` to confirm) |
-| `0` Exit | Leave the menu |
+| Key | Screen | What it does |
+|---|---|---|
+| `1` | Status & health | Version, bot, containers, API readiness, disk, memory, backup key |
+| `2` | Logs | Follow all services or one (Ctrl-C stops) |
+| `3` | Services | Container state, Start / apply, Restart, Stop (type `STOP`), Repair |
+| `4` | Settings | Bot token, admin Telegram ID, store and admin domain, edit `.env` |
+| `5` | Web panel | Addresses, health check, admin password reset, IP-allowlist break-glass |
+| `6` | Update | Newest release: back up, build, migrate, restart (`.env` is kept) |
+| `7` | Backups | Back up, list, verify, restore, backup key |
+| `8` | Move server | Move to another server, or bring one here |
+| `9` | Doctor | Find problems; changes nothing |
+| `d` | Danger zone | Complete removal (type `DELETE` to confirm) |
+| `q` | Quit | Leave the menu |
 
-Shortcuts: `melorin status` · `melorin update` · `melorin restart` · `melorin logs [service]` · `melorin panel`.
+Move with the arrows (or j/k) and Enter, or press the key; `q` or Esc goes back. The header shows the state, the domains, the version and the age of the last backup. A server with no installation offers only `1` Install, `8` Move here, `9` Doctor and `d`; a paused system adds `r` Resume. For a plain terminal: `MELORIN_PLAIN=1`.
+
+Shortcuts: `melorin status` · `melorin update` · `melorin apply` · `melorin restart [service]` · `melorin logs [service]` · `melorin panel` (all of them: `melorin help`). After editing `.env` by hand use `melorin apply`; a restart does not re-read it.
 
 Optional environment overrides for the one-liner: `REPO_REF` (branch, tag or commit; default `main` = latest, pin a reviewed tag or commit for strict production control), `REPO_URL` (private fork or read-only deploy-key URL), `APP_DIR` (default `/opt/melorin`).
 
@@ -659,7 +669,7 @@ Configured at runtime in the Admin panel under *Settings → Integrations* (no r
 
 ##### 🔄 Updating
 
-**Simplest:** run `melorin` and choose **2) Update**. It pulls the code, rebuilds on the host, migrates and restarts; `.env` is kept.
+**Simplest:** run `melorin` and choose **6 Update**. It pulls the code, rebuilds on the host, migrates and restarts; `.env` is kept.
 
 **Automatic, CI-gated deploy:** `.github/workflows/deploy.yml` runs **only after a green `CI` run on a push to `main`** and deploys exactly the commit CI tested. A manual run re-checks that the ref is on `main` and has a green CI. It streams `scripts/deploy.sh` to the server over SSH, which:
 

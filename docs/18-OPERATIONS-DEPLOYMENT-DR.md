@@ -429,7 +429,7 @@ Open https://admin.example.com, log in with owner@example.com and the one-time p
 1. رمز یک‌بارمصرف و TOTP در پیام چت من و در `/root/melorin-credentials.txt` (حالت ۶۰۰) است؛ بعد از اولین ورود، رمز را عوض و فایل را حذف کنید.
 2. **`/opt/melorin/secrets/backup/age-identity.txt` را بیرون از سرور کپی کنید** (تنها کلید رمزگشایی پشتیبان‌ها).
 3. ربات را یک بار باز کنید و Start بزنید تا تلگرام بتواند پیام بفرستد.
-4. **توکن GitHub و توکن بات تلگرام در چت نوشته شده‌اند؛ هر دو را revoke/rotate کنید** (بات: BotFather ← `/revoke`، سپس منوی `melorin` ← 3 ← 1).
+4. **توکن GitHub و توکن بات تلگرام در چت نوشته شده‌اند؛ هر دو را revoke/rotate کنید** (بات: BotFather ← `/revoke`، سپس منوی `melorin` ← 4 Settings ← 1 Bot token).
 
 </div>
 
@@ -480,7 +480,7 @@ Note: the main bot token is reused for alerts; to separate them, create a second
 1. The one-time password and TOTP are in my chat reply and in `/root/melorin-credentials.txt` (mode 600); change the password after first login and delete the file.
 2. **Copy `/opt/melorin/secrets/backup/age-identity.txt` off the server** (the only key that decrypts backups).
 3. Open the bot once and press Start so Telegram can deliver messages.
-4. **The GitHub token and the Telegram bot token were pasted in chat; revoke/rotate both** (bot: BotFather `/revoke`, then `melorin` menu → 3 → 1).
+4. **The GitHub token and the Telegram bot token were pasted in chat; revoke/rotate both** (bot: BotFather `/revoke`, then `melorin` menu → 4 Settings → 1 Bot token).
 
 ### منبع / Source: `18-OPERATIONS-DEPLOYMENT-DR.md`
 
