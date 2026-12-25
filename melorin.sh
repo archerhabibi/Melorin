@@ -7,7 +7,7 @@
 # The screens are in scripts/lib/menu.sh, drawing and keys in scripts/lib/ui.sh. Arrows or j/k and Enter, or the key itself;
 # q / Esc goes back. MELORIN_PLAIN=1 (or TERM=dumb) numbered list, NO_COLOR=1, MELORIN_ASCII=1.
 #
-# Shortcuts:  melorin install|update|status|doctor|restart|logs|panel|backup|restore|resume|domain|export|move|help
+# Shortcuts:  melorin install|update|status|doctor|apply|restart|logs|panel|backup|restore|resume|domain|export|move|help
 #
 # Unattended install (no questions; for automation, ssh without a terminal, cloud-init):
 #   melorin install --domain shop.example.com --admin-domain admin.example.com --email you@example.com --yes
@@ -214,7 +214,7 @@ check_dns() { # warn when a domain does not point here
   return 0
 }
 
-# ---------------------------------------------------------------- 1) Install
+# ---------------------------------------------------------------- install
 install_usage() {
   cat <<'EOF'
 Usage: melorin install [options]            (no options = the interactive questions)
@@ -429,7 +429,7 @@ do_install() {
   return $rc
 }
 
-# ---------------------------------------------------------------- 2) Update
+# ---------------------------------------------------------------- update
 do_update() {
   installed || { err "Not installed yet."; return 1; }
   if install_lock_held; then err "An installation is running right now; wait for it (tail -f $MELORIN_LOG_FILE)."; return 1; fi
@@ -574,7 +574,7 @@ disable_ip_allowlist() {
   compose exec -T api python -m melorin.cli disable-admin-ip-allowlist
 }
 
-# ---------------------------------------------------------------- 6) Status
+# ---------------------------------------------------------------- status
 do_status() {
   installed || { err "Not installed yet."; return 1; }
   local dom adm tok u code
@@ -610,7 +610,7 @@ do_status() {
   [ -f /etc/cron.d/melorin-ops-watch ] && echo "  Recorder  : active (var/ops-log.md)" || warn "Change recorder not installed"
 }
 
-# ---------------------------------------------------------------- 7) Uninstall
+# ---------------------------------------------------------------- uninstall
 do_uninstall() {
   # APP_DIR comes from the location of this script: refuse anything that is not clearly a Melorin checkout.
   case "$APP_DIR" in
@@ -642,7 +642,7 @@ do_uninstall() {
   exit 0
 }
 
-# ---------------------------------------------------------------- 8) Doctor
+# ---------------------------------------------------------------- doctor
 # Read-only: tells what would stop (or already stops) Melorin from working. Exit code = number of FAIL lines.
 do_doctor() {
   PF_FAIL=0; PF_WARN=0
@@ -696,22 +696,40 @@ do_doctor() {
 usage() {
   cat <<'EOF'
 melorin - manage this Melorin server
-  melorin                       the interactive menu (needs a terminal)
-  melorin install [options]     install; with --domain/--admin-domain/--email/--yes it asks nothing (melorin install --help)
-  melorin update [--latest]     newest release: back up, migrate, restart (.env is kept); --latest drops a pin
-  melorin version               the installed version and whether a newer release exists
+
+  melorin                       the menu: arrows or j/k and Enter, or the key
+                                shown; q or Esc goes back (needs a terminal)
+
+Overview
   melorin status                health summary
-  melorin doctor                read-only check of this server and this installation
-  melorin panel                 web panel URLs, health, admin password reset
-  melorin backup [now|list|verify|prune|pin|unpin|download|key]   encrypted backups (melorin backup help)
-  melorin restore [NAME|latest] [--from FILE] [--identity FILE] [--yes]   put a backup back (checks first, rolls back on failure)
-  melorin resume                start the Telegram bots and background jobs after 'restore --start-paused'
-  melorin export                on the OLD server: one encrypted transfer file (backup + key + settings)
-  melorin move [FILE|root@OLD]  on the NEW server: bring it over; installs first when needed (melorin move --help)
-  melorin domain [show|set]     change the store / admin domain without the menu (melorin domain help)
-  melorin restart | logs [service]
+  melorin logs [SERVICE]        follow what the services print (Ctrl-C stops)
+  melorin version               installed version, and is there a newer one?
+  melorin doctor                find problems; changes nothing
+
+Manage
+  melorin install [options]     install or repair (melorin install --help);
+                                with --domain/--admin-domain/--email/--yes it
+                                asks nothing
+  melorin apply                 start the services; applies .env changes
+  melorin restart [SERVICE]     restart all services or one (keeps the old .env)
+  melorin domain [show|set]     store / admin domain (melorin domain help)
+  melorin panel                 web panel: addresses, health, password reset
+
+Protect and move
+  melorin update [--latest]     back up, migrate, restart; --latest drops a pin
+  melorin backup [now|list|verify|prune|pin|unpin|download|key]
+                                encrypted backups (melorin backup help)
+  melorin restore [NAME|latest] [--from FILE] [--identity FILE] [--yes]
+                                put a backup back; rolls back if it fails
+  melorin resume                start bots and jobs after restore --start-paused
+  melorin export                on the OLD server: one encrypted transfer file
+  melorin move [FILE|root@OLD]  on the NEW server: bring it over (move --help)
+
+Menu display: MELORIN_PLAIN=1 (numbered list), NO_COLOR=1, MELORIN_ASCII=1
 EOF
 }
+
+needs_install() { installed || { err "Not installed yet."; exit 1; }; }
 
 cmd="${1:-menu}"; [ $# -gt 0 ] && shift
 case "$cmd" in
@@ -737,12 +755,13 @@ case "$cmd" in
   backup)  do_backup "$@"; exit $? ;;
   restore) do_restore "$@"; exit $? ;;
   panel)   web_panel ;;
-  restart) installed && bk_locked bk_restart ;;
+  apply)   needs_install; bk_locked bk_up_all ;;
+  restart) needs_install; bk_locked bk_restart "${1:-}" ;;
   resume)  do_resume "$@"; exit $? ;;
   domain)  do_domain "$@"; exit $? ;;
   export)  do_export "$@"; exit $? ;;
   move)    do_move "$@"; exit $? ;;
-  logs)    installed && compose logs --tail=150 -f ${1:+"$1"} ;;
+  logs)    needs_install; compose logs --tail=150 -f ${1:+"$1"} ;;
   help|-h|--help) usage ;;
   *) usage >&2
      echo >&2

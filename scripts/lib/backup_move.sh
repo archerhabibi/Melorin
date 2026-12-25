@@ -294,9 +294,9 @@ _do_move() { # _do_move KIND VALUE WORK IDENTITY DOMAINS YES
   bk_settings_apply "$work/settings.env"
   if [ "$BK_APPLIED" -gt 0 ]; then
     info "Copied $BK_APPLIED setting(s) of the old server into .env (bot token, alerts, ...)."
-    bk_locked bk_up_all --force-recreate >/dev/null 2>&1 || warn "Could not recreate the containers with the new settings: melorin restart"
+    bk_locked bk_up_all --force-recreate >/dev/null 2>&1 || warn "Could not recreate the containers with the new settings: melorin apply"
   elif [ ! -s "$work/settings.env" ]; then
-    warn "A bare backup carries no settings: set the bot token here (melorin -> 3) Edit .env)."
+    warn "A bare backup carries no settings: set the bot token here (melorin -> Settings -> Bot token)."
   fi
 
   bk_move_title "Health check"

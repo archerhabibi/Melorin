@@ -661,6 +661,129 @@ def uninstall_removes_the_install_and_keeps_the_certificates():  # with the fake
     assert "down --rmi local --remove-orphans" in calls() and "volume ls" in calls(), calls()
 
 
+# ---------------------------------------------------------------- the commands (melorin <command>)
+def run(*args, installed=True, env=None, script=f"{APP}/melorin.sh", fresh=True):
+    """One command on a terminal -> (exit status, everything it printed)."""
+    if fresh:
+        reset(installed=installed)
+    t = Term(*args, env=env, cols=200, script=script)
+    status = t.wait(60)
+    return status, t.screen()
+
+
+def commands_of_the_dispatch():
+    with open(f"{APP}/melorin.sh", encoding="utf-8") as f:
+        body = f.read().split('case "$cmd" in\n', 1)[1]
+    return [m.group(1) for m in re.finditer(r"^  ([a-z]+)[)|]", body, re.M)]
+
+
+@test
+def cli_help_lists_every_command_and_fits_80_columns():
+    commands = commands_of_the_dispatch()
+    assert {"menu", "install", "apply", "restart", "logs", "help"} <= set(commands), commands
+    for arg in ("help", "-h", "--help"):
+        status, out = run(arg)
+        assert status == 0, (arg, out)
+        for command in commands:
+            if command not in ("menu", "help"):
+                assert f"melorin {command}" in out, (command, out)
+        assert max(len(line) for line in out.split("\n")) <= 80, out
+
+
+@test
+def cli_unknown_command_shows_the_help_and_fails():
+    status, out = run("frobnicate")
+    assert status == 2 and "Unknown command: frobnicate" in out and "melorin apply" in out, out
+
+
+@test
+def cli_version_asks_docker_nothing():
+    for arg in ("version", "--version", "-V"):
+        status, out = run(arg)
+        assert status == 0 and "v0.4.0" in out, (arg, out)
+        assert "compose" not in calls(), calls()
+
+
+@test
+def cli_status_and_doctor_change_nothing():
+    status, out = run("status")
+    assert status == 0 and "Melorin status" in out and "https://shop.example.com" in out, out
+    seen = calls()
+    status, out = run("doctor")
+    assert "Melorin doctor" in out and "read-only" in out and "problem(s)" in out and status != 0, out
+    for done in (seen, calls()):
+        assert not re.search(r"\b(up|down|restart|stop|build|rm)\b", done.replace("run --rm", "")), done
+
+
+@test
+def cli_panel_opens_the_web_panel_screen():
+    reset()
+    t = Term("panel")
+    t.expect(r"Health check[\s\S]*q back")
+    quit_menu(t)
+
+
+@test
+def cli_restart_takes_all_or_one_service():
+    status, out = run("restart")
+    assert status == 0 and re.search(r"compose .* restart$", calls(), re.M), calls()
+    status, out = run("restart", "api")
+    assert status == 0 and re.search(r"compose .* restart api$", calls(), re.M), calls()
+
+
+@test
+def cli_apply_recreates_what_changed_and_keeps_paused_jobs_down():
+    status, out = run("apply")
+    assert status == 0 and re.search(r"compose .* up -d$", calls(), re.M) and " restart" not in calls(), calls()
+    reset()
+    put(f"{APP}/var/paused", "paused_at=2026-01-01T00:00:00Z\n")
+    status, out = run("apply", fresh=False)
+    up = re.findall(r"compose .* up -d.*", calls())
+    assert status == 0 and up and "api" in up[-1] and "worker" not in up[-1], calls()
+
+
+@test
+def cli_logs_follows_all_or_one_service():
+    status, out = run("logs")
+    assert status == 0 and re.search(r"logs --tail=150 -f$", calls(), re.M), calls()
+    status, out = run("logs", "api")
+    assert status == 0 and re.search(r"logs --tail=150 -f api$", calls(), re.M), calls()
+
+
+@test
+def cli_commands_say_when_nothing_is_installed():
+    for args in (("status",), ("apply",), ("restart",), ("logs",), ("update",), ("panel",), ("domain", "show")):
+        status, out = run(*args, installed=False)
+        assert status == 1 and "Not installed yet." in out, (args, status, out)
+        assert not re.search(r"\b(up|restart|logs|build)\b", calls()), (args, calls())
+
+
+@test
+def cli_install_and_update_refuse_bad_options():
+    status, out = run("install", "--help", installed=False)
+    assert status == 0 and "Usage: melorin install" in out, out
+    for args in (("install", "--nope"), ("install", "--bot-token", "x"), ("update", "--bogus")):
+        status, out = run(*args)
+        assert status == 2, (args, status, out)
+        assert "compose" not in calls(), calls()
+    status, out = run("install", "--yes", "--force", "--domain", "nope", installed=False)
+    assert status == 2 and "--domain: 'nope' is not a valid domain" in out, out
+    assert not os.path.exists(f"{APP}/.env") and " up " not in calls(), calls()
+
+
+@test
+def cli_update_builds_migrates_then_starts():  # fake docker, throw-away copy; the pre-update backup is skipped here
+    reset()
+    copy = "/tmp/updating"
+    shutil.rmtree(copy, ignore_errors=True)
+    shutil.copytree(APP, copy)
+    status, out = run("update", env={"MELORIN_SKIP_PRE_UPDATE_BACKUP": "1"}, script=f"{copy}/melorin.sh", fresh=False)
+    done = calls()
+    assert status == 0 and "Updated to v0.4.0" in out, (status, out, done)
+    assert 0 <= done.find(" build") < done.find("alembic upgrade head") < done.find("up -d --remove-orphans"), done
+    assert os.path.exists(f"{copy}/var/env.before-update"), out
+
+
 # ---------------------------------------------------------------- ui.sh
 BOTTOM = r"q (quit|back)"  # the last thing of a frame: once it is there, the frame is complete
 

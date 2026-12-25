@@ -26,15 +26,17 @@
 | دستور | آزمون |
 |---|---|
 | menu (با/بدون TTY) | stub (با TTY)؛ بدون TTY: `test_one_line_installer.py` |
-| install [options] | - |
-| update [--latest] | - |
-| version / --version / -V | - |
-| status | - |
-| doctor | - |
-| panel | - |
+| install [options] | stub (`--help`، گزینهٔ بد، مقدار نامعتبر)؛ نصب کامل نه stub و نه `real` |
+| update [--latest] | stub (ترتیب build → migrate → up بدون پشتیبان پیش از آپدیت، آرگومان بد)؛ `--latest` و `real` نه |
+| version / --version / -V | stub |
+| status | stub |
+| doctor | stub (فقط‌خواندنی بودن) |
+| panel | stub (باز شدن صفحه) |
+| apply | stub (عادی و paused)؛ رفتار `.env` با docker واقعی روی پروژهٔ دورریختنی بررسی شد |
+| restart [service] | stub |
+| logs [service] | stub |
 | backup ... | `scripts/test_backup_cli.sh` |
 | restore / resume | `scripts/test_backup_cli.sh` |
 | export / move | `scripts/test_move.sh` |
-| domain | `scripts/test_backup_cli.sh` |
-| restart / logs [service] | - |
-| help / -h / --help / دستور ناشناخته | - |
+| domain | `scripts/test_backup_cli.sh`؛ نصب‌نشده: stub |
+| help / -h / --help / دستور ناشناخته | stub |

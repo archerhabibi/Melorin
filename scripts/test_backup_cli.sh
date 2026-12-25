@@ -759,7 +759,7 @@ echo "ok 59 invalid input, nothing given, nothing to change, unknown options: no
 
 # 60 --no-apply, and no terminal without --yes: written, not applied, and it says how
 DNS_OLD=203.0.113.5 ds --store old.example.com --no-apply
-[ "$RC" = 0 ] && [ "$(env_get MELORIN_DOMAIN)" = old.example.com ] && ! called "compose up" && grep -q "melorin restart" "$T/warn.log" || fail "--no-apply must write and not recreate (rc=$RC)"
+[ "$RC" = 0 ] && [ "$(env_get MELORIN_DOMAIN)" = old.example.com ] && ! called "compose up" && grep -q "melorin apply" "$T/warn.log" || fail "--no-apply must write and not recreate (rc=$RC)"
 reset
 DNS_OLD=203.0.113.5 NONINTERACTIVE=1 ds --store old.example.com
 [ "$RC" = 0 ] && [ "$(env_get MELORIN_DOMAIN)" = old.example.com ] && ! called "compose up" && grep -q -- "--yes" "$T/warn.log" || fail "without a terminal and without --yes nothing may be recreated (rc=$RC)"
