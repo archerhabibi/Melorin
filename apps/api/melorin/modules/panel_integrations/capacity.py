@@ -1,8 +1,8 @@
 """Real capacity and sellability of a destination (PG-08): layer 3 of panel health.
 
 A server (destination) points at PasarGuard groups or a user template. A destination is only worth selling when customers created
-there can actually connect:  group enabled -> at least one enabled host on one of its inbound tags -> at least one connected node
-that runs those inbounds.  Layers 1-2 (panel answers, nodes) live in :mod:`melorin.modules.panel_integrations.health`.
+there can actually connect:  group enabled -> at least one enabled host it gives (by inbound tag or by name, see
+``adapters/reach.py``) -> at least one connected node that runs those inbounds.  Layers 1-2 (panel answers, nodes) live in :mod:`melorin.modules.panel_integrations.health`.
 
 Pure functions first (``assess_group``, ``assess_server``, ``fill_state``), then one loader (:func:`refresh_panel`) that the health job
 calls with a live adapter. Rules that matter:
@@ -30,6 +30,7 @@ from melorin.domain.order_state import VpnStatus
 from melorin.kernel.models.vpn import Panel, Server, VpnAccount
 from melorin.modules.panel_integrations import capabilities as panel_caps
 from melorin.modules.panel_integrations.adapters.base import PanelError, supports
+from melorin.modules.panel_integrations.adapters.reach import group_hosts, group_inbound_tags, named_host_ids
 from melorin.modules.panel_integrations.targets import effective_destination
 
 log = logging.getLogger("melorin.panel_integrations.capacity")
@@ -50,6 +51,7 @@ class Assessment:
     hosts: int = 0  # enabled hosts reachable through the destination's inbounds
     nodes: int = 0  # connected nodes that serve them
     total_users: int | None = None  # the panel's own count (a single group only)
+    name: str = ""  # the panel's name of the group
 
     @property
     def sellable(self) -> bool:
@@ -66,10 +68,6 @@ class Assessment:
         }
 
 
-def _tags(group: dict) -> list[str]:
-    return [str(t) for t in (group.get("inbound_tags") or []) if t]
-
-
 def tag_cores(inbounds: list[dict]) -> dict[str, set[int]]:
     """inbound tag -> the core config ids that define it, when the panel says so (``core_config_id`` / ``core_id``); else empty."""
     out: dict[str, set[int]] = {}
@@ -83,23 +81,24 @@ def tag_cores(inbounds: list[dict]) -> dict[str, set[int]]:
 
 def assess_group(group: dict, hosts: list[dict], nodes: list[dict], cores: dict[str, set[int]] | None = None) -> Assessment:
     """Can a customer created in ``group`` connect right now? ``blocked`` only on a positive finding."""
-    a = Assessment(total_users=group.get("total_users") if isinstance(group.get("total_users"), int) else None)
+    users = group.get("total_users")
+    a = Assessment(name=str(group.get("name") or ""), total_users=users if isinstance(users, int) else None)
     if group.get("is_disabled"):
         a.status, a.score = BLOCKED, 0
         a.reasons.append("گروه روی پنل غیرفعال است")
         return a
-    tags = _tags(group)
-    if not tags:
+    tags = group_inbound_tags(group, hosts)
+    if not tags and not named_host_ids(group):
         a.status, a.score = BLOCKED, 0
-        a.reasons.append("گروه هیچ inbound ندارد؛ کاربرِ این گروه به هیچ سرویسی وصل نمی‌شود")
+        a.reasons.append("گروه هیچ inbound یا هاستی ندارد؛ کاربرِ این گروه به هیچ سرویسی وصل نمی‌شود")
         return a
 
-    live_hosts = [h for h in hosts if not h.get("is_disabled") and str(h.get("inbound_tag") or "") in tags]
-    tags_with_host = {str(h.get("inbound_tag")) for h in live_hosts}
+    live_hosts = [h for h in group_hosts(group, hosts) if not h.get("is_disabled")]
+    tags_with_host = {str(h["inbound_tag"]) for h in live_hosts if h.get("inbound_tag")}
     a.hosts = len(live_hosts)
     if not live_hosts:
         a.status, a.score = BLOCKED, 0
-        a.reasons.append("هیچ هاست فعالی روی inbound های این گروه نیست")
+        a.reasons.append("هیچ هاست فعالی برای این گروه نیست")
         return a
     for tag in tags:
         if tag not in tags_with_host:
@@ -181,6 +180,17 @@ def assess_server(panel: Panel, server: Server, groups: dict[int, Assessment], t
     if not gids:
         return None
     return combine([groups.get(g) for g in gids])
+
+
+def target_names(target: dict, groups: dict[int, Assessment], templates: dict[int, dict] | None) -> dict:
+    """What the panel calls the groups or template a destination points at, so the server list reads by name, not by id."""
+    if "user_template_id" in target:
+        tid = int(target["user_template_id"])
+        name = str((templates or {}).get(tid, {}).get("name") or "")
+        return {"template_names": {str(tid): name}} if name else {}
+    ids = [int(g) for g in (target.get("group_ids") or [])]
+    names = {str(g): groups[g].name for g in ids if g in groups and groups[g].name}
+    return {"group_names": names} if names else {}
 
 
 def fill_percent(used: int, capacity: int) -> int:
@@ -304,7 +314,8 @@ async def refresh_panel(session: AsyncSession, panel: Panel, adapter, *, now: dt
         if verdict is not None:
             was = bool(s.sellable)
             s.sellable, s.sellable_reason = verdict.sellable, ("؛ ".join(verdict.reasons)[:300] or None) if not verdict.sellable else None
-            s.destination_health = {**verdict.to_dict(), "check": "ok", "checked_at": now.isoformat()}
+            names = target_names(target_of(panel, s), assessed, templates)
+            s.destination_health = {**verdict.to_dict(), **names, "check": "ok", "checked_at": now.isoformat()}
             if was != s.sellable and s.is_enabled:
                 changes.append(
                     Change(s.name, "sellable", "sellable" if was else "blocked", "sellable" if s.sellable else "blocked", s.sellable_reason)

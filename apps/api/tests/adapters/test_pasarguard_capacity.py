@@ -13,6 +13,7 @@ from melorin.modules.catalog.allocation.routing import Candidate, select_allocat
 from melorin.modules.panelops.panel_notices import capacity_text, sell_blocked_text
 from melorin.modules.panel_integrations import capacity as cap
 from melorin.modules.panel_integrations.adapters.base import Capabilities, ErrorKind, PanelError
+from melorin.modules.panel_integrations.adapters.reach import group_hosts
 
 GROUP = {"id": 1, "name": "VIP1", "is_disabled": False, "inbound_tags": ["vless", "trojan"], "total_users": 7}
 HOSTS = [{"inbound_tag": "vless", "is_disabled": False}, {"inbound_tag": "trojan", "is_disabled": False}]
@@ -35,6 +36,23 @@ def test_group_without_inbounds_or_without_enabled_host_is_blocked():
     off = [{"inbound_tag": "vless", "is_disabled": True}, {"inbound_tag": "trojan", "is_disabled": True}]
     blocked = cap.assess_group(GROUP, off, NODES)
     assert blocked.status == cap.BLOCKED and "هاست" in blocked.reasons[0]
+
+
+def test_group_of_single_hosts_sells_without_inbound_tags():
+    hosts = [{"id": 1, "inbound_tag": "ws-a"}, {"id": 2, "inbound_tag": "ws-a", "is_disabled": True}]
+    group = {"id": 2, "name": "VIP1", "inbound_tags": [], "host_ids": [1]}
+    a = cap.assess_group(group, hosts, NODES)
+    assert a.status == cap.OK and a.sellable and a.hosts == 1 and not a.reasons
+
+    only_off = cap.assess_group({**group, "host_ids": [2]}, hosts, NODES)  # its own host is off; a neighbour does not count
+    assert only_off.status == cap.BLOCKED and "هاست" in only_off.reasons[0]
+    assert cap.assess_group({**group, "host_ids": [99]}, hosts, NODES).status == cap.BLOCKED  # host deleted on the panel
+
+
+def test_a_named_host_narrows_its_inbound_and_other_inbounds_stay_whole():
+    hosts = [{"id": 1, "inbound_tag": "a"}, {"id": 2, "inbound_tag": "a"}, {"id": 3, "inbound_tag": "b"}]
+    assert [h["id"] for h in group_hosts({"inbound_tags": ["a", "b"], "host_ids": [2]}, hosts)] == [2, 3]
+    assert [h["id"] for h in group_hosts({"inbound_tags": ["a"]}, hosts)] == [1, 2]
 
 
 def test_group_with_only_failing_nodes_is_blocked_but_unknown_nodes_never_block():
@@ -202,6 +220,22 @@ async def test_template_target_uses_the_templates_groups(maker):
         assert not srv.sellable
         await cap.refresh_panel(s, panel, FakeAdapter(groups=[GROUP], templates=[{**tpl, "group_ids": [1]}]))
         assert srv.sellable
+
+
+async def test_refresh_remembers_the_panels_names_of_each_destination(maker):
+    async with maker() as s:
+        panel, (two, tpl_srv) = await _panel_with_servers(s, {"group_ids": [1, 9]}, {"user_template_id": 5})
+        adapter = FakeAdapter(groups=[{**GROUP, "name": "VIP1"}], templates=[{"id": 5, "name": "Monthly", "group_ids": [1]}])
+        await cap.refresh_panel(s, panel, adapter)
+        assert two.destination_health["group_names"] == {"1": "VIP1"}  # group 9 is not on the panel: no invented name
+        assert tpl_srv.destination_health["template_names"] == {"5": "Monthly"}
+        assert "group_names" not in tpl_srv.destination_health
+        adapter.groups[0]["name"] = "Gold"  # renamed on the panel
+        await cap.refresh_panel(s, panel, adapter)
+        assert two.destination_health["group_names"] == {"1": "Gold"}
+        adapter.fail = True  # a panel that is down keeps the last known names
+        await cap.refresh_panel(s, panel, adapter)
+        assert two.destination_health["group_names"] == {"1": "Gold"}
 
 
 async def test_capacity_alerts_climb_once_per_threshold_and_reset_when_load_falls(maker):

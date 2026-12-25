@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING, Any
 from melorin.modules.panel_integrations.adapters.base import ErrorKind, PanelError
 from melorin.modules.panel_integrations.adapters.pasarguard.core import as_rows
+from melorin.modules.panel_integrations.adapters.reach import group_inbound_tags, named_host_ids
 
 NODE_PAGE = 100
 NODE_MAX_PAGES = 50  # 5,000 nodes: far beyond any real panel, but a runaway loop is never acceptable
@@ -29,13 +30,48 @@ class NodesMixin:
             data = data.get("user_templates") or data.get("templates") or []
         return [t for t in (data or []) if isinstance(t, dict)]
 
+    async def list_groups_detailed(self) -> tuple[list[dict], bool]:
+        """Groups for the admin picker, and whether the panel also told us their details (state, users, inbounds).
+
+        ``GET /api/groups`` needs ``groups.read``; a role with only ``groups.read_simple`` gets the names from
+        ``/api/groups/simple``, and the details are then reported as unknown (``None``), never as "enabled, no users".
+        """
+        try:
+            rows, detailed = await self.list_groups_full(), True
+        except PanelError as exc:
+            if exc.status not in (403, 404):
+                raise
+            rows, detailed = await self.list_groups(), False
+        hosts: list[dict] = []
+        if detailed and any(g.get("host_ids") for g in rows):
+            try:
+                hosts = await self.list_hosts()  # only to name the inbounds behind the hosts a group lists
+            except PanelError:
+                hosts = []  # no hosts.read: the group's host count is still shown, its inbound names stay unknown
+        groups: dict[int, dict] = {}
+        for g in rows:
+            if g.get("id") is None:
+                continue
+            gid = int(g["id"])
+            named = named_host_ids(g)
+            tags = None
+            if detailed and g.get("inbound_tags") is not None:
+                tags = group_inbound_tags(g, hosts) or (None if named and not hosts else [])
+            users = g.get("total_users")
+            groups[gid] = {
+                "id": gid,
+                "name": str(g.get("name") or gid),
+                "disabled": bool(g.get("is_disabled", False)) if detailed else None,
+                "total_users": int(users) if detailed and users is not None else None,
+                "inbound_tags": tags,
+                "host_ids": named if detailed else None,
+            }
+        return list(groups.values()), detailed
+
     async def list_targets(self) -> dict:
         """Everything an admin can aim a server at: ``{"groups": [...], "templates": [...]}`` in a flat, UI-ready shape."""
-        groups = [
-            {"id": int(g["id"]), "name": str(g.get("name") or g["id"]), "disabled": bool(g.get("is_disabled", False))}
-            for g in await self.list_groups()
-            if g.get("id") is not None
-        ]
+        groups, detailed = await self.list_groups_detailed()
+        templates_available = True
         try:
             templates = [
                 {
@@ -50,8 +86,14 @@ class NodesMixin:
                 if t.get("id") is not None
             ]
         except PanelError:
-            templates = []  # an older build or a role without template access: groups still work
-        return {"kind": "pasarguard", "groups": groups, "templates": templates}
+            templates, templates_available = [], False  # an older build or a role without template access: groups still work
+        return {
+            "kind": "pasarguard",
+            "groups": groups,
+            "templates": templates,
+            "details_available": detailed,
+            "templates_available": templates_available,
+        }
 
     # ------------------------------------------------------------------ capacity listings (CapacityOps, PG-08)
     async def _paged(self, path: str, *keys: str) -> list[dict]:

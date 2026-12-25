@@ -4,6 +4,26 @@ All notable changes to Melorin. The detailed, dated engineering log lives in
 [docs/06-ARCHITECTURE-DECISIONS.md](docs/06-ARCHITECTURE-DECISIONS.md) ("Melorin Change Log"); this file is the short,
 release-oriented summary. Until v0.1.0 the project was pre-release and breaking changes were allowed; from v0.1.0 on, schema changes are forward-only Alembic migrations and the HTTP API is kept compatible. Versions follow [Semantic Versioning](https://semver.org) (`vMAJOR.MINOR.PATCH`; the policy and the release steps are in [docs/20](docs/20-TESTING-QUALITY-RELEASE.md)); before 1.0.0 a breaking change may only ship in a MINOR release and is always listed here under **Breaking**.
 
+## [Unreleased]
+
+### Added
+- Choose PasarGuard groups by name, with search, select all and each group's users, hosts and inbounds: while adding or editing a panel, in the server form and in the setup wizard. Numeric ids can still be typed when the panel cannot be read.
+- In that list, search also finds groups by inbound name (Persian digits work), an inbound filter lists one inbound's groups with their count, and Shift-click takes a whole range.
+- The list counts the choice (`10 of 48`) and can show only the chosen groups; while it is narrowed, the bulk buttons select or clear just the rows on screen.
+- Server cards name their PasarGuard groups or template (`VIP1, VIP2, VIP10` and a count of the rest) instead of numeric ids; so does the account detail.
+- The server wizard also marks the groups that the panel's default destination already sells on.
+- A panel with no destination yet offers the wizard on its card, so one destination per group needs no first manual destination.
+- A destination that inherits from the panel says which groups (or template) that currently means, by name.
+
+### Fixed
+- PasarGuard groups made of single hosts (`host_ids`, no `inbound_tags`) are no longer treated as serving nothing, which blocked sales to them.
+- A pasted PasarGuard dashboard address or API key is accepted as copied.
+- Clicking the already open type tab of a destination no longer empties the chosen groups or resets the template.
+- Escape in the group search clears the search; it no longer asks to close the form and lose the choice.
+- The location field of a destination no longer draws its pin icon over the text.
+- Typing group or template ids by hand takes Persian digits, and a pasted list (`1, 2, 3`, or one per line) is no longer glued into a single wrong id.
+- In the dark theme, the admin's checkboxes, drop-down menus and scrollbars are now dark; unchecked boxes no longer show as bright white squares.
+
 ## [0.3.0] - 2026-12-24
 
 Moving to a new server is now two commands.

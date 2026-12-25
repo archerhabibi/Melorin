@@ -403,6 +403,7 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
             {shown.map((p) => (
               <PanelSection
                 key={p.id}
+                api={api}
                 p={p}
                 servers={serversOf(p)}
                 stat={idx.panelStat(p.id)}

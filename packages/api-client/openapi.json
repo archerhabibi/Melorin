@@ -7188,6 +7188,115 @@
         "title": "PresenceOut",
         "type": "object"
       },
+      "PreviewGroup": {
+        "properties": {
+          "disabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled"
+          },
+          "host_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host Ids"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "inbound_tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inbound Tags"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "total_users": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Users"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "PreviewGroup",
+        "type": "object"
+      },
+      "PreviewTemplate": {
+        "properties": {
+          "data_limit": {
+            "default": 0,
+            "title": "Data Limit",
+            "type": "integer"
+          },
+          "disabled": {
+            "default": false,
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "expire_duration": {
+            "default": 0,
+            "title": "Expire Duration",
+            "type": "integer"
+          },
+          "group_ids": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Group Ids",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "PreviewTemplate",
+        "type": "object"
+      },
       "PriceBatchIn": {
         "properties": {
           "items": {
@@ -9529,6 +9638,95 @@
           }
         },
         "title": "SyncIn",
+        "type": "object"
+      },
+      "TargetsPreview": {
+        "description": "Where and how to reach a PasarGuard panel that is being added or edited. ``panel_id``: reuse its stored credential.",
+        "properties": {
+          "base_url": {
+            "maxLength": 500,
+            "minLength": 8,
+            "title": "Base Url",
+            "type": "string"
+          },
+          "credentials": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                "maxProperties": 4,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credentials"
+          },
+          "kind": {
+            "default": "pasarguard",
+            "pattern": "^pasarguard$",
+            "title": "Kind",
+            "type": "string"
+          },
+          "panel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Panel Id"
+          },
+          "verify_tls": {
+            "default": true,
+            "title": "Verify Tls",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "base_url"
+        ],
+        "title": "TargetsPreview",
+        "type": "object"
+      },
+      "TargetsPreviewOut": {
+        "properties": {
+          "details_available": {
+            "title": "Details Available",
+            "type": "boolean"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewTemplate"
+            },
+            "title": "Templates",
+            "type": "array"
+          },
+          "templates_available": {
+            "title": "Templates Available",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "groups",
+          "templates",
+          "details_available",
+          "templates_available"
+        ],
+        "title": "TargetsPreviewOut",
         "type": "object"
       },
       "TelegramBotLogin": {
@@ -16530,6 +16728,53 @@
           }
         ],
         "summary": "Create Panel",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/panels/targets-preview": {
+      "post": {
+        "description": "The groups and user templates of a panel by name, before it is saved. Stores nothing.",
+        "operationId": "preview_panel_targets_api_v1_admin_panels_targets_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TargetsPreview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TargetsPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Panel Targets",
         "tags": [
           "admin"
         ]

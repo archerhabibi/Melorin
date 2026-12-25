@@ -19,9 +19,9 @@ from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError, NotFound
 from melorin.core.limits import INT32_MAX
 from melorin.kernel.models.vpn import Panel, Server
-from melorin.modules.panelops import queries
+from melorin.modules.panelops import panel_preview, queries
 from melorin.modules.panelops.panel_probes import fetch_listing, live_group_health
-from melorin.modules.panel_integrations.targets import normalize_target, validate_target
+from melorin.modules.panel_integrations.targets import effective_destination, normalize_target, validate_target
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -66,6 +66,53 @@ async def target_warnings(session, panel: Panel, target: dict | None, *, exclude
     return [*listing_warnings(panel, target, listing), *await duplicate_warning(session, panel, target, exclude=exclude)]
 
 
+class TargetsPreview(BaseModel):
+    """Where and how to reach a PasarGuard panel that is being added or edited. ``panel_id``: reuse its stored credential."""
+
+    kind: str = Field(default="pasarguard", pattern="^pasarguard$")
+    base_url: str = Field(min_length=8, max_length=500)
+    credentials: dict[str, Annotated[str, Field(max_length=4096)]] | None = Field(default=None, max_length=4)
+    verify_tls: bool = True
+    panel_id: uuid.UUID | None = None
+
+
+class PreviewGroup(BaseModel):
+    id: int
+    name: str
+    disabled: bool | None = None  # None: the panel role may only read names
+    total_users: int | None = None
+    inbound_tags: list[str] | None = None  # includes the inbounds of the hosts the group names
+    host_ids: list[int] | None = None  # hosts the group names one by one (empty: whole inbounds only)
+
+
+class PreviewTemplate(BaseModel):
+    id: int
+    name: str
+    data_limit: int = 0
+    expire_duration: int = 0
+    group_ids: list[int] = []
+    disabled: bool = False
+
+
+class TargetsPreviewOut(BaseModel):
+    groups: list[PreviewGroup]
+    templates: list[PreviewTemplate]
+    details_available: bool
+    templates_available: bool
+
+
+@router.post("/panels/targets-preview", response_model=TargetsPreviewOut)
+async def preview_panel_targets(body: TargetsPreview, _: AdminUser, session: Session):
+    """The groups and user templates of a panel by name, before it is saved. Stores nothing."""
+    credentials = body.credentials
+    if not credentials:
+        panel = await session.get(Panel, body.panel_id) if body.panel_id else None
+        if not panel:
+            raise AppError("PANEL_CREDENTIALS_REQUIRED", "برای دریافت گروه‌ها، اعتبارنامه‌ی پنل را وارد کنید.", 422)
+        credentials = panel_preview.reusable_credentials(panel, kind=body.kind, base_url=body.base_url, verify_tls=body.verify_tls)
+    return await panel_preview.preview_listing(kind=body.kind, base_url=body.base_url, credentials=credentials, verify_tls=body.verify_tls)
+
+
 @router.get("/panels/{panel_id}/targets")
 async def panel_targets(panel_id: uuid.UUID, _: AdminUser, session: Session):
     """The panel's own groups/templates (PasarGuard) or inbounds (Sanaei), each marked with the servers already using it."""
@@ -77,21 +124,34 @@ async def panel_targets(panel_id: uuid.UUID, _: AdminUser, session: Session):
         raise AppError("TARGETS_UNAVAILABLE", "فهرست گروه/اینباند از پنل خوانده نشد (پنل در دسترس نیست یا پشتیبانی نمی‌کند).", 502)
     servers = await queries.servers_of_panel(session, panel.id)
 
+    targets = [(s, normalize_target(s.target)) for s in servers]
+    # A server without a target of its own sells on the panel's config. That is reported apart from ``used_by``, which
+    # decides what the wizard still offers.
+    default = normalize_target(effective_destination(panel.kind, panel.config, None)) or {}
+    if "user_template_id" in default:
+        default.pop("group_ids", None)  # the template decides the groups
+
+    def holds(target: dict, key: str, value: int) -> bool:
+        have = target.get(key)
+        return value in have if isinstance(have, list) else have == value
+
+    def ref(server: Server) -> dict:
+        return {"id": str(server.id), "name": server.name}
+
     def used(key: str, value: int) -> list[dict]:
-        out = []
-        for s in servers:
-            t = normalize_target(s.target) or {}
-            have = t.get(key)
-            if (isinstance(have, list) and value in have) or (not isinstance(have, list) and have == value):
-                out.append({"id": str(s.id), "name": s.name})
-        return out
+        return [ref(s) for s, target in targets if target and holds(target, key, value)]
+
+    def by_default(key: str, value: int) -> list[dict]:
+        return [ref(s) for s, target in targets if not target] if holds(default, key, value) else []
 
     health = await live_group_health(panel) or {}  # PG-08: each group with its real state (a broken one is flagged, not hidden)
     for g in listing.get("groups", []):
         g["health"] = health.get(g["id"])
         g["used_by"] = used("group_ids", g["id"])
+        g["default_of"] = by_default("group_ids", g["id"])
     for t in listing.get("templates", []):
         t["used_by"] = used("user_template_id", t["id"])
+        t["default_of"] = by_default("user_template_id", t["id"])
     for i in listing.get("inbounds", []):
         i["used_by"] = used("inbound_ids", i["id"])
     return {"panel_id": panel.id, "panel_kind": panel.kind, "capacity_default": DEFAULT_CAPACITY, **listing}

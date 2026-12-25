@@ -2,8 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Layers, RefreshCw, Wand2 } from 'lucide-react';
 import { typedClient } from '../../api/api.ts';
 import { Drawer, Field, NumInput, Section, Segmented, Toggle, errText, num, tint } from '../../shared/kit.tsx';
-import { capacityLabel, targetKind } from './targets.ts';
-import type { Json, Rec, Toast } from '../../shared/types.ts';
+import { digits } from '../../shared/kitFormat.ts';
+import { capacityLabel, describeTarget, inheritedTarget, targetKind } from './targets.ts';
+import { GroupList, ManualEntry, TemplateList } from './GroupList.tsx';
+import { Chips } from './panelUi.tsx';
+import type { Json, Toast } from '../../shared/types.ts';
 
 /** GET /admin/panels/{id}/targets once per panel; `reload` re-asks (the panel may have new groups). */
 export function usePanelTargets(api: Json, panelId: Json) {
@@ -81,29 +84,32 @@ export function TargetPicker({
   panel,
   value,
   onChange,
+  note,
 }: {
   api?: Json;
   panel?: Json;
   value?: Json;
   onChange?: Json;
+  /** A line under the choice that can name things from the panel's listing (null until it is read). */
+  note?: (listing: Json) => React.ReactNode;
 }) {
   const { loading, data, error, reload } = usePanelTargets(api, panel?.id);
   const kind = panel?.kind;
   const mode = value == null ? 'inherit' : targetKind(kind, value) === 'template' ? 'template' : 'set';
   const legacy = kind === 'sanaei' && data?.api_style === 'legacy';
   const ids = value?.group_ids || value?.inbound_ids || [];
-  const pickSet = (id: Json) => {
-    const key = kind === 'sanaei' ? 'inbound_ids' : 'group_ids';
-    const next = legacy ? [id] : ids.includes(id) ? ids.filter((x: Json) => x !== id) : [...ids, id];
-    onChange(next.length ? { [key]: next } : { [key]: [] });
-  };
-  const rows = kind === 'sanaei' ? data?.inbounds : data?.groups;
+  const inherited = inheritedTarget(panel?.config);
+  const setIds = (next: Json) => onChange(kind === 'sanaei' ? { inbound_ids: next } : { group_ids: next });
+  const pickInbound = (id: Json) =>
+    setIds(legacy ? [id] : ids.includes(id) ? ids.filter((x: Json) => x !== id) : [...ids, id]);
+  const pickTemplate = (id: number) => onChange({ ...value, user_template_id: id });
   const modes = [
     ['inherit', 'ارث‌بری از پنل'],
     ['set', kind === 'sanaei' ? 'اینباند' : 'گروه'],
     ...(kind === 'pasarguard' ? [['template', 'تمپلیت']] : []),
   ];
   const setMode = (m: Json) => {
+    if (m === mode) return; // clicking the tab that is already open must not empty what was chosen in it
     if (m === 'inherit') onChange(null);
     else if (m === 'template') onChange({ user_template_id: data?.templates?.[0]?.id ?? 0 });
     else onChange(kind === 'sanaei' ? { inbound_ids: [] } : { group_ids: [] });
@@ -114,6 +120,10 @@ export function TargetPicker({
       {mode === 'inherit' && (
         <p className="text-[11px] leading-5 text-[var(--mu)]">
           بدون مقصد اختصاصی: اکانت‌های جدید روی همان گروه/اینباندی ساخته می‌شوند که در تنظیمات خود پنل ثبت شده است.
+          {/* By name, so inheriting is not a guess; ids only if the panel cannot be read. */}
+          {inherited && !loading && (
+            <b className="mt-1 block text-[var(--tx)]">اکنون: {describeTarget(inherited, data, 8)}</b>
+          )}
         </p>
       )}
       {mode !== 'inherit' && loading && <div className="skel h-16" />}
@@ -128,20 +138,28 @@ export function TargetPicker({
           </span>
         </p>
       )}
-      {mode === 'set' && data && (
+      {mode === 'set' && data && kind === 'pasarguard' && (
+        <GroupList
+          groups={data.groups || []}
+          detailsAvailable={data.details_available}
+          values={ids}
+          onChange={setIds}
+        />
+      )}
+      {mode === 'set' && data && kind !== 'pasarguard' && (
         <div className="flex flex-wrap gap-2">
-          {(rows || []).map((r: Json) => (
+          {(data.inbounds || []).map((r: Json) => (
             <Chip
               key={r.id}
               on={ids.includes(r.id)}
-              dim={r.disabled || r.enabled === false}
-              onClick={() => pickSet(r.id)}
+              dim={r.enabled === false}
+              onClick={() => pickInbound(r.id)}
               title={r.name || r.remark || `#${r.id}`}
               sub={r.protocol ? `${r.protocol}:${r.port}` : `#${r.id}`}
               usedBy={r.used_by}
             />
           ))}
-          {!rows?.length && <p className="text-xs text-[var(--mu)]">پنل موردی برای انتخاب برنگرداند.</p>}
+          {!data.inbounds?.length && <p className="text-xs text-[var(--mu)]">پنل موردی برای انتخاب برنگرداند.</p>}
         </div>
       )}
       {mode === 'set' && legacy && (
@@ -149,19 +167,13 @@ export function TargetPicker({
       )}
       {mode === 'template' && data && (
         <>
-          <div className="flex flex-wrap gap-2">
-            {(data.templates || []).map((t: Json) => (
-              <Chip
-                key={t.id}
-                on={value?.user_template_id === t.id}
-                dim={t.disabled}
-                onClick={() => onChange({ ...value, user_template_id: t.id })}
-                title={t.name}
-                sub={`#${t.id}`}
-                usedBy={t.used_by}
-              />
-            ))}
-          </div>
+          <TemplateList
+            templates={data.templates || []}
+            groups={data.groups || []}
+            available={data.templates_available}
+            values={value.user_template_id ? [value.user_template_id] : []}
+            onChange={(picked) => pickTemplate(picked[0])}
+          />
           <Segmented
             label="حجم و مدت از"
             value={value?.limits_from || 'product'}
@@ -179,6 +191,30 @@ export function TargetPicker({
           </p>
         </>
       )}
+      {mode === 'set' && (
+        <ManualEntry>
+          <div role="group" aria-label={kind === 'sanaei' ? 'شناسه اینباندها' : 'شناسه گروه‌ها'}>
+            <Chips
+              values={ids}
+              onChange={legacy ? (next: number[]) => setIds(next.slice(-1)) : setIds}
+              placeholder="شناسه را بنویسید و Enter بزنید"
+            />
+          </div>
+        </ManualEntry>
+      )}
+      {mode === 'template' && (
+        <ManualEntry>
+          <input
+            dir="ltr"
+            inputMode="numeric"
+            className="inp"
+            aria-label="شناسه قالب کاربر"
+            value={value.user_template_id || ''}
+            onChange={(e) => pickTemplate(Number(digits(e.target.value)))}
+          />
+        </ManualEntry>
+      )}
+      {note?.(data)}
     </div>
   );
 }
@@ -203,7 +239,7 @@ export function TargetWizard({
   const { loading, data, error, reload } = usePanelTargets(api, panel.id);
   const sanaei = panel.kind === 'sanaei';
   const [kind, setKind] = useState(sanaei ? 'inbound' : 'group');
-  const [picked, setPicked] = useState<Rec[]>([]);
+  const [picked, setPicked] = useState<number[]>([]);
   const [cap, setCap] = useState('');
   const [allowTest, setAllowTest] = useState(true);
   const [asOne, setAsOne] = useState(false);
@@ -224,7 +260,7 @@ export function TargetWizard({
     try {
       const body = {
         kind,
-        ids: picked.map(Number),
+        ids: picked,
         capacity,
         allow_test: allowTest,
         group_as_one: kind === 'inbound' ? asOne : false, // false is the server default; the generated type marks it required
@@ -297,27 +333,52 @@ export function TargetWizard({
         )}
         {data && (
           <>
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <button type="button" className="btn btn-g" onClick={() => setPicked(free.map((r: Json) => r.id))}>
-                انتخاب همه‌ی بدون مقصد ({num(free.length)})
-              </button>
-              <button type="button" className="btn btn-g" onClick={() => setPicked([])}>
-                هیچ‌کدام
-              </button>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {rows.map((r: Json) => (
-                <Chip
-                  key={r.id}
-                  on={picked.includes(r.id)}
-                  dim={r.disabled || r.enabled === false || !!r.used_by?.length}
-                  onClick={() => toggle(r.id)}
-                  title={r.name || r.remark || `#${r.id}`}
-                  sub={r.protocol ? `${r.protocol}:${r.port}` : `#${r.id}`}
-                  usedBy={r.used_by}
-                />
-              ))}
-            </div>
+            {kind !== 'group' && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <button type="button" className="btn btn-g" onClick={() => setPicked(free.map((r: Json) => r.id))}>
+                  انتخاب همه‌ی بدون مقصد ({num(free.length)})
+                </button>
+                <button type="button" className="btn btn-g" onClick={() => setPicked([])}>
+                  هیچ‌کدام
+                </button>
+              </div>
+            )}
+            {kind === 'group' && (
+              <GroupList
+                groups={data.groups || []}
+                detailsAvailable={data.details_available}
+                values={picked}
+                onChange={setPicked}
+                reach={false}
+                selectAll="انتخاب همه‌ی بدون مقصد"
+                eligible={(g) => !g.disabled && !g.used_by?.length}
+              />
+            )}
+            {kind === 'template' && (
+              <TemplateList
+                templates={data.templates || []}
+                groups={data.groups || []}
+                available={data.templates_available}
+                values={picked}
+                onChange={setPicked}
+                multiple
+              />
+            )}
+            {kind === 'inbound' && (
+              <div className="flex flex-wrap gap-2">
+                {rows.map((r: Json) => (
+                  <Chip
+                    key={r.id}
+                    on={picked.includes(r.id)}
+                    dim={r.enabled === false || !!r.used_by?.length}
+                    onClick={() => toggle(r.id)}
+                    title={r.name || r.remark || `#${r.id}`}
+                    sub={r.protocol ? `${r.protocol}:${r.port}` : `#${r.id}`}
+                    usedBy={r.used_by}
+                  />
+                ))}
+              </div>
+            )}
           </>
         )}
       </Section>

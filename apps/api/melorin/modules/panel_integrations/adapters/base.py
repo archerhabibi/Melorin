@@ -16,9 +16,10 @@ class ErrorKind(StrEnum):
 
 
 class PanelError(Exception):
-    def __init__(self, kind: ErrorKind, message: str):
+    def __init__(self, kind: ErrorKind, message: str, status: int | None = None):
         super().__init__(message)
         self.kind, self.message = kind, message
+        self.status = status  # HTTP status the panel answered with; None when it did not answer (network, timeout, bad input)
 
 
 @dataclass

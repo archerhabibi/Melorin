@@ -7,11 +7,12 @@ import hmac
 import json
 import secrets
 import time
-from urllib.parse import urlsplit
+import unicodedata
 
 import httpx
 
 from melorin.core.invariants import require
+from melorin.modules.panel_integrations.addresses import api_root
 from melorin.modules.panel_integrations.adapters.base import ErrorKind, PanelError
 from melorin.core.http import outbound_client
 
@@ -77,6 +78,17 @@ def parse_expire(v) -> dt.datetime | None:
     return d if d.tzinfo else d.replace(tzinfo=dt.UTC)
 
 
+def clean_token(value) -> str:
+    """A pasted key without what copying adds to it: spaces, line breaks and invisible direction marks (RLM, ZWNJ, ...)."""
+    return "".join(c for c in str(value or "") if not c.isspace() and unicodedata.category(c) != "Cf")
+
+
+def _header_token(value: str) -> str:
+    if not (value.isascii() and value.isprintable()):
+        raise PanelError(ErrorKind.PERMANENT, "pasarguard: the key has characters that cannot be sent")
+    return value
+
+
 class PasarGuardCore:
     kind = "pasarguard"
 
@@ -88,15 +100,11 @@ class PasarGuardCore:
         timeout: float | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ):
-        base = (base_url or "").strip().rstrip("/")
-        parts = urlsplit(base)
-        if parts.scheme not in ("http", "https") or not parts.hostname:
-            raise PanelError(ErrorKind.PERMANENT, "pasarguard: invalid base_url")
-        # Dashboard paths (/dashboard) are not the API root.
-        if parts.path.rstrip("/").endswith("/dashboard"):
-            base = base[: -len("/dashboard")]
-        self.base = base
+        self.base = api_root(base_url)
         self.creds = dict(credentials or {})
+        for name in ("api_key", "access_token"):
+            if self.creds.get(name):
+                self.creds[name] = clean_token(self.creds[name])
         self.cfg = config or {}
         self.timeout = float(timeout or self.cfg.get("timeout") or 20)
         self.transport = transport
@@ -132,20 +140,22 @@ class PasarGuardCore:
                 _TOKENS[self._key] = (self._credential_fingerprint, token, time.monotonic() + _TOKEN_TTL)
                 return token
             if last.status_code in (401, 403):
-                raise PanelError(ErrorKind.PERMANENT, f"pasarguard: login failed ({last.status_code})")
+                raise PanelError(ErrorKind.PERMANENT, f"pasarguard: login failed ({last.status_code})", last.status_code)
             if last.status_code != 422:  # 422 => retry without grant_type
                 break
         last = require(last, "last")  # the loop above runs at least once
-        raise PanelError(_classify(last.status_code), f"pasarguard: login http {last.status_code}: {_error_detail(last.text)}")
+        raise PanelError(
+            _classify(last.status_code), f"pasarguard: login http {last.status_code}: {_error_detail(last.text)}", last.status_code
+        )
 
     def _uses_api_key(self) -> bool:
         return bool(self.creds.get("api_key"))
 
     async def _auth_headers(self, c: httpx.AsyncClient, *, fresh: bool = False) -> dict[str, str]:
         if self._uses_api_key():
-            return {"X-Api-Key": str(self.creds["api_key"])}
+            return {"X-Api-Key": _header_token(self.creds["api_key"])}
         token = await self._token(c, fresh=fresh)
-        return {"Authorization": f"Bearer {token}"}
+        return {"Authorization": f"Bearer {_header_token(token)}"}
 
     async def _token(self, c: httpx.AsyncClient, *, fresh: bool = False) -> str:
         # A supplied access token is already the credential: never substitute a cached password login.
@@ -175,15 +185,17 @@ class PasarGuardCore:
         if ok409 and r.status_code == 409:
             return {"__conflict__": True}
         if 300 <= r.status_code < 400:
-            raise PanelError(ErrorKind.PERMANENT, f"pasarguard: unexpected redirect {r.status_code} (check base_url)")
+            raise PanelError(ErrorKind.PERMANENT, f"pasarguard: unexpected redirect {r.status_code} (check base_url)", r.status_code)
         if r.status_code >= 400:
-            raise PanelError(_classify(r.status_code), f"pasarguard {method} {path} -> {r.status_code}: {_error_detail(r.text)}")
+            raise PanelError(
+                _classify(r.status_code), f"pasarguard {method} {path} -> {r.status_code}: {_error_detail(r.text)}", r.status_code
+            )
         if r.status_code == 204 or not r.content:
             return {}
         try:
             return r.json()
         except ValueError as e:
-            raise PanelError(ErrorKind.PERMANENT, "pasarguard: non-JSON response (is base_url the API root?)") from e
+            raise PanelError(ErrorKind.PERMANENT, "pasarguard: non-JSON response (is base_url the API root?)", r.status_code) from e
 
     # ------------------------------------------------------------------ health
     async def health_check(self) -> bool:

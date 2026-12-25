@@ -13,6 +13,7 @@ import { PanelCredentialsSection } from './PanelCredentialsSection.tsx';
 import { PanelConnectionSection } from './PanelConnectionSection.tsx';
 
 export function PanelDrawer({
+  api,
   panel,
   groups,
   idx,
@@ -22,6 +23,7 @@ export function PanelDrawer({
   onDelete,
   toggling,
 }: {
+  api?: { base: string };
   panel?: Json;
   groups?: Json;
   idx?: Json;
@@ -250,10 +252,12 @@ export function PanelDrawer({
         show={show}
       />
       <PanelCredentialsSection
+        api={api}
+        panel={panel}
+        withCreds={withCreds}
         edit={edit}
         err={err}
         f={f}
-        groups={groups}
         isUb={isUb}
         k={k}
         set={set}
