@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Layers, RefreshCw, Wand2 } from 'lucide-react';
 import { typedClient } from '../../api/api.ts';
 import { Drawer, Field, NumInput, Section, Segmented, Toggle, errText, num, tint } from '../../shared/kit.tsx';
-import { capacityLabel, targetKind } from './targets.ts';
+import { capacityLabel, describeTarget, inheritedTarget, targetKind } from './targets.ts';
 import { GroupList, ManualEntry, TemplateList } from './GroupList.tsx';
 import { Chips } from './panelUi.tsx';
 import type { Json, Toast } from '../../shared/types.ts';
@@ -97,6 +97,7 @@ export function TargetPicker({
   const mode = value == null ? 'inherit' : targetKind(kind, value) === 'template' ? 'template' : 'set';
   const legacy = kind === 'sanaei' && data?.api_style === 'legacy';
   const ids = value?.group_ids || value?.inbound_ids || [];
+  const inherited = inheritedTarget(panel?.config);
   const setIds = (next: Json) => onChange(kind === 'sanaei' ? { inbound_ids: next } : { group_ids: next });
   const pickInbound = (id: Json) =>
     setIds(legacy ? [id] : ids.includes(id) ? ids.filter((x: Json) => x !== id) : [...ids, id]);
@@ -118,6 +119,10 @@ export function TargetPicker({
       {mode === 'inherit' && (
         <p className="text-[11px] leading-5 text-[var(--mu)]">
           بدون مقصد اختصاصی: اکانت‌های جدید روی همان گروه/اینباندی ساخته می‌شوند که در تنظیمات خود پنل ثبت شده است.
+          {/* By name, so inheriting is not a guess; ids only if the panel cannot be read. */}
+          {inherited && !loading && (
+            <b className="mt-1 block text-[var(--tx)]">اکنون: {describeTarget(inherited, data, 8)}</b>
+          )}
         </p>
       )}
       {mode !== 'inherit' && loading && <div className="skel h-16" />}

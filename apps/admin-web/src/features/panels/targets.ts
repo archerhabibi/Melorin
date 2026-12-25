@@ -57,6 +57,14 @@ export function describeTarget(target: Json, listing?: Json, max = Infinity) {
   return 'ارث‌بری از تنظیمات پنل';
 }
 
+/** The destination a server without its own target gets from the panel's config (a template decides over groups). */
+export function inheritedTarget(config?: Json) {
+  if (config?.user_template_id != null) return { user_template_id: Number(config.user_template_id) };
+  if (config?.group_ids?.length) return { group_ids: config.group_ids };
+  const inbounds = config?.inbound_ids?.length ? config.inbound_ids : config?.inbound_id ? [config.inbound_id] : [];
+  return inbounds.length ? { inbound_ids: inbounds } : null;
+}
+
 /** The names the last health check read for a server's destination, as a listing for `describeTarget`. */
 export function storedListing(health?: StoredNames | null) {
   const rows = (names: Record<string, string> = {}) =>

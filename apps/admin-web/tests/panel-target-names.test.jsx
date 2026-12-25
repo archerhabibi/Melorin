@@ -3,7 +3,13 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { PanelSection } from '../src/features/panels/PanelSection.tsx';
 import { GroupList } from '../src/features/panels/GroupList.tsx';
 import { TargetPicker } from '../src/features/panels/TargetPicker.tsx';
-import { describeTarget, lacksNames, placementSummary, storedListing } from '../src/features/panels/targets.ts';
+import {
+  describeTarget,
+  inheritedTarget,
+  lacksNames,
+  placementSummary,
+  storedListing,
+} from '../src/features/panels/targets.ts';
 
 const plain = (s) => s.replace(/[\u2068\u2069]/g, '');
 
@@ -165,5 +171,27 @@ describe('destination type tabs', () => {
     expect(onChange).not.toHaveBeenCalled();
     screen.getByRole('radio', { name: 'ارث‌بری از پنل' }).click();
     expect(onChange).toHaveBeenCalledWith(null);
+  });
+});
+
+describe('a destination that inherits the panel config', () => {
+  it('follows the precedence the server uses', () => {
+    expect(inheritedTarget({ group_ids: [2], user_template_id: '7' })).toEqual({ user_template_id: 7 });
+    expect(inheritedTarget({ group_ids: [2, 3] })).toEqual({ group_ids: [2, 3] });
+    expect(inheritedTarget({ inbound_id: 4 })).toEqual({ inbound_ids: [4] });
+    expect(inheritedTarget({ group_ids: [] })).toBeNull();
+  });
+
+  it('names the inherited groups', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ groups: [{ id: 2, name: 'VIP1' }], templates: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+    const panel = { id: 'p1', kind: 'pasarguard', config: { group_ids: [2] } };
+    render(<TargetPicker api={{ base: 'http://core.test' }} panel={panel} value={null} onChange={() => {}} />);
+    await waitFor(() => expect(plain(document.body.textContent)).toContain('اکنون: گروه VIP1'));
   });
 });

@@ -13,6 +13,7 @@ release-oriented summary. Until v0.1.0 the project was pre-release and breaking 
 - Server cards name their PasarGuard groups or template (`VIP1, VIP2, VIP10` and a count of the rest) instead of numeric ids; so does the account detail.
 - The server wizard also marks the groups that the panel's default destination already sells on.
 - A panel with no destination yet offers the wizard on its card, so one destination per group needs no first manual destination.
+- A destination that inherits from the panel says which groups (or template) that currently means, by name.
 
 ### Fixed
 - PasarGuard groups made of single hosts (`host_ids`, no `inbound_tags`) are no longer treated as serving nothing, which blocked sales to them.
