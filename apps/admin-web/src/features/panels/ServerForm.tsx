@@ -262,7 +262,7 @@ export function ServerForm({
               />
               <input
                 list="srv-locations"
-                className="inp pr-9"
+                className="inp !pr-9"
                 value={f.location}
                 maxLength={100}
                 placeholder="مثلاً آلمان"
