@@ -246,6 +246,25 @@ async def test_overview_lists_drift_and_templates_nobody_maps(adapter):
         assert (await templates.overview(s, t.panel))["mappings"][0]["exists_on_panel"] is False
 
 
+async def test_overview_names_the_groups_only_when_a_template_has_none(adapter):
+    async def list_groups():
+        adapter.calls.append(("list_groups",))
+        return [{"id": 3, "name": "VIP3"}, {"id": 4}]
+
+    adapter.list_groups = list_groups
+    async with open_session() as s:
+        t = await _prepare(s)
+        t.panel.config = {**(t.panel.config or {}), "group_ids": [3]}
+        adapter.templates[7] = {"id": 7, "name": "melorin-x", "group_ids": [2]}
+        out = await templates.overview(s, t.panel)
+        assert out["group_names"] == {} and "group_ids" not in out["mappings"][0]["drift"]
+        assert ("list_groups",) not in adapter.calls
+        adapter.templates[7]["group_ids"] = []
+        out = await templates.overview(s, t.panel)
+        assert out["mappings"][0]["drift"]["group_ids"] == {"package": [3], "panel": []}
+        assert out["group_names"] == {"3": "VIP3"}
+
+
 async def test_a_panel_error_becomes_a_safe_client_error(adapter):
     async with open_session() as s:
         t = await _prepare(s)
