@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034  # UI_CANCELLED is read by ui_result in lib/ui.sh
 # `melorin backup ...` and `melorin restore ...` (sourced by melorin.sh; docs/designs/backup-restore-v1.md).
 # All real work is done by the Python engine `python -m melorin.backup` inside a one-off container of the `backup` service (it has the
 # pg clients, age, the volumes and the network). This file only orchestrates the HOST side: which services to stop, handing over the
@@ -27,6 +28,16 @@ bk_path() { # bk_path PATH -> absolute path (a relative one is taken from the fo
   esac
 }
 
+# A typed answer at a prompt of these libraries. Ctrl-C (status > 128) or end of input (1) gives up, and UI_CANCELLED keeps the menu
+# from calling that a failure. posix mode only around the read: with the INT trap of melorin.sh a plain `read` would just start again.
+bk_ask() { # bk_ask PROMPT VARIABLE
+  local bk_rc=0
+  set -o posix
+  read -r -p "$1" "$2" || bk_rc=$?
+  set +o posix
+  [ "$bk_rc" = 0 ] || { echo; UI_CANCELLED=1; }
+  return "$bk_rc"
+}
 bk_identity() { # bk_identity [FILE] -> prints the identity file path to use, or fails with an explanation
   local f
   if [ -n "${1:-}" ]; then f="$(bk_path "$1")"; else f="$APP_DIR/secrets/backup/age-identity.txt"; fi
@@ -276,22 +287,6 @@ bk_key() { # bk_key [show|saved [SHA256_PREFIX]|remove]
   esac
 }
 
-bk_key_menu() { # menu entry: the guide, then the actions on the key without having to type a command
-  local c
-  bk_key_guide
-  [ -s "$APP_DIR/secrets/backup/age-identity.txt" ] || return 0
-  echo
-  echo "   s) I saved a copy (confirm it)   v) Show the key on screen   r) Remove the key from this server   Enter) Back"
-  read -r -p "Select: " c || return 0
-  case "$c" in
-    s|S) bk_key_saved ;;
-    v|V) bk_key_show ;;
-    r|R) bk_key_remove ;;
-    "") return 0 ;;
-    *) warn "Invalid choice." ;;
-  esac
-}
-
 bk_key_guide() {
   local id="$APP_DIR/secrets/backup/age-identity.txt" st sha
   st="$(bk_key_state)"
@@ -339,8 +334,8 @@ bk_key_show() { # prints the private key ONCE, on a terminal only: it must never
   [ -s "$f" ] || { err "The private key is not on this server."; return 1; }
   bk_is_tty || { err "Showing the key needs an interactive terminal: it must never end up in a log or a pipe. Copy the file instead (melorin backup key)."; return 1; }
   warn "Anyone who sees this text AND has one of your backups can read all your data. Check that nobody is looking at your screen."
-  read -r -p "Show the key now? [y/N] " a || return 1
-  [[ "$a" =~ ^[Yy] ]] || { info "Cancelled; nothing was shown."; return 0; }
+  bk_ask "Show the key now? [y/N] " a || return 1
+  [[ "$a" =~ ^[Yy] ]] || { UI_CANCELLED=1; info "Cancelled; nothing was shown."; return 0; }
   echo "-------- begin age-identity.txt (copy everything between the lines) --------"
   cat "$f"
   echo "--------- end age-identity.txt ---------"
@@ -356,7 +351,7 @@ bk_key_saved() { # bk_key_saved [SHA256_PREFIX]: record that a copy exists, give
   want="$(bk_key_sha "$f")"
   if [ -z "$got" ]; then
     [ "${NONINTERACTIVE:-0}" != 1 ] || { err "usage: melorin backup key saved SHA256_PREFIX   (the first 8 or more characters of the sha256 of YOUR copy)"; return 2; }
-    read -r -p "The first 8 characters of the sha256 of YOUR copy of the key: " got || return 1
+    bk_ask "The first 8 characters of the sha256 of YOUR copy of the key: " got || return 1
   fi
   got="$(printf '%s' "$got" | tr 'A-F' 'a-f' | tr -d '[:space:]')"
   if [ "${#got}" -lt 8 ] || [[ ! "$got" =~ ^[0-9a-f]+$ ]] || [[ "$want" != "$got"* ]]; then
@@ -380,9 +375,9 @@ bk_key_remove() { # takes the private key off this server (only after a confirme
   echo "  - restoring, and 'verify --deep', need your copy:  --identity /path/to/age-identity.txt"
   echo "  - if your copy is lost, nobody can open the backups"
   echo "Also delete any other copy you made on this server."
-  read -r -p "To delete it, type the first 8 characters of the sha256 of your copy (anything else cancels): " a || return 1
+  bk_ask "To delete it, type the first 8 characters of the sha256 of your copy (anything else cancels): " a || return 1
   a="$(printf '%s' "$a" | tr 'A-F' 'a-f' | tr -d '[:space:]')"
-  if [ "${#a}" -lt 8 ] || [[ "$(bk_key_sha "$f")" != "$a"* ]]; then info "Cancelled; nothing was changed."; return 0; fi
+  if [ "${#a}" -lt 8 ] || [[ "$(bk_key_sha "$f")" != "$a"* ]]; then UI_CANCELLED=1; info "Cancelled; nothing was changed."; return 0; fi
   bk_key_mark_write "$(bk_key_mark sha256)" "$(bk_key_mark saved_at)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || { err "Could not write var/backup-key-saved; the key was left in place."; return 1; }
   shred -u "$f" 2>/dev/null || rm -f "$f"
   if [ -e "$f" ]; then err "Could not delete $f"; return 1; fi
@@ -434,7 +429,7 @@ bk_open_file() { # bk_open_file FILE KEY_OR_EMPTY INTERACTIVE -> BK_REF (catalog
     warn "This backup was made on another server, and its key file was not found here."
     echo "     The key is the file /opt/melorin/secrets/backup/age-identity.txt of the OLD server (or your saved copy)."
     echo "     Put it on this server (any name, e.g. /root/old-key.txt) and give its path."
-    read -r -p "Path of the old key file (Enter = I put it in /root, search again; q = stop): " answer || break
+    bk_ask "Path of the old key file (Enter = I put it in /root, search again; q = stop): " answer || break
     [[ ! "$answer" =~ ^[Qq]$ ]] || break
     if [ -z "$answer" ]; then
       mapfile -t cands < <(bk_key_candidates "$file"); i=0
@@ -598,8 +593,8 @@ _do_restore() {
   echo
   if [ "$yes" != 1 ] && [ "${BK_CONFIRMED:-0}" != 1 ]; then
     if [ "${NONINTERACTIVE:-0}" = 1 ]; then err "Refusing to restore without a terminal; add --yes to confirm."; return 1; fi
-    local ans; read -r -p "This REPLACES all current data. Type RESTORE to continue: " ans || return 1
-    [ "$ans" = "RESTORE" ] || { info "Cancelled; nothing changed."; return 1; }
+    local ans; bk_ask "This REPLACES all current data. Type RESTORE to continue: " ans || { info "Cancelled; nothing changed."; return 1; }
+    [ "$ans" = "RESTORE" ] || { UI_CANCELLED=1; info "Cancelled; nothing changed."; return 1; }
   fi
 
   bk_writers_stop || return 1
@@ -734,41 +729,21 @@ bk_after_crash() {
 
 bk_menu_restore() { # asks which backup (a name from the list, or the path of a file) and which key; relative paths: from ORIG_PWD
   local c f k args=()
-  read -r -p "Backup name (Enter = latest) or the path of a backup file: " c || return 0
+  echo "A restore replaces all current data. You first see what the backup holds, and nothing changes until you type RESTORE."
+  bk_ask "Backup name (Enter = latest), the path of a backup file, or q to cancel: " c || return 0
+  [[ ! "$c" =~ ^[Qq]$ ]] || { UI_CANCELLED=1; info "Nothing was changed."; return 0; }
   if [ -z "$c" ]; then args=(latest)
   else
     f="$(bk_path "$c")"
     if [ -f "$f" ]; then args=(--from "$f")
     elif [[ "$c" == */* ]]; then
-      err "File not found: $f"; err "  (a relative path is taken from the folder you ran melorin in: ${ORIG_PWD:-$PWD})"; return 0
+      err "File not found: $f"; err "  (a relative path is taken from the folder you ran melorin in: ${ORIG_PWD:-$PWD})"; return 1
     else args=("$c"); fi
   fi
   # A file finds its key by itself (bk_open_file asks only when none fits). Only a catalog backup on a server without its key needs the path.
   if [ "${args[0]}" != --from ] && [ ! -s "$APP_DIR/secrets/backup/age-identity.txt" ]; then
-    read -r -p "This server has no backup key. Path of your copy of age-identity.txt: " k || return 0
+    bk_ask "This server has no backup key. Path of your copy of age-identity.txt: " k || return 0
     [ -z "$k" ] || args+=(--identity "$(bk_path "$k")")
   fi
   do_restore "${args[@]}"
-}
-
-backup_menu() {
-  local c
-  while true; do
-    echo
-    echo "   1) Back up now        2) List backups       3) Verify latest (deep)"
-    echo "   4) Restore a backup   5) Backup key         6) Move from another server   7) Export for a new server"
-    echo "   0) Back"
-    read -r -p "Select: " c || return 0
-    case "$c" in
-      1) do_backup now; pause ;;
-      2) do_backup list; pause ;;
-      3) do_backup verify latest --deep; pause ;;
-      4) bk_menu_restore; pause ;;
-      5) bk_key_menu; pause ;;
-      6) do_move; pause ;;
-      7) do_export; pause ;;
-      0|q|"") return 0 ;;
-      *) warn "Invalid choice." ;;
-    esac
-  done
 }

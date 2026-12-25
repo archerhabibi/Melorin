@@ -2,6 +2,7 @@
 """Drive melorin.sh through a pseudo-terminal. Run only by scripts/test_menu.sh, inside its sandbox container."""
 
 import fcntl
+import hashlib
 import os
 import pty
 import re
@@ -30,6 +31,8 @@ if [ -s /tmp/fail ] && [[ "$*" == *"$(cat /tmp/fail)"* ]]; then exit 1; fi
 case "$*" in
   *"ps --status running --services"*) cat /tmp/running 2>/dev/null ;;
   *"config --services"*) printf 'postgres\\nmigrate\\napi\\nworker\\ncaddy\\n' ;;
+  *"restore status"*) printf '{\\n  "phase": "none"\\n}\\n' ;;
+  *"restore plan"*) printf '{\\n  "backup": "melorin-20261201T020000Z.mbk.age",\\n  "rows_total": 5\\n}\\n' ;;
   *"ps -a --format"*) cat /tmp/states 2>/dev/null ;;
   *"exec -T backup sh -c"*) cat /tmp/backups 2>/dev/null ;;
   *"config --format json"*) printf '{\\n  "name": "melorin"\\n}\\n' ;;
@@ -104,7 +107,7 @@ def setup():
 
 
 def reset(installed=True, running=("api", "worker", "caddy")):
-    for p in (CALLS, f"{APP}/.env", "/tmp/backups", "/tmp/fail"):
+    for p in (CALLS, f"{APP}/.env", "/tmp/backups", "/tmp/fail", f"{APP}/secrets/backup/age-identity.txt"):
         if os.path.exists(p):
             os.remove(p)
     shutil.rmtree(f"{APP}/var", ignore_errors=True)
@@ -544,6 +547,70 @@ def ctrl_c_during_the_install_questions_cancels_the_install():
     assert not os.path.exists(f"{APP}/.env")
     pick(t, "\r", r"Move here[\s\S]*q quit")
     quit_menu(t)
+
+
+BACKUPS = r"Backup key[\s\S]*q back"
+KEY_SCREEN = r"Remove from server[\s\S]*q back"
+IDENTITY = "AGE-SECRET-KEY-1TEST\n"
+
+
+@test
+def backups_screen_shows_age_and_key_state_and_runs_its_actions():
+    reset()
+    put("/tmp/backups", "melorin-20261201T020000Z.mbk.age\n")
+    t = open_screen("7", BACKUPS)
+    s = t.screen()
+    assert "key: MISSING" in s and re.search(r"backup \d+[mhd] ago", s), s
+    assert "Export" not in s and "Move from" not in s, s  # both live under "Move server"
+    pick(t, "2", r"Press Enter")
+    assert "melorin.backup list" in calls(), calls()
+    pick(t, "\r", BACKUPS)
+    back_home(t)
+
+
+@test
+def restore_is_given_up_with_ctrl_c_ctrl_d_q_or_at_the_typed_word():
+    reset()
+    put(f"{APP}/secrets/backup/age-identity.txt", IDENTITY)
+    t = open_screen("7", BACKUPS)
+    for typed in ("\x03", "\x04", "q\n"):
+        pick(t, "4", r"or q to cancel")
+        s = pick(t, typed, r"Press Enter")
+        assert "FAILED" not in s and "Finished" not in s, (typed, s)
+        pick(t, "\r", BACKUPS)
+    assert "restore" not in calls(), calls()
+    for typed in ("\x03", "restore\n"):  # only the exact word goes on
+        pick(t, "4", r"or q to cancel")
+        pick(t, "\n", r"Type RESTORE to continue")
+        s = pick(t, typed, r"Press Enter")
+        assert "nothing changed" in s and "FAILED" not in s, (typed, s)
+        pick(t, "\r", BACKUPS)
+    assert "restore apply" not in calls() and " stop" not in calls(), calls()
+    back_home(t)
+
+
+@test
+def backup_key_screen_confirms_a_copy_and_gives_up_cleanly():
+    reset()
+    put(f"{APP}/secrets/backup/age-identity.txt", IDENTITY)
+    sha = hashlib.sha256(IDENTITY.encode()).hexdigest()
+    t = open_screen("7", BACKUPS)
+    assert "no off-server copy confirmed" in t.screen(), t.screen()
+    pick(t, "5", KEY_SCREEN)
+    for key, prompt in (("2", r"sha256 of YOUR copy"), ("3", r"Show the key now")):
+        pick(t, key, prompt)
+        s = pick(t, "\x03", r"Press Enter")
+        assert "FAILED" not in s and "AGE-SECRET-KEY" not in s, s
+        pick(t, "\r", KEY_SCREEN)
+    pick(t, "4", r"Press Enter")  # not confirmed yet: the key stays
+    assert os.path.exists(f"{APP}/secrets/backup/age-identity.txt")
+    pick(t, "\r", KEY_SCREEN)
+    pick(t, "2", r"sha256 of YOUR copy")
+    s = pick(t, sha[:8] + "\n", r"Press Enter")
+    assert "Recorded" in s, s
+    pick(t, "\r", r"copy is confirmed[\s\S]*" + KEY_SCREEN)
+    pick(t, "q", BACKUPS)
+    back_home(t)
 
 
 @test

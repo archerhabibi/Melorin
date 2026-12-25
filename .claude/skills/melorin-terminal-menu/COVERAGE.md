@@ -18,13 +18,9 @@
 | Services | 3 | Containers، Start / apply، Restart (همه/یکی)، Stop (تایپ STOP)، Repair (رد)، پیام FAILED | stub | اجرای Repair، `real` |
 | Settings | 4 | نمایش مقدارها، لغو هر پرسش (Enter/Ctrl-C/Ctrl-D)، توکن بدون نمایش، تغییر دامنه و اعمال، ویرایشگر بدون تغییر | stub | ذخیرهٔ Telegram ID، تغییر دامنهٔ ادمین، ویرایشگر با تغییر، `real` |
 | Web panel | 5 | health، allowlist (پیش‌فرض نه / بله)، reset password (فراخوانی) | stub | پرسش‌های مخفی رمز، `real` |
+| Backups | 7 | سن بکاپ و وضعیت کلید، List، لغو Restore (Ctrl-C/Ctrl-D/q/واژهٔ نادرست) | stub | Back up now و Verify از صفحه، restore کامل (`test_backup_cli.sh` تابع‌ها را می‌آزماید)، `real` |
+| Backup key | 7 → 5 | لغو پرسش‌ها، تأیید نسخه، رد حذف کلیدِ تأییدنشده | stub | نمایش کلید، حذف کلید، `real` |
 | Install | 1 | نصب‌نشده: پرسش‌ها، لغو با Ctrl-C | stub | نصب کامل، `real` |
-
-## صفحه‌هایی که هنوز شکل قدیم دارند
-| صفحه | گزینه‌ها | آزمون |
-|---|---|---|
-| Backups (`backup_menu`) | now، list، verify، restore، key، move، export | - |
-| Backup key (`bk_key_menu`) | زیرگزینه‌ها | - |
 
 ## دستورها
 | دستور | آزمون |

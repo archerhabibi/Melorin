@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034  # UI_CANCELLED is read by ui_result in lib/ui.sh
 # shellcheck shell=bash
 # Which domains a restore leaves the system on.
 #
@@ -86,11 +87,14 @@ bk_domain_plan() {
     echo "  Which domains should the system use after the restore?"
     echo "    1) this server's: ${ws[*]}   (default)"
     echo "    2) the backup's:  ${wb[*]}"
-    read -r -p "  Select [1]: " ans || ans=""
+    local arc=0
+    bk_ask "  Select [1]: " ans || arc=$?
+    [ "$arc" -le 128 ] || { info "Cancelled; nothing changed."; return 1; }
+    [ "$arc" = 0 ] || { ans=""; UI_CANCELLED=0; }   # no more input: the default stands
     case "$ans" in 2|backup) BK_DOMAIN=backup ;; esac
   elif [ "$can" = 0 ]; then
     echo "  The backup's domains are not shown to point at this server (yet), so this server's stay. Once the DNS records point here, change them with:"
-    echo "    melorin  ->  3) Edit .env  ->  Store domain / Admin domain      (or restore again with --domain backup)"
+    echo "    melorin  ->  Settings  ->  Store domain / Admin domain      (or restore again with --domain backup)"
   fi
   if [ "$BK_DOMAIN" = backup ]; then echo "  Domains       after the restore: the backup's (${wb[*]})"
   else echo "  Domains       after the restore: this server's (${ws[*]})"; fi

@@ -124,7 +124,7 @@ bk_move_collect() { # bk_move_collect KIND VALUE WORK IDENTITY
     kit)
       for n in 1 2 3; do
         code="${MELORIN_KIT_CODE:-}"
-        [ -n "$code" ] || { read -r -p "Transfer code (shown by 'melorin export' on the old server): " code || return 1; }
+        [ -n "$code" ] || { bk_ask "Transfer code (shown by 'melorin export' on the old server): " code || return 1; }
         rc=0; bk_kit_open "$value" "$work" "$code" || rc=$?
         [ "$rc" != 0 ] || return 0
         [ "$rc" = 2 ] || return 1
@@ -151,7 +151,7 @@ bk_move_collect() { # bk_move_collect KIND VALUE WORK IDENTITY
         while [ -z "$key" ]; do
           warn "The key file of the old server was not found (it is /opt/melorin/secrets/backup/age-identity.txt there)."
           [ "${NONINTERACTIVE:-0}" != 1 ] || return 1
-          read -r -p "Path of the old key file (q = stop): " key || return 1
+          bk_ask "Path of the old key file (q = stop): " key || return 1
           [[ ! "$key" =~ ^[Qq]$ ]] || return 1
           key="$(bk_path "$key")"; [ -f "$key" ] || { err "File not found: $key"; key=""; }
         done
@@ -232,7 +232,7 @@ do_move() {
     echo "    - the OLD server's address, e.g. root@203.0.113.7                    (fetched over SSH)"
     echo "    - a backup file (.mbk.age) you already copied here"
     while true; do
-      read -r -p "File or address${def:+ [$def]} (q = stop): " src || return 0
+      bk_ask "File or address${def:+ [$def]} (q = stop): " src || return 0
       [[ ! "$src" =~ ^[Qq]$ ]] || return 0
       [ -n "$src" ] || src="$def"
       [ -n "$src" ] || continue

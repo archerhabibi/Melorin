@@ -210,6 +210,56 @@ web_panel() {
   done
 }
 
+# ---------------------------------------------------------------- backups
+menu_key_line() { # in one line: could the backups still be opened if this server were lost?
+  case "$(bk_key_state)" in
+    saved) ui_head "$CG" "key: your off-server copy is confirmed" ;;
+    stale) ui_head "$CY" "key: changed since you saved it, copy it again" ;;
+    unconfirmed) ui_head "$CY" "key: no off-server copy confirmed" ;;
+    removed) ui_head "$CD" "key: removed from this server" ;;
+    *) ui_head "$CR" "key: MISSING" ;;
+  esac
+}
+backup_menu() {
+  local age
+  while true; do
+    menu_title "Backups"
+    age="$(menu_backup_age)"
+    [ -z "$age" ] || ui_head "$CD" "$age"
+    menu_key_line
+    ui_menu backups Back \
+      "1|Back up now|encrypted, kept on this server|Make" \
+      "2|List backups|what is there|Look" \
+      "3|Verify latest|decrypt and check everything|" \
+      "4|Restore|replaces all current data|Careful" \
+      "5|Backup key|the only way to open them|Key" || return 0
+    case "$UI_CHOICE" in
+      1) menu_run "" do_backup now; menu_forget_backup_age ;;
+      2) menu_run "" do_backup list ;;
+      3) menu_run "Do not rely on that backup: make a new one and verify it." do_backup verify latest --deep ;;
+      4) menu_run "Read the messages above before trying again." bk_menu_restore; menu_forget_backup_age ;;
+      5) key_menu ;;
+    esac
+  done
+}
+key_menu() {
+  while true; do
+    menu_title "Backup key" "The only thing that can open your backups."
+    menu_key_line
+    ui_menu key Back \
+      "1|How to copy it|the steps, and the signing line|" \
+      "2|I saved a copy|confirm it with its sha256|" \
+      "3|Show it here|for a password manager|Careful" \
+      "4|Remove from server|only after a confirmed copy|" || return 0
+    case "$UI_CHOICE" in
+      1) menu_show bk_key_guide ;;
+      2) menu_run "" bk_key_saved ;;
+      3) menu_run "" bk_key_show ;;
+      4) menu_run "" bk_key_remove ;;
+    esac
+  done
+}
+
 # ---------------------------------------------------------------- update
 menu_update() {
   installed || { err "Not installed yet."; return 1; }
