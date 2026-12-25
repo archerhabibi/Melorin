@@ -110,6 +110,23 @@ describe('PanelTemplatesTab (PG-09)', () => {
     await waitFor(() => expect(calls.some(([m, p]) => m === 'POST' && p.endsWith('/templates/pr1/sync'))).toBe(true));
   });
 
+  it('reads drift in package terms: gigabytes, days and group names', async () => {
+    const drift = {
+      data_limit: { package: 50 * 1024 ** 3, panel: 0 },
+      expire_duration: { package: 30 * 86400, panel: 86400 },
+      group_ids: { package: [2, 3], panel: [] },
+    };
+    const named = { ...overview, group_names: { 2: 'VIP2' }, mappings: [{ ...overview.mappings[0], drift }] };
+    mk((path) => json(path.endsWith('/products') ? products : named));
+    render(<PanelTemplatesTab api={{ base: 'http://core.test' }} panelId="p1" toast={() => {}} />);
+    const lines = (await screen.findAllByText(/اختلاف/)).map((e) => e.textContent.replace(/[\u2068\u2069]/g, ''));
+    expect(lines).toEqual([
+      'اختلاف — حجم: پکیج ۵۰ گیگابایت ← پنل نامحدود',
+      'اختلاف — مدت: پکیج ۳۰ روز ← پنل ۱ روز',
+      'اختلاف — گروه‌ها: پکیج VIP2، #3 ← پنل بدون گروه',
+    ]);
+  });
+
   it('creates a template only for a package that has none', async () => {
     const { calls } = mk(handler);
     render(<PanelTemplatesTab api={{ base: 'http://core.test' }} panelId="p1" toast={() => {}} />);
