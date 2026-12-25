@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { PanelSection } from '../src/features/panels/PanelSection.tsx';
 import { GroupList } from '../src/features/panels/GroupList.tsx';
+import { TargetPicker } from '../src/features/panels/TargetPicker.tsx';
 import { describeTarget, lacksNames, placementSummary, storedListing } from '../src/features/panels/targets.ts';
 
 const plain = (s) => s.replace(/[\u2068\u2069]/g, '');
@@ -141,5 +142,28 @@ describe('names beyond the server card', () => {
     expect(screen.getByText('در مقصد پیش‌فرض «main»')).toBeTruthy();
     screen.getByRole('button', { name: 'انتخاب همه' }).click();
     expect(onChange).toHaveBeenCalledWith([2]);
+  });
+});
+
+describe('destination type tabs', () => {
+  it.each([
+    ['گروه', { group_ids: [2, 3] }],
+    ['تمپلیت', { user_template_id: 7, limits_from: 'template' }],
+  ])('keeps the choice when the open tab «%s» is clicked again', (tab, value) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => {}));
+    const onChange = vi.fn();
+    render(
+      <TargetPicker
+        api={{ base: 'http://core.test' }}
+        panel={{ id: 'p1', kind: 'pasarguard' }}
+        value={value}
+        onChange={onChange}
+      />,
+    );
+
+    screen.getByRole('radio', { name: tab }).click();
+    expect(onChange).not.toHaveBeenCalled();
+    screen.getByRole('radio', { name: 'ارث‌بری از پنل' }).click();
+    expect(onChange).toHaveBeenCalledWith(null);
   });
 });

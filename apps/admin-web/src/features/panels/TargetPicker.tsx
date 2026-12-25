@@ -107,6 +107,7 @@ export function TargetPicker({
     ...(kind === 'pasarguard' ? [['template', 'تمپلیت']] : []),
   ];
   const setMode = (m: Json) => {
+    if (m === mode) return; // clicking the tab that is already open must not empty what was chosen in it
     if (m === 'inherit') onChange(null);
     else if (m === 'template') onChange({ user_template_id: data?.templates?.[0]?.id ?? 0 });
     else onChange(kind === 'sanaei' ? { inbound_ids: [] } : { group_ids: [] });
