@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import PanelsView from '../src/features/panels/PanelsView.tsx';
 import { PasarguardScope } from '../src/features/panels/GroupPicker.tsx';
+import { GroupList } from '../src/features/panels/GroupList.tsx';
 import { previewRequest } from '../src/features/panels/panelPreview.ts';
 import { DialogHost } from '../src/shared/ui.tsx';
 
@@ -130,6 +132,48 @@ describe('PasarGuard group picker', () => {
     expect(screen.queryByRole('button', { name: 'انتخاب همه' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'انتخاب ۱ نتیجه' }));
     expect(groups).toHaveBeenLastCalledWith([4]);
+  });
+
+  it('finds groups by the name of an inbound, typed with Persian digits too', async () => {
+    const group = (id, ...inbound_tags) => ({ id, name: `g${id}`, inbound_tags });
+    const onChange = vi.fn();
+    render(
+      <GroupList
+        groups={[group(1, 'VLESS WS 8080'), group(2, 'VLESS WS 2052'), group(3, 'a', 'b', 'c', 'd', 'VLESS WS 8080')]}
+        values={[]}
+        onChange={onChange}
+      />,
+    );
+    const search = screen.getByLabelText('جست‌وجوی گروه');
+    await userEvent.type(search, '۸۰۸۰');
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    expect(screen.getAllByText('VLESS WS 8080')).toHaveLength(2); // shown even where it was the fifth inbound
+    await userEvent.click(screen.getByRole('button', { name: 'انتخاب ۲ نتیجه' }));
+    expect(onChange).toHaveBeenCalledWith([1, 3]);
+    await userEvent.clear(search);
+    await userEvent.type(search, 'ws'); // too short to mean an inbound
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  });
+
+  it('takes a whole range with Shift, from the row clicked before', async () => {
+    const picked = vi.fn();
+    function Stateful() {
+      const [values, setValues] = useState([]);
+      const groups = [1, 2, 3, 4].map((n) => ({ id: n, name: `VIP${n}`, disabled: n === 3 }));
+      return <GroupList groups={groups} values={values} onChange={(v) => (setValues(v), picked(v))} />;
+    }
+    render(<Stateful />);
+    const box = (n) => screen.getByRole('checkbox', { name: new RegExp(`VIP${n}`) });
+    const user = userEvent.setup();
+    await user.click(box(1));
+    await user.keyboard('{Shift>}');
+    await user.click(box(4));
+    expect(picked).toHaveBeenLastCalledWith([1, 2, 4]); // the disabled one is skipped, as by «select all»
+    await user.click(box(1).closest('label').querySelector('bdi')); // on the name, not the box
+    expect(picked).toHaveBeenLastCalledWith([]);
+    await user.keyboard('{/Shift}');
+    await user.click(box(2));
+    expect(picked).toHaveBeenLastCalledWith([2]);
   });
 
   it('shows groups made of single hosts by their hosts, sorted the way people count', async () => {

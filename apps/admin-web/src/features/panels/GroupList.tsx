@@ -1,8 +1,9 @@
 // Choosing a PasarGuard group or user template by name. Presentation only: the panel form feeds it from
 // targets-preview, the server form and the wizard from /panels/{id}/targets, so all of them look and behave the same.
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, Search, X } from 'lucide-react';
 import { num } from '../../shared/kit.tsx';
+import { toEn } from '../../shared/kitFormat.ts';
 
 export type UsedBy = { id: string; name: string }[];
 export type GroupItem = {
@@ -102,14 +103,40 @@ function Title({ item }: { item: GroupItem | TemplateItem }) {
   );
 }
 
-function GroupRow({ group, on, onToggle }: { group: GroupItem; on: boolean; onToggle: () => void }) {
-  const tags = group.inbound_tags;
+function GroupRow({
+  group,
+  on,
+  match,
+  onToggle,
+}: {
+  group: GroupItem;
+  on: boolean;
+  match: string;
+  onToggle: (range: boolean) => void;
+}) {
+  // While searching, the inbound that matched comes first, so it never hides behind «و N مورد دیگر».
+  const hit = (t: string) => Number(!!match && t.toLowerCase().includes(match));
+  const tags = group.inbound_tags && [...group.inbound_tags].sort((a, b) => hit(b) - hit(a));
   const hosts = group.host_ids?.length || 0;
   const reason = !group.disabled && HEALTH[group.health?.status || ''] ? group.health?.reasons?.[0] : undefined;
   return (
     <li>
-      <label className={rowClass(on)}>
-        <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-[var(--ac)]" checked={on} onChange={onToggle} />
+      <label
+        className={rowClass(on)}
+        onMouseDown={(e) => e.shiftKey && e.preventDefault()} // picking a range must not select text
+        onClick={(e) => {
+          // Not every browser passes a Shift-click on a label on to its checkbox.
+          if (!e.shiftKey || (e.target as HTMLElement).tagName === 'INPUT') return;
+          e.preventDefault();
+          onToggle(true);
+        }}
+      >
+        <input
+          type="checkbox"
+          className="mt-1 h-4 w-4 shrink-0 accent-[var(--ac)]"
+          checked={on}
+          onChange={(e) => onToggle(!!(e.nativeEvent as MouseEvent).shiftKey)}
+        />
         <span className="min-w-0 flex-1">
           <Title item={group} />
           {(tags || hosts > 0) && (
@@ -155,9 +182,16 @@ export function GroupList({
   eligible?: (g: GroupItem) => boolean;
 }) {
   const [query, setQuery] = useState('');
-  const q = query.trim().toLowerCase().replace(/^#/, '');
+  const anchor = useRef<number | null>(null); // the row clicked last: where a Shift range starts
+  // A Persian keyboard types Persian digits; ids and ports are Latin.
+  const q = toEn(query).trim().toLowerCase().replace(/^#/, '');
+  const byInbound = q.length >= 3 ? q : ''; // one or two characters would match nearly every inbound
   const sorted = byName(groups);
-  const shown = q ? sorted.filter((g) => g.name.toLowerCase().includes(q) || String(g.id) === q) : sorted;
+  const matches = (g: GroupItem) =>
+    toEn(g.name).toLowerCase().includes(q) ||
+    String(g.id) === q ||
+    (!!byInbound && !!g.inbound_tags?.some((t) => t.toLowerCase().includes(byInbound)));
+  const shown = q ? sorted.filter(matches) : sorted;
   const chosen = sorted.filter((g) => values.includes(g.id));
   const missing = values.filter((id) => !groups.some((g) => g.id === id));
   const off = chosen.filter((g) => g.disabled);
@@ -167,7 +201,18 @@ export function GroupList({
   const hosts = new Set(active.flatMap((g) => g.host_ids || [])).size;
   const onlyHosts = active.length > 0 && active.every((g) => g.host_ids?.length);
   const toAdd = shown.filter((g) => eligible(g) && !values.includes(g.id)).map((g) => g.id);
-  const toggle = (id: number) => onChange(values.includes(id) ? values.filter((x) => x !== id) : [...values, id]);
+  // A click flips one row. With Shift, every row from the previous click to this one takes the same state.
+  const toggle = (id: number, range: boolean) => {
+    const on = !values.includes(id);
+    const from = range ? shown.findIndex((g) => g.id === anchor.current) : -1;
+    const to = shown.findIndex((g) => g.id === id);
+    anchor.current = id;
+    const span = from < 0 ? [] : shown.slice(Math.min(from, to), Math.max(from, to) + 1);
+    // Adding a range skips what «select all» skips; the row actually clicked always counts.
+    const ids = span.filter((g) => g.id !== id && (!on || eligible(g))).map((g) => g.id);
+    ids.push(id);
+    onChange(on ? [...values, ...ids.filter((x) => !values.includes(x))] : values.filter((x) => !ids.includes(x)));
+  };
   const without = (ids: number[]) => onChange(values.filter((x) => !ids.includes(x)));
 
   if (!groups.length && !missing.length)
@@ -184,7 +229,7 @@ export function GroupList({
             type="search"
             className="inp !pr-9"
             aria-label="جست‌وجوی گروه"
-            placeholder="جست‌وجوی نام یا شناسه"
+            placeholder="جست‌وجوی نام، شناسه یا inbound"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -210,10 +255,22 @@ export function GroupList({
 
       <ul aria-label="گروه‌های پنل" className={listClass}>
         {shown.map((g) => (
-          <GroupRow key={g.id} group={g} on={values.includes(g.id)} onToggle={() => toggle(g.id)} />
+          <GroupRow
+            key={g.id}
+            group={g}
+            on={values.includes(g.id)}
+            match={byInbound}
+            onToggle={(range) => toggle(g.id, range)}
+          />
         ))}
-        {!shown.length && <li className="p-4 text-center text-xs text-[var(--mu)]">گروهی با این نام پیدا نشد.</li>}
+        {!shown.length && <li className="p-4 text-center text-xs text-[var(--mu)]">گروهی پیدا نشد.</li>}
       </ul>
+      {shown.length > 2 && (
+        // A keyboard shortcut: not mentioned on a touch screen.
+        <p className="hidden text-[11px] text-[var(--mu)] [@media(pointer:fine)]:block">
+          برای انتخاب چند گروه پشت سر هم، روی اولی کلیک کنید و با نگه‌داشتن Shift روی آخری.
+        </p>
+      )}
 
       <div className="rounded-xl bg-[var(--sf2)] p-3" aria-live="polite">
         {values.length ? (
