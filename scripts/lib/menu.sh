@@ -106,6 +106,16 @@ menu_show() { # menu_show COMMAND... : a report (status, doctor) states its own 
   pause
 }
 
+menu_install() { # like menu_run, but which entry tries again depends on how far the installer got
+  local rc=0 next="Fix the reason above, then choose Install again."
+  UI_CANCELLED=0
+  do_install || rc=$?
+  # once .env is written the main menu no longer lists Install
+  ! installed || next="Fix the reason above, then choose Services -> Repair."
+  ui_result "$rc" "$next"
+  pause
+}
+
 # ---------------------------------------------------------------- logs
 menu_pick_service() { # menu_pick_service ID TITLE SUBTITLE -> MENU_SERVICE ("" = all). Status 1 = back.
   local keys=123456789bcefghimnoprstuvwxyz names=() items=("a|All services||") i before
@@ -335,7 +345,7 @@ main_menu() {
     ui_menu main Quit "${items[@]}" || return 0
     case "$UI_CHOICE" in
       r) menu_run "" do_resume ;;
-      1) if installed; then menu_show do_status; else menu_run "Fix the reason above, then choose Install again." do_install; fi ;;
+      1) if installed; then menu_show do_status; else menu_install; fi ;;
       2) logs_menu ;;
       3) service_menu ;;
       4) settings_menu ;;

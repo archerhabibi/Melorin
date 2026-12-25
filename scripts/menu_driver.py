@@ -550,6 +550,33 @@ def ctrl_c_during_the_install_questions_cancels_the_install():
     quit_menu(t)
 
 
+@test
+def a_failed_install_names_the_entry_that_tries_again():
+    for wrote_env, entry in ((False, "choose Install again"), (True, "choose Services -> Repair")):
+        reset(installed=False)
+        copy = f"/tmp/installing-{int(wrote_env)}"
+        shutil.rmtree(copy, ignore_errors=True)
+        shutil.copytree(APP, copy)
+        write = 'echo MELORIN_DOMAIN=shop.example.com >"$APP_DIR/.env"\n' if wrote_env else ""
+        put(f"{copy}/scripts/install_server.sh", f"#!/usr/bin/env bash\n{write}exit 1\n")
+        t = Term(script=f"{copy}/melorin.sh", env={"MELORIN_FORCE": "1", "MELORIN_LOG_FILE": f"{copy}/install.log"})
+        t.expect(FRAME)
+        pick(t, "1", r"1\) Store \(sales site\) domain")
+        for answer, then in (
+            ("shop.example.com", r"2\) Admin panel domain"),
+            ("admin.example.com", r"3\) Admin e-mail"),
+            ("owner@example.com", r"4\) Telegram bot token"),
+            ("", r"5\) Numeric Telegram ID"),
+            ("", r"6\) Store name"),
+            ("", r"Start the installation\?"),
+        ):
+            pick(t, answer + "\n", then)
+        s = pick(t, "y\n", r"Press Enter")
+        assert "FAILED" in s and entry in s, s
+        pick(t, "\r", r"q quit")
+        quit_menu(t)
+
+
 BACKUPS = r"Backup key[\s\S]*q back"
 KEY_SCREEN = r"Remove from server[\s\S]*q back"
 IDENTITY = "AGE-SECRET-KEY-1TEST\n"
