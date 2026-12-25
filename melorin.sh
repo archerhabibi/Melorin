@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034  # PINNED is read by lib/menu.sh and lib/version.sh, UI_CANCELLED by lib/ui.sh
 # Melorin management menu.   Open it with:  melorin   (or: bash melorin.sh)
 #
 #   1 Status & health   2 Logs   3 Services   4 Settings   5 Web panel   6 Update   7 Backups   8 Move server
