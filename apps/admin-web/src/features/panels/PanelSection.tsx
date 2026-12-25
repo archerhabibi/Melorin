@@ -337,10 +337,19 @@ export function PanelSection({
                     : 'این پنل هنوز مقصد ندارد؛ تا ظرفیت تعریف نشود اکانتی روی آن ساخته نمی‌شود.'}
                 </span>
                 {!filtered && (
-                  <button className="btn" onClick={() => onSrvAdd(p)}>
-                    <Plus size={15} />
-                    افزودن اولین مقصد
-                  </button>
+                  <span className="flex flex-wrap items-center gap-2">
+                    <button className="btn" onClick={() => onSrvAdd(p)}>
+                      <Plus size={15} />
+                      افزودن اولین مقصد
+                    </button>
+                    {/* One destination per group or inbound: needed most on a panel that has none yet. */}
+                    {(p.kind === 'pasarguard' || p.kind === 'sanaei') && (
+                      <button className="btn btn-g" onClick={() => onWizard(p)}>
+                        <Layers size={15} />
+                        ساخت از روی گروه/اینباندها
+                      </button>
+                    )}
+                  </span>
                 )}
               </div>
             ))}

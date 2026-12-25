@@ -93,6 +93,34 @@ describe('server cards of a PasarGuard panel', () => {
   });
 });
 
+describe('a panel without any destination yet', () => {
+  const show = (kind, onWizard = vi.fn()) =>
+    render(
+      <PanelSection
+        api={{ base: 'http://core.test' }}
+        p={{ id: 'p1', name: 'PG', kind, base_url: 'https://pg.example.com', is_enabled: true }}
+        servers={[]}
+        stat={{ n: 0, capacity: 0, active: 0 }}
+        srvBusy={new Set()}
+        groups={[]}
+        onWizard={onWizard}
+      />,
+    );
+
+  it('offers one destination per group right away', () => {
+    const onWizard = vi.fn();
+    show('pasarguard', onWizard);
+    screen.getByRole('button', { name: 'ساخت از روی گروه/اینباندها' }).click();
+    expect(onWizard).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }));
+  });
+
+  it('does not offer it for a panel kind that has nothing to list', () => {
+    show('upstream_bot');
+    expect(screen.getByRole('button', { name: 'افزودن اولین مقصد' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'ساخت از روی گروه/اینباندها' })).toBeNull();
+  });
+});
+
 describe('names beyond the server card', () => {
   it('shows the names an account was created with', () => {
     const snapshot = { target: { group_ids: [2, 3] }, group_names: { 2: 'VIP1', 3: 'VIP2' } };
