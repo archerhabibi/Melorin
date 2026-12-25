@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Layers, RefreshCw, Wand2 } from 'lucide-react';
 import { typedClient } from '../../api/api.ts';
 import { Drawer, Field, NumInput, Section, Segmented, Toggle, errText, num, tint } from '../../shared/kit.tsx';
+import { digits } from '../../shared/kitFormat.ts';
 import { capacityLabel, describeTarget, inheritedTarget, targetKind } from './targets.ts';
 import { GroupList, ManualEntry, TemplateList } from './GroupList.tsx';
 import { Chips } from './panelUi.tsx';
@@ -209,7 +210,7 @@ export function TargetPicker({
             className="inp"
             aria-label="شناسه قالب کاربر"
             value={value.user_template_id || ''}
-            onChange={(e) => pickTemplate(Number(e.target.value.replace(/\D/g, '')))}
+            onChange={(e) => pickTemplate(Number(digits(e.target.value)))}
           />
         </ManualEntry>
       )}

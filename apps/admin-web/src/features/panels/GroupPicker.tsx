@@ -1,6 +1,7 @@
 import { useEffect, useId } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { Segmented } from '../../shared/kit.tsx';
+import { digits } from '../../shared/kitFormat.ts';
 import { Chips } from './panelUi.tsx';
 import { GroupList, ManualEntry, Notice, TemplateList } from './GroupList.tsx';
 import { previewRequest, usePanelPreview, type Api, type SavedPanel, type ScopeForm } from './panelPreview.ts';
@@ -134,7 +135,7 @@ export function PasarguardScope({
               className="inp"
               aria-label="شناسه قالب کاربر"
               value={f.tpl}
-              onChange={(e) => set('tpl')(e.target.value.replace(/\D/g, ''))}
+              onChange={(e) => set('tpl')(digits(e.target.value))}
             />
           )}
         </ManualEntry>

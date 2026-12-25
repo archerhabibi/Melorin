@@ -21,6 +21,7 @@ release-oriented summary. Until v0.1.0 the project was pre-release and breaking 
 - Clicking the already open type tab of a destination no longer empties the chosen groups or resets the template.
 - Escape in the group search clears the search; it no longer asks to close the form and lose the choice.
 - The location field of a destination no longer draws its pin icon over the text.
+- Typing group or template ids by hand takes Persian digits, and a pasted list (`1, 2, 3`, or one per line) is no longer glued into a single wrong id.
 
 ## [0.3.0] - 2026-12-24
 

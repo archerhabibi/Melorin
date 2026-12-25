@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { capacityLabel } from './targets.ts';
 import { usage } from '../panel-operations/infra.tsx';
 import { SegMeter, capTone, num } from '../../shared/kit.tsx';
+import { toEn } from '../../shared/kitFormat.ts';
 import { Bot, FlaskConical, Server, ServerCog, ShieldCheck, X } from 'lucide-react';
 import type { Json, Rec } from '../../shared/types.ts';
 
@@ -45,9 +46,11 @@ export const kindOf = (k: Json) => KINDS[k] || { title: k, desc: '', Icon: Serve
 // ---------- small UI parts ----------
 export function Chips({ values, onChange, placeholder }: { values?: Json; onChange?: Json; placeholder?: Json }) {
   const [t, setT] = useState('');
+  // Anything between two numbers stays a separator, so a pasted «1, 2، 3» is never glued into 123.
+  const put = (text: string) => setT(toEn(text).replace(/\D+/g, ' ').trimStart());
   const add = () => {
-    const n = parseInt(t, 10);
-    if (Number.isInteger(n) && n > 0 && !values.includes(n)) onChange([...values, n]);
+    const fresh = [...new Set(t.split(' ').map(Number))].filter((n) => n > 0 && !values.includes(n));
+    if (fresh.length) onChange([...values, ...fresh]);
     setT('');
   };
   return (
@@ -68,10 +71,18 @@ export function Chips({ values, onChange, placeholder }: { values?: Json; onChan
         className="min-w-[6rem] flex-1 bg-transparent py-1 text-sm outline-hidden"
         value={t}
         placeholder={values.length ? '' : placeholder}
-        onChange={(e) => setT(e.target.value.replace(/\D/g, ''))}
+        onChange={(e) => put(e.target.value)}
+        onPaste={(e) => {
+          // A one-line field drops line breaks before onChange sees them: a pasted column would be glued together.
+          const text = e.clipboardData.getData('text');
+          if (!/[\r\n]/.test(text)) return;
+          e.preventDefault();
+          const { selectionStart, selectionEnd } = e.currentTarget;
+          put(`${t.slice(0, selectionStart ?? t.length)} ${text} ${t.slice(selectionEnd ?? t.length)}`);
+        }}
         onBlur={add}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ',') {
+          if (e.key === 'Enter' || e.key === ',' || e.key === '،') {
             e.preventDefault();
             add();
           } else if (e.key === 'Backspace' && !t && values.length) onChange(values.slice(0, -1));
