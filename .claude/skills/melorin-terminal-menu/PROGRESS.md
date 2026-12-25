@@ -9,6 +9,7 @@
 - 5ج: صفحه‌های Settings و Web panel در `menu.sh`؛ `banner` حذف شد. خاموش‌کردن IP allowlist تأیید می‌خواهد؛ Ctrl-C پرسش‌های نصب را لغو می‌کند.
 - 5د: صفحه‌های Backups و Backup key در `menu.sh`. Move و Export فقط زیر «Move server». همهٔ پرسش‌های backup/restore/move از `bk_ask` می‌گذرند (Ctrl-C لغو می‌کند).
 - CI از 5الف تا 5ج قرمز بود: shellcheck روی `melorin.sh` (SC2034)؛ رفع شد (`38841371`). پیش از push: `docker run koalaman/shellcheck:v0.10.0 -S warning melorin.sh get.sh scripts/lib/*.sh` (در کانتینر pytest، shellcheck نیست و آن تست skip می‌شود).
+- گام 6 (`bd41c55d`، `b7c77511`): دستور `melorin apply`، restart تک‌سرویس، help تازه، جدول منو در مستندات؛ CI روی `b7c77511` سبز.
 
 ## گام‌ها
 - [x] 1. ماتریس پوشش (`COVERAGE.md`)
@@ -16,11 +17,9 @@
 - [x] 3. باگ هشدار آپدیت دروغین
 - [x] 4. `scripts/lib/ui.sh`
 - [x] 5. صفحه‌ها
-- [ ] 6. CLI، help، get.sh، مستندات
+- [x] 6. CLI، help، get.sh، مستندات
 - [ ] 7. گزارش نهایی و انتظار برای «برو»
 
 ## قدم بعدی
-گام 6: CLI، help، get.sh، مستندات.
+گام 7: بستن ستون «هنوز آزموده نشده»ی `COVERAGE.md` تا جایی که با stub ممکن است، آزمون زندهٔ فقط‌خواندنی، گزارش نهایی و انتظار برای «برو».
 pytest را روی این سرور کامل و موازی اجرا نکن (سایت زنده است): کانتینر جدا با `-d --cpus 0.75`، و دستورهای MCP کوتاه (دستور طولانی رابط را می‌بندد).
-برای گام 6: ارجاع‌های «menu N» بیرون از `melorin.sh` (کتابخانه‌ها، `get.sh`، مستندات، راهنمای پنل ادمین).
-برای گام 6: `docker compose restart` فایل `.env` را دوباره نمی‌خواند، ولی `domain_cmd.sh` و `backup_move.sh` برای اعمال تغییر `melorin restart` را پیشنهاد می‌کنند (باگ از `v0.4.0`).
