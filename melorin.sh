@@ -1,17 +1,10 @@
 #!/usr/bin/env bash
 # Melorin management menu.   Open it with:  melorin   (or: bash melorin.sh)
 #
-#   1) Install    quiet install -> asks only: store domain, admin domain, admin e-mail, bot token, admin Telegram ID
-#   2) Update     pull latest code, rebuild, migrate, restart (.env is kept)
-#   3) Edit .env  bot token / domains / open the file in an editor
-#   4) Web panel  URLs, health check, admin password reset
-#   5) Service    status / start / stop / restart / logs
-#   6) Status     health summary
-#   7) Uninstall  full removal
-#   9) Backups    back up now / list / verify / restore
-#  10) Move here  bring a Melorin from another server (transfer file, SSH, or a backup file)
-#  11) Move away  make the transfer file for a new server
-#   0) Exit
+#   1 Status & health   2 Logs   3 Services   4 Settings   5 Web panel   6 Update   7 Backups   8 Move server
+#   9 Doctor            d Danger zone (uninstall)           (not installed yet: 1 Install, 8 Move here)
+# The screens are in scripts/lib/menu.sh, drawing and keys in scripts/lib/ui.sh. Arrows or j/k and Enter, or the key itself;
+# q / Esc goes back. MELORIN_PLAIN=1 (or TERM=dumb) numbered list, NO_COLOR=1, MELORIN_ASCII=1.
 #
 # Shortcuts:  melorin install|update|status|doctor|restart|logs|panel|backup|restore|resume|domain|export|move|help
 #
@@ -51,6 +44,10 @@ fi
 . "$APP_DIR/scripts/lib/move_kit.sh"
 # shellcheck source=scripts/lib/backup_move.sh
 . "$APP_DIR/scripts/lib/backup_move.sh"
+# shellcheck source=scripts/lib/ui.sh
+. "$APP_DIR/scripts/lib/ui.sh"
+# shellcheck source=scripts/lib/menu.sh
+. "$APP_DIR/scripts/lib/menu.sh"
 REPO_URL="${MELORIN_REPO_URL:-https://github.com/archerhabibi/Melorin.git}"
 LINK="/usr/local/bin/melorin"
 trap ':' INT   # Ctrl-C stops a running child (e.g. logs) but keeps the menu alive
@@ -60,17 +57,18 @@ trap ':' INT   # Ctrl-C stops a running child (e.g. logs) but keeps the menu ali
 # `exec </dev/tty` used to kill this script with a cryptic message and exit code 0).
 HAVE_TTY=0
 if [ -t 0 ]; then HAVE_TTY=1; elif has_tty; then exec </dev/tty; HAVE_TTY=1; fi
+ui_init   # colours (NO_COLOR, pipes) and what the terminal can draw; after the line above, which decides what stdin is
+trap ui_restore EXIT
 NONINTERACTIVE="${MELORIN_NONINTERACTIVE:-0}"; [ "$HAVE_TTY" = 1 ] || NONINTERACTIVE=1
 # Inputs of an unattended install: the environment first, flags (parse_install_args) override.
 OPT_DOMAIN="${DOMAIN:-}"; OPT_ADMIN_DOMAIN="${ADMIN_DOMAIN:-}"; OPT_EMAIL="${ADMIN_EMAIL:-}"; OPT_TG="${ADMIN_TELEGRAM_ID:-}"; OPT_STORE_NAME="${MAIN_STORE_NAME:-}"
 OPT_TOKEN_FILE=""; OPT_SKIP_DNS=0; OPT_EXT="${EXTERNAL_PROXY:-}"; ASSUME_YES=0
 
-C0=$'\033[0m'; CB=$'\033[1m'; CG=$'\033[1;32m'; CR=$'\033[1;31m'; CY=$'\033[1;33m'; CC=$'\033[1;36m'
 info() { printf '%s>>%s %s\n' "$CC" "$C0" "$*"; }
 ok()   { printf '%s OK%s %s\n' "$CG" "$C0" "$*"; }
 warn() { printf '%s !!%s %s\n' "$CY" "$C0" "$*" >&2; }
 err()  { printf '%s XX%s %s\n' "$CR" "$C0" "$*" >&2; }
-pause() { read -r -p "Press Enter to continue..." _ || true; }
+pause() { ui_ask "Press Enter to continue..." || true; }
 
 [ "$(id -u)" -eq 0 ] || { err "Run as root: sudo melorin"; exit 1; }
 # The folder the operator ran `melorin` in. The next line moves into the install folder, so a relative path typed later
@@ -123,10 +121,14 @@ compose() {
   )
 }
 
-confirm() { # confirm "question" [default y|n]
-  local def="${2:-n}" a hint="y/N"; [ "$def" = y ] && hint="Y/n"
-  read -r -p "$1 [$hint] " a || a=""
-  a="${a:-$def}"; [[ "$a" =~ ^[Yy] ]]
+confirm() { # confirm "question" [default y|n]. Ctrl-C (or Ctrl-D at a terminal) is a "no" whatever the default is.
+  local def="${2:-n}" hint="y/N" rc=0; [ "$def" = y ] && hint="Y/n"
+  ui_ask "$1 [$hint] " || rc=$?
+  if [ "$rc" != 0 ]; then
+    if [ "$rc" -gt 128 ] || [ -t 0 ]; then echo; UI_CANCELLED=1; return 1; fi
+    UI_ANSWER=""   # unattended: there is no terminal to answer on, so the default stands
+  fi
+  [[ "${UI_ANSWER:-$def}" =~ ^[Yy] ]]
 }
 
 # norm_domain / valid_domain / valid_token / valid_email / server_ip / domain_ip / port_busy live in scripts/lib/common.sh
@@ -327,7 +329,7 @@ do_install() {
     if bk_paused; then err "This system is PAUSED (bots and background jobs held back after a restore). Run 'melorin resume' first."; return 1; fi
     warn "Melorin is already installed (.env exists); it will never be overwritten."
     if [ "$ASSUME_YES" != 1 ]; then
-      confirm "Re-run the installer to repair/re-apply the stack with the existing settings?" n || return 0
+      confirm "Re-run the installer to repair/re-apply the stack with the existing settings?" n || { UI_CANCELLED=1; return 0; }
     fi
     DOMAIN="$(env_get MELORIN_DOMAIN)"; ADMIN_DOMAIN="$(env_get MELORIN_ADMIN_DOMAIN)"
     ADMIN_EMAIL="$(env_get MELORIN_BOOTSTRAP_ADMIN_EMAIL)"; ADMIN_TG="$(env_get MELORIN_BOOTSTRAP_ADMIN_TELEGRAM_ID)"
@@ -375,15 +377,15 @@ do_install() {
       if [ -n "$BOT" ]; then
         uname="$(bot_username "$BOT")"
         if [ -n "$uname" ]; then ok "Bot token verified: $uname"
-        else warn "Could not verify the token with Telegram (network or wrong token)."; confirm "Use it anyway?" n || return 1; fi
+        else warn "Could not verify the token with Telegram (network or wrong token)."; confirm "Use it anyway?" n || { UI_CANCELLED=1; return 1; }; fi
       else
-        warn "No token: the Telegram bot will not start until you add it (menu 3)."
+        warn "No token: the Telegram bot will not start until you add it (menu: Settings)."
       fi
       ask_admin_tg "5)"; ADMIN_TG="$REPLY_TG"
       if [ -n "$ADMIN_TG" ]; then
         ok "Admin alerts will go to Telegram ID $ADMIN_TG (open the bot once and press Start so Telegram can deliver them)."
       else
-        warn "No Telegram ID: admin alerts stay in the panel only (set it later: menu 3 -> Admin Telegram ID, or in the Admin panel)."
+        warn "No Telegram ID: admin alerts stay in the panel only (set it later: menu Settings -> Admin Telegram ID, or in the Admin panel)."
       fi
       ask_store_name "6)"; STORE_NAME="$REPLY_STORE_NAME"
       echo
@@ -413,7 +415,7 @@ do_install() {
     echo "  Store name   : ${STORE_NAME:-default (rename it in the admin panel)}"
     echo "  Proxy mode   : $([ "$ext" = true ] && echo 'external (loopback ports 18080/18081/18000)' || echo 'bundled Caddy (automatic TLS)')"
     echo
-    if [ "$NONINTERACTIVE" != 1 ]; then confirm "Start the installation?" y || return 0; fi
+    if [ "$NONINTERACTIVE" != 1 ]; then confirm "Start the installation?" y || { UI_CANCELLED=1; return 0; }; fi
   fi
 
   [ -x "$APP_DIR/scripts/install_server.sh" ] || chmod +x "$APP_DIR/scripts/install_server.sh"
@@ -488,13 +490,12 @@ do_update() {
     local brc=0
     bk_backup_now pre-update || brc=$?   # 3 = the local backup is complete, only the off-site copy failed
     [ "$brc" = 0 ] || [ "$brc" = 3 ] \
-      || { err "Pre-update backup failed - nothing was migrated. Fix the backup (menu: status) or set MELORIN_SKIP_PRE_UPDATE_BACKUP=1."; return 1; }
+      || { err "Pre-update backup failed - nothing was migrated. Fix the backup (melorin status) or set MELORIN_SKIP_PRE_UPDATE_BACKUP=1."; return 1; }
   fi
   compose run -T --rm api alembic upgrade head </dev/null || { err "Migration failed - services were NOT restarted. Roll back the code with: git checkout --detach $before"; return 1; }
   bk_up_all --remove-orphans             || { err "Could not start the services."; return 1; }
   ver_remember "$target" || warn "Could not record the new version in var/install-mode."
   ok "Updated to $(ver_current). Your .env was kept (copy: var/env.before-update)."
-  if [ "$before" != "$after" ]; then info "If this menu changed, close it and run 'melorin' again."; fi
   return 0
 }
 
@@ -503,7 +504,7 @@ apply_env() {
   if confirm "Apply now (recreate containers)?" y; then
     bk_locked bk_up_all --force-recreate && ok "Applied." || err "Apply failed; see: compose logs"
   else
-    warn "Not applied yet. Run menu 5 -> restart to apply."
+    warn "Not applied yet. Apply later: menu Services -> Restart all."
   fi
 }
 set_cors() { env_set MELORIN_CORS_ORIGINS "[\"https://$(env_get MELORIN_DOMAIN)\",\"https://$(env_get MELORIN_ADMIN_DOMAIN)\"]"; }
@@ -690,8 +691,7 @@ do_uninstall() {
   echo "Docker itself is not removed."
   echo
   warn "Copy $APP_DIR/secrets/backup/age-identity.txt and any backups you need BEFORE continuing (melorin backup key shows how)."
-  local a; read -r -p "Type DELETE to confirm: " a || return 0
-  [ "$a" = "DELETE" ] || { info "Cancelled."; return 0; }
+  ui_type_to_confirm DELETE || return 0
   if installed; then
     local pj; pj="$(compose config --format json 2>/dev/null | sed -n 's/^  "name": "\([^"]*\)".*/\1/p' | head -1)"; pj="${pj:-$(basename "$APP_DIR")}"
     compose down --rmi local --remove-orphans || warn "compose down reported errors."
@@ -723,7 +723,7 @@ do_doctor() {
     done
     mode="$(stat -c %a "$ENV_FILE_PATH" 2>/dev/null)"
     if [ "$mode" = 600 ]; then pf_ok ".env permissions 600"; else pf_warn ".env permissions are $mode (should be 600): chmod 600 $ENV_FILE_PATH"; fi
-    [ -n "$(env_get MELORIN_TELEGRAM_TOKEN)" ] && pf_ok "Telegram bot token is set" || pf_warn "Telegram bot token is not set (menu 3 -> Bot token)"
+    [ -n "$(env_get MELORIN_TELEGRAM_TOKEN)" ] && pf_ok "Telegram bot token is set" || pf_warn "Telegram bot token is not set (menu: Settings -> Bot token)"
     case "$(bk_key_state)" in
       saved) pf_ok "Backup key present and your off-server copy is confirmed" ;;
       removed) pf_ok "Backup key is kept off this server (removed on purpose)" ;;
@@ -774,60 +774,6 @@ melorin - manage this Melorin server
   melorin domain [show|set]     change the store / admin domain without the menu (melorin domain help)
   melorin restart | logs [service]
 EOF
-}
-
-# ---------------------------------------------------------------- menu
-MENU_RELOAD=0
-menu_update() {
-  installed || { err "Not installed yet."; return 1; }
-  local cur latest base
-  latest="$(ver_latest refresh)"; cur="$(ver_current)"; base="$(ver_base)"
-  echo "  Installed : $cur"
-  echo "  Available : ${latest:-unknown (could not reach the repository)}"
-  [ "$PINNED" != 1 ] || echo "  Pinned to : $REPO_REF  (to follow releases again: melorin update --latest)"
-  if [ "$PINNED" != 1 ] && [ -n "$latest" ] && [ -n "$base" ] && ! ver_newer "$latest" "$base"; then
-    confirm "Nothing newer to install. Rebuild the current version anyway?" n || return 0
-  else
-    confirm "Update now (a backup is taken first)?" y || return 0
-  fi
-  bk_locked do_update && MENU_RELOAD=1
-}
-main_menu() {
-  while true; do
-    banner
-    cat <<EOF
-   ${CB}1${C0}) Install      first-time setup (domains, e-mail, bot token)
-   ${CB}2${C0}) Update       newest release, migrate, restart (.env kept)
-   ${CB}3${C0}) Edit .env    bot token / domains / editor
-   ${CB}4${C0}) Web panel    URLs, health, admin password reset
-   ${CB}5${C0}) Service      status / start / stop / restart / logs
-   ${CB}6${C0}) Status       health summary
-   ${CB}7${C0}) Uninstall    remove everything
-   ${CB}8${C0}) Doctor       check this server / find problems
-   ${CB}9${C0}) Backups      back up now / list / verify / restore
-  ${CB}10${C0}) Move here    bring your Melorin from another server
-  ${CB}11${C0}) Move away    make the transfer file for a new server
-   ${CB}0${C0}) Exit
-EOF
-    read -r -p "Select: " c || exit 0
-    case "$c" in
-      1) do_install; pause ;;
-      2) menu_update; pause
-         # the files on disk changed: start the new menu
-         if [ "$MENU_RELOAD" = 1 ]; then unset MELORIN_REPO_REF; exec bash "$SELF"; fi ;;
-      3) edit_env ;;
-      4) web_panel ;;
-      5) service_menu ;;
-      6) do_status; pause ;;
-      7) do_uninstall; pause ;;
-      8) do_doctor; pause ;;
-      9) backup_menu ;;
-      10) do_move; pause ;;
-      11) do_export; pause ;;
-      0|q|"") exit 0 ;;
-      *) warn "Invalid choice."; sleep 1 ;;
-    esac
-  done
 }
 
 cmd="${1:-menu}"; [ $# -gt 0 ] && shift

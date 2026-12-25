@@ -8,7 +8,7 @@
 
 declare -A UI_POS=()   # menu id -> highlighted row, so that coming back lands where you were
 UI_HEAD=()             # header lines of the next menu (ui_head)
-UI_CHOICE=""; UI_KEY=""; UI_OUT=""; UI_FRAME=""; UI_COLS=80; UI_ROWS=24; UI_CANCELLED=0; UI_STTY=""; UI_HIDDEN=0
+UI_CHOICE=""; UI_KEY=""; UI_OUT=""; UI_FRAME=""; UI_COLS=80; UI_ROWS=24; UI_CANCELLED=0; UI_STTY=""; UI_HIDDEN=0; UI_ANSWER=""
 
 ui_init() {
   local loc="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" probe='●'
@@ -206,11 +206,21 @@ ui_menu() {
   [ "$UI_CHOICE" != q ]
 }
 
-# ---------------------------------------------------------------- confirmations and results
+# ---------------------------------------------------------------- typed answers, confirmations and results
+ui_ask() { # ui_ask PROMPT [secret] -> UI_ANSWER. Status > 128: Ctrl-C; 1: end of input.
+  local rc=0 secret=()
+  [ "${2:-}" != secret ] || secret=(-s)
+  UI_ANSWER=""
+  set -o posix   # only around this read: Ctrl-C then interrupts it; with the INT trap of the caller it would just start again
+  read -r "${secret[@]}" -p "$1" UI_ANSWER || rc=$?
+  set +o posix
+  [ "${2:-}" != secret ] || echo
+  return "$rc"
+}
+
 ui_type_to_confirm() { # ui_type_to_confirm WORD : true only when the operator types WORD
-  local a=""
-  read -r -p "Type $1 to continue (Enter cancels): " a || a=""
-  [ "$a" != "$1" ] || return 0
+  ui_ask "Type $1 to continue (Enter cancels): " || { UI_ANSWER=""; echo; }
+  [ "$UI_ANSWER" != "$1" ] || return 0
   UI_CANCELLED=1
   info "Cancelled; nothing was changed."
   return 1

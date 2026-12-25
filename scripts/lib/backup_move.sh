@@ -137,6 +137,7 @@ bk_move_collect() { # bk_move_collect KIND VALUE WORK IDENTITY
       echo "Moving for real? 'y' stops the OLD server's store, panel and bots BEFORE the backup, so nothing is written after it."
       echo "Just Enter is a rehearsal: the old server keeps running."
       ! confirm "Stop the old server first?" n || stop=1
+      [ "${UI_CANCELLED:-0}" != 1 ] || return 1
       bk_move_fetch "$value" "$stop" "$work" || {
         warn "Fetching over SSH did not work (the reason is above). Instead, on the old server run 'melorin export' and bring the file here."
         [ "$stop" != 1 ] || warn "If the old server was already stopped, start it there with: cd /opt/melorin && docker compose start api worker backup telegram_main telegram_reseller"
@@ -168,6 +169,7 @@ bk_move_install() { # bk_move_install WORK DOMAINS(ask|keep-old)
     echo "  The old server used:  store $d   admin $a"
     echo "  Keeping them is normal for a move: afterwards you point their DNS records at this server."
     confirm "Use the same domains here?" y || { d=""; a=""; }
+    [ "${UI_CANCELLED:-0}" != 1 ] || return 1
   fi
   if [ -z "$d" ]; then
     [ "${NONINTERACTIVE:-0}" != 1 ] || { err "The domains are not known; install first (melorin install ...), then run melorin move."; return 1; }

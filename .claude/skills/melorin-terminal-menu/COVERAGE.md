@@ -1,24 +1,35 @@
-# ماتریس پوشش منو (مبنای `v0.4.0`)
+# ماتریس پوشش منو
 
-وضعیت آزمون: `-` هنوز ندارد، `stub` با docker/curl جعلی در کانتینر، `real` روی سرور دورریختنی.
+وضعیت آزمون: `-` هنوز ندارد، `stub` با docker/curl جعلی در کانتینر (`scripts/test_menu.sh`)، `real` روی سرور دورریختنی.
+«کلید» همان میان‌بر منو است.
 
-## صفحه‌ها
-| صفحه (کد فعلی) | گزینه‌ها | آزمون |
+## صفحه‌های تازه (`scripts/lib/menu.sh`)
+| صفحه | کلید | گزینه‌ها | آزمون | هنوز آزموده نشده |
+|---|---|---|---|---|
+| Main | - | رسم، q/0/Esc، حالت ساده، 80×24 و 50 ستون، نصب‌نشده | stub | - |
+| سربرگ | - | running/degraded/stopped/paused، سن بکاپ، آپدیت، بدون انتظار شبکه | stub | `unknown` (docker پاسخ ندهد) |
+| Resume | r | فقط در حالت paused | stub (نمایش) | اجرای `resume` از منو |
+| Status & health | 1 | گزارش و بازگشت | stub | - |
+| Logs | 2 | همه، یک سرویس | stub | Ctrl-C وسط دنبال‌کردن |
+| Update | 6 | رد با Ctrl-C / Ctrl-D | stub | پذیرش و اجرای دوباره‌ی منو |
+| Move server | 8 | Move away، Move here | stub (فهرست) | خود export/move از منو (`test_move.sh` تابع‌ها را می‌آزماید) |
+| Doctor | 9 | گزارش و بازگشت | stub | - |
+| Danger zone → Uninstall | d | تأیید تایپی، لغو، حذف کامل | stub | `real` |
+| Install | 1 | نصب‌نشده: پرسش‌ها | - | |
+
+## صفحه‌هایی که هنوز شکل قدیم دارند
+| صفحه | گزینه‌ها | آزمون |
 |---|---|---|
-| Main (`main_menu`) | 1 Install، 2 Update، 3 Edit .env، 4 Web panel، 5 Service، 6 Status، 7 Uninstall، 8 Doctor، 9 Backups، 10 Move here، 11 Move away، 0/q/Enter خروج، نامعتبر | - |
-| Edit .env (`edit_env`) | توکن ربات، دامنهٔ فروشگاه، دامنهٔ ادمین، ویرایشگر، Telegram ID ادمین، بازگشت | - |
-| Web panel (`web_panel`) | health، reset password، خاموش‌کردن IP allowlist، بازگشت | - |
-| Service (`service_menu`) | ps، start، stop (با تأیید)، restart همه، restart یک سرویس، logs، بازگشت | - |
-| Backups (`backup_menu`) | now، list، verify، restore، key، move، export، بازگشت | - |
+| Services (`service_menu`) | ps، start، stop (با تأیید)، restart همه، restart یک سرویس، logs، بازگشت | stub (فقط stop) |
+| Settings (`edit_env`) | توکن ربات، دامنهٔ فروشگاه، دامنهٔ ادمین، ویرایشگر، Telegram ID ادمین | - |
+| Web panel (`web_panel`) | health، reset password، خاموش‌کردن IP allowlist | - |
+| Backups (`backup_menu`) | now، list، verify، restore، key، move، export | - |
 | Backup key (`bk_key_menu`) | زیرگزینه‌ها | - |
-| Restore (`bk_menu_restore`) | نام یا مسیر، کلید | - |
-| Install | پنج پرسش و نام فروشگاه؛ نسخهٔ نصب‌شده: اجرای دوباره | - |
-| Uninstall (`do_uninstall`) | تأیید با تایپ DELETE | - |
 
 ## دستورها
 | دستور | آزمون |
 |---|---|
-| menu (با/بدون TTY) | - |
+| menu (با/بدون TTY) | stub (با TTY)؛ بدون TTY: `test_one_line_installer.py` |
 | install [options] | - |
 | update [--latest] | - |
 | version / --version / -V | - |

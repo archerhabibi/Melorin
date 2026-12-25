@@ -28,7 +28,9 @@ FAKE_DOCKER = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >>/tmp/docker.calls
 case "$*" in
   *"ps --status running --services"*) cat /tmp/running 2>/dev/null ;;
-  *"config --services"*) printf 'api\\nworker\\ncaddy\\n' ;;
+  *"config --services"*) printf 'postgres\\nmigrate\\napi\\nworker\\ncaddy\\n' ;;
+  *"ps -a --format"*) cat /tmp/states 2>/dev/null ;;
+  *"exec -T backup sh -c"*) cat /tmp/backups 2>/dev/null ;;
   *"config --format json"*) printf '{\\n  "name": "melorin"\\n}\\n' ;;
   *"exec -T api python -"*) cat >/dev/null; printf 'HTTP 200\\n{"database": "ok"}\\n' ;;
   *" ps"*) printf 'SERVICE STATE\\napi running\\n' ;;
@@ -101,12 +103,14 @@ def setup():
 
 
 def reset(installed=True, running=("api", "worker", "caddy")):
-    for p in (CALLS, f"{APP}/.env"):
+    for p in (CALLS, f"{APP}/.env", "/tmp/backups"):
         if os.path.exists(p):
             os.remove(p)
     shutil.rmtree(f"{APP}/var", ignore_errors=True)
     with open("/tmp/running", "w") as f:
         f.write("".join(s + "\n" for s in running))
+    with open("/tmp/states", "w") as f:  # what `compose ps -a` answers; the one-shot job has exited, as on a real server
+        f.write("migrate|exited|\n" + "".join(f"{s}|{'running' if s in running else 'exited'}|\n" for s in ("api", "worker", "caddy")))
     if installed:
         with open(f"{APP}/.env", "w") as f:
             f.write(
@@ -162,6 +166,8 @@ class Term:
         raise AssertionError(f"did not see {pattern!r}; screen was:\n{self.screen()[-2000:]}")
 
     def send(self, text):
+        if text == "\x03":
+            time.sleep(0.3)  # a signal that lands between the prompt and read() is noticed late; no human is that fast
         self.mark = len(self.buf)
         os.write(self.fd, text.encode())
 
@@ -190,31 +196,213 @@ def test(fn):
     return fn
 
 
-# ---------------------------------------------------------------- behaviour of the v0.4.0 menu, recorded before the redesign
+# ---------------------------------------------------------------- the menu itself (melorin.sh)
+FRAME = r"q (quit|back)"
+
+
+def put(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
+
+
+def menu(env=None, **kw):
+    t = Term(env=env, **kw)
+    t.expect(r"Select: " if env and env.get("MELORIN_PLAIN") else FRAME)
+    return t
+
+
+def quit_menu(t, key="q"):
+    t.send(key)
+    assert t.wait() == 0
+
+
+def pick(t, key, pattern=FRAME):
+    t.send(key)
+    return t.expect(pattern)
+
+
+HOME = r"Status & health[\s\S]*q quit"
+
+
 @test
 def main_menu_renders_and_quits():
+    for key in ("q", "0", "\x1b"):
+        reset()
+        t = menu()
+        s = t.screen()
+        for label in ("Status & health", "Logs", "Services", "Settings", "Web panel", "Update", "Backups", "Move server", "Doctor", "Danger zone"):
+            assert label in s, label
+        assert "Uninstall" not in s and "Resume" not in s, s
+        assert "● running" in s and "store shop.example.com · admin admin.example.com" in s, s
+        quit_menu(t, key)
+
+
+@test
+def main_menu_header_tells_running_degraded_stopped_and_paused():
+    for running, want in ((("api", "worker", "caddy"), "running"), (("api", "caddy"), "degraded"), (("worker",), "degraded"), ((), "stopped")):
+        reset(running=running)
+        t = menu()
+        assert f"● {want}" in t.screen(), (running, t.screen())
+        quit_menu(t)
     reset()
-    t = Term()
-    s = t.expect(r"Select: ")
-    for label in ("Install", "Update", "Edit .env", "Web panel", "Service", "Status", "Uninstall", "Doctor", "Backups"):
-        assert label in s, label
-    assert "[running]" in s
-    t.send("0\n")
-    assert t.wait() == 0
+    put(f"{APP}/var/paused", "paused_at=2026-01-01T00:00:00Z\n")
+    t = menu()
+    s = t.screen()
+    assert "● paused" in s and "PAUSED" in s and "Resume" in s, s
+    quit_menu(t)
+
+
+@test
+def main_menu_shows_the_age_of_the_last_backup():
+    three_hours_old = time.strftime("melorin-%Y%m%dT%H%M%SZ.mbk.age\n", time.gmtime(time.time() - 3 * 3600))
+    for names, want in (("", "no backup yet"), (three_hours_old, "backup 3h ago")):
+        reset()
+        put("/tmp/backups", names)
+        t = menu()
+        assert want in t.screen(), (names, t.screen())
+        quit_menu(t)
+
+
+@test
+def main_menu_never_waits_for_the_network():
+    reset()
+    git("remote", "set-url", "origin", "ssh://git@example.invalid/x.git")
+    try:
+        start = time.time()
+        t = menu(env={"GIT_SSH_COMMAND": "sleep 20"})
+        assert time.time() - start < 4, time.time() - start
+        quit_menu(t)
+    finally:
+        git("remote", "set-url", "origin", "/tmp/origin.git")
+
+
+@test
+def main_menu_shows_the_update_the_last_check_found():
+    reset()
+    put(f"{APP}/var/latest-release", f"{int(time.time())} v9.9.9 {'a' * 40}\n")
+    t = menu()
+    assert "update: v9.9.9" in t.screen(), t.screen()
+    quit_menu(t)
+
+
+@test
+def main_menu_when_not_installed():
+    reset(installed=False)
+    t = menu()
+    s = t.screen()
+    assert "not installed" in s and "Install" in s and "Move here" in s and "Doctor" in s, s
+    assert "Status & health" not in s and "Services" not in s, s
+    quit_menu(t)
+
+
+@test
+def main_menu_plain_mode():
+    reset()
+    t = menu(env={"MELORIN_PLAIN": "1"})
+    pick(t, "\n", r"Select: ")
+    pick(t, "10\n", r"Invalid choice: 10[\s\S]*Select: ")
+    pick(t, "۸\n", r"Move away[\s\S]*Select: ")
+    pick(t, "q\n", r"Status & health[\s\S]*Select: ")
+    quit_menu(t, "q\n")
+    assert "\x1b[H" not in t.buf
+
+
+@test
+def main_menu_fits_a_phone_and_80x24():
+    for cols, rows in ((80, 24), (50, 24)):
+        reset()
+        t = menu(cols=cols, rows=rows)
+        s = t.screen()
+        lines = s.rstrip("\n").split("\n")
+        assert len(lines) <= rows - 1 and max(map(len, lines)) <= cols - 1, (cols, s)
+        assert "admin.example.com" in s and "Danger zone" in s and "q quit" in s, (cols, s)
+        quit_menu(t)
+
+
+@test
+def status_and_doctor_report_and_come_back():
+    for key, title in (("1", "Melorin status"), ("9", "Melorin doctor")):
+        reset()
+        t = menu()
+        s = pick(t, key, r"Press Enter")
+        assert title in s and "Finished." not in s, s
+        pick(t, "\r", HOME)
+        quit_menu(t)
+
+
+@test
+def logs_follows_all_or_one_service():
+    reset()
+    t = menu()
+    s = pick(t, "2")
+    assert "All services" in s and "postgres" in s and "migrate" not in s, s
+    pick(t, "a", r"Press Enter")
+    assert "logs --tail=150 -f\n" in calls(), calls()
+    pick(t, "\r")
+    pick(t, "1", r"Press Enter")
+    assert "logs --tail=150 -f postgres\n" in calls(), calls()
+    pick(t, "\r")
+    pick(t, "q", HOME)
+    quit_menu(t)
 
 
 @test
 def stop_asks_and_default_is_no():
     reset()
-    t = Term()
-    t.expect(r"Select: ")
-    t.send("5\n")
-    t.expect(r"Stop[\s\S]*Select: ")
-    t.send("3\n")
-    t.expect(r"go(es)? offline")
-    t.send("\n")
-    t.expect(r"Press Enter")
+    t = menu()
+    pick(t, "3", r"Stop[\s\S]*Select: ")
+    pick(t, "3\n", r"go(es)? offline")
+    pick(t, "\n", r"Press Enter")
     assert " stop" not in calls()
+
+
+@test
+def update_is_not_started_by_ctrl_c_or_ctrl_d():
+    for key in ("\x03", "\x04"):
+        reset()
+        git("remote", "set-url", "origin", "/tmp/nowhere.git")  # nothing newer is known: the question defaults to yes
+        try:
+            t = menu()
+            pick(t, "6", r"Update now .*\[Y/n\]")
+            s = pick(t, key, r"Press Enter")
+            assert "Finished" not in s and "FAILED" not in s, s
+            assert " build" not in calls() and "alembic" not in calls(), calls()
+            pick(t, "\r", HOME)
+            quit_menu(t)
+        finally:
+            git("remote", "set-url", "origin", "/tmp/origin.git")
+
+
+@test
+def uninstall_is_in_the_danger_zone_and_needs_the_word():
+    for typed in ("\n", "delete\n", "y\n", "\x03", "\x04"):
+        reset()
+        t = menu()
+        pick(t, "d")
+        pick(t, "1", r"Type DELETE to continue")
+        s = pick(t, typed, r"Press Enter")
+        assert "nothing was changed" in s and "FAILED" not in s and "Finished" not in s, (typed, s)
+        assert " down " not in calls() and os.path.exists(f"{APP}/melorin.sh"), calls()
+        pick(t, "\r")
+        pick(t, "q", HOME)
+        quit_menu(t)
+
+
+@test
+def uninstall_removes_the_install_and_keeps_the_certificates():  # with the fake docker, on a throw-away copy
+    reset()
+    copy = "/tmp/doomed"
+    shutil.copytree(APP, copy)
+    t = Term(script=f"{copy}/melorin.sh")
+    t.expect(FRAME)
+    pick(t, "d")
+    s = pick(t, "1", r"Type DELETE to continue")
+    assert "This removes Melorin" in s and "TLS certificates are KEPT" in s, s
+    t.send("DELETE\n")
+    assert t.wait() == 0
+    assert not os.path.exists(copy)
+    assert "down --rmi local --remove-orphans" in calls() and "volume ls" in calls(), calls()
 
 
 # ---------------------------------------------------------------- ui.sh
