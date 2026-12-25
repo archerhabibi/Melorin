@@ -31,12 +31,13 @@ if [ -s /tmp/fail ] && [[ "$*" == *"$(cat /tmp/fail)"* ]]; then exit 1; fi
 case "$*" in
   *"ps --status running --services"*) cat /tmp/running 2>/dev/null ;;
   *"config --services"*) printf 'postgres\\nmigrate\\napi\\nworker\\ncaddy\\n' ;;
+  *" logs "*) [ ! -e /tmp/follow ] || { echo FOLLOWING; exec sleep 30; } ;;
   *"restore status"*) printf '{\\n  "phase": "none"\\n}\\n' ;;
   *"restore plan"*) printf '{\\n  "backup": "melorin-20261201T020000Z.mbk.age",\\n  "rows_total": 5\\n}\\n' ;;
   *"ps -a --format"*) cat /tmp/states 2>/dev/null ;;
   *"exec -T backup sh -c"*) cat /tmp/backups 2>/dev/null ;;
   *"config --format json"*) printf '{\\n  "name": "melorin"\\n}\\n' ;;
-  *"exec -T api python -") cat >/dev/null; printf 'HTTP 200\\n{"database": "ok"}\\n' ;;
+  *"exec -T api python -") cat >/dev/null; printf 'HTTP 200\\n{"database": "ok", "redis": "ok"}\\n' ;;
   *" ps"*) printf 'SERVICE STATE\\napi running\\n' ;;
 esac
 exit 0
@@ -107,7 +108,7 @@ def setup():
 
 
 def reset(installed=True, running=("api", "worker", "caddy")):
-    for p in (CALLS, f"{APP}/.env", "/tmp/backups", "/tmp/fail", f"{APP}/secrets/backup/age-identity.txt"):
+    for p in (CALLS, f"{APP}/.env", "/tmp/backups", "/tmp/fail", "/tmp/follow", f"{APP}/secrets/backup/age-identity.txt"):
         if os.path.exists(p):
             os.remove(p)
     shutil.rmtree(f"{APP}/var", ignore_errors=True)
@@ -659,6 +660,183 @@ def uninstall_removes_the_install_and_keeps_the_certificates():  # with the fake
     assert t.wait() == 0
     assert not os.path.exists(copy)
     assert "down --rmi local --remove-orphans" in calls() and "volume ls" in calls(), calls()
+
+
+# ---------------------------------------------------------------- actions run from the screens
+MOVE = r"Move here[\s\S]*q back"
+
+
+def throwaway_copy(name):  # for actions that change the checkout itself
+    path = f"/tmp/{name}"
+    shutil.rmtree(path, ignore_errors=True)
+    shutil.copytree(APP, path)
+    return path
+
+
+@test
+def logs_stops_following_on_ctrl_c_and_the_menu_stays():
+    reset()
+    put("/tmp/follow", "")
+    t = menu()
+    pick(t, "2")
+    pick(t, "a", r"FOLLOWING")
+    pick(t, "\x03", r"Press Enter")
+    pick(t, "\r")
+    pick(t, "q", HOME)
+    quit_menu(t)
+
+
+@test
+def resume_from_the_menu_starts_the_held_jobs():
+    reset(running=("api", "caddy"))
+    put(f"{APP}/var/paused", "paused_at=2026-01-01T00:00:00Z\n")
+    t = menu()
+    s = pick(t, "r", r"Press Enter")
+    assert "Resumed" in s and "Finished." in s, s
+    assert "up -d --remove-orphans" in calls() and not os.path.exists(f"{APP}/var/paused"), calls()
+    s = pick(t, "\r", HOME)
+    assert "PAUSED" not in s, s
+    quit_menu(t)
+
+
+@test
+def update_from_the_menu_starts_the_menu_of_the_new_release():
+    reset()
+    copy, origin, rel = throwaway_copy("upgrading"), "/tmp/newer.git", "/tmp/release"
+    for path in (origin, rel):
+        shutil.rmtree(path, ignore_errors=True)
+    shutil.copytree("/tmp/origin.git", origin)
+    git("clone", "-q", origin, rel, cwd="/tmp")
+    with open(f"{rel}/scripts/lib/menu.sh", encoding="utf-8") as f:
+        body = f.read()
+    put(f"{rel}/scripts/lib/menu.sh", body.replace("containers, API, disk", "from the new release"))
+    git("commit", "-qam", "next", cwd=rel)
+    git("tag", "v0.4.1", cwd=rel)
+    git("push", "-q", "origin", "HEAD", "v0.4.1", cwd=rel)
+    git("remote", "set-url", "origin", origin, cwd=copy)
+    t = Term(script=f"{copy}/melorin.sh", env={"MELORIN_SKIP_PRE_UPDATE_BACKUP": "1"})
+    t.expect(FRAME)
+    s = pick(t, "6", r"\[Y/n\]")
+    assert "v0.4.1" in s, s
+    s = pick(t, "\n", r"Press Enter")
+    assert "Updated to v0.4.1" in s and "Finished." in s, s
+    s = pick(t, "\r", r"from the new release[\s\S]*q quit")
+    assert "Melorin v0.4.1" in s, s
+    quit_menu(t)
+
+
+@test
+def repair_runs_the_installer_again_on_yes():
+    reset()
+    copy = throwaway_copy("repairing")
+    put(f"{copy}/scripts/install_server.sh", "#!/usr/bin/env bash\necho STUB-INSTALLER-RAN\n")
+    t = Term(script=f"{copy}/melorin.sh")
+    t.expect(FRAME)
+    pick(t, "3", r"Repair[\s\S]*q back")
+    pick(t, "5", r"Re-run the installer[\s\S]*\[y/N\]")
+    s = pick(t, "y\n", r"Press Enter")
+    assert "STUB-INSTALLER-RAN" in s and "Finished." in s, s
+    done(t)
+    leave_services(t)
+
+
+@test
+def backups_screen_makes_and_verifies_a_backup():
+    reset()
+    put(f"{APP}/secrets/backup/age-identity.txt", IDENTITY)
+    t = open_screen("7", BACKUPS)
+    s = pick(t, "1", r"Press Enter")
+    assert "Finished." in s and "melorin.worker.backup_run --kind manual" in calls(), (s, calls())
+    pick(t, "\r", BACKUPS)
+    s = pick(t, "3", r"Press Enter")
+    assert "Finished." in s and "melorin.backup verify latest --identity -" in calls(), (s, calls())
+    pick(t, "\r", BACKUPS)
+    back_home(t)
+
+
+@test
+def backup_key_is_shown_only_on_yes_and_removed_only_with_its_sha256():
+    reset()
+    key = f"{APP}/secrets/backup/age-identity.txt"
+    put(key, IDENTITY)
+    sha = hashlib.sha256(IDENTITY.encode()).hexdigest()
+    t = open_screen("7", BACKUPS)
+    pick(t, "5", KEY_SCREEN)
+    pick(t, "2", r"sha256 of YOUR copy")
+    s = pick(t, "\n", r"Press Enter")  # Enter gives up
+    assert "FAILED" not in s and "Finished" not in s, s
+    pick(t, "\r", KEY_SCREEN)
+    pick(t, "3", r"Show the key now")
+    s = pick(t, "y\n", r"Press Enter")
+    assert IDENTITY.strip() in s, s
+    pick(t, "\r", KEY_SCREEN)
+    pick(t, "2", r"sha256 of YOUR copy")
+    pick(t, sha[:8] + "\n", r"Press Enter")
+    pick(t, "\r", KEY_SCREEN)
+    pick(t, "4", r"To delete it")
+    s = pick(t, "\n", r"Press Enter")
+    assert os.path.exists(key) and "FAILED" not in s, s
+    pick(t, "\r", KEY_SCREEN)
+    pick(t, "4", r"To delete it")
+    s = pick(t, sha[:8] + "\n", r"Press Enter")
+    assert not os.path.exists(key) and "Finished." in s, s
+    pick(t, "\r", r"removed from this server[\s\S]*" + KEY_SCREEN)
+    pick(t, "q", BACKUPS)
+    back_home(t)
+
+
+@test
+def settings_saves_the_admin_id_typed_in_persian_digits_and_the_admin_domain():
+    reset()
+    t = open_screen("4", SETTINGS)
+    pick(t, "2", r"Numeric Telegram ID")
+    s = pick(t, "۱۲۳۴۵۶۷۸۹\n", r"Press Enter")
+    assert "Finished." in s and "set-admin-telegram ops@example.com 123456789" in calls(), (s, calls())
+    assert "MELORIN_BOOTSTRAP_ADMIN_TELEGRAM_ID=123456789\n" in env_file(), env_file()
+    pick(t, "\r", r"admin ID  123456789[\s\S]*" + SETTINGS)
+    pick(t, "4", r"New admin domain")
+    pick(t, "panel.example.com\n", r"Apply now")
+    pick(t, "n\n", r"Press Enter")
+    assert "MELORIN_ADMIN_DOMAIN=panel.example.com\n" in env_file(), env_file()
+    pick(t, "\r", r"admin     panel\.example\.com[\s\S]*" + SETTINGS)
+    back_home(t)
+
+
+@test
+def settings_offers_to_apply_after_the_env_file_was_edited():
+    reset()
+    put("/tmp/bin/fake-editor", '#!/usr/bin/env bash\necho EXTRA=1 >>"$1"\n')
+    os.chmod("/tmp/bin/fake-editor", 0o755)
+    t = menu(env={"EDITOR": "/tmp/bin/fake-editor"})
+    pick(t, "4", SETTINGS)
+    pick(t, "5", r"Apply now")
+    s = pick(t, "\n", r"Press Enter")
+    assert "Applied." in s and "up -d --force-recreate" in calls(), (s, calls())
+    pick(t, "\r", SETTINGS)
+    back_home(t)
+
+
+@test
+def move_questions_can_be_given_up_without_a_result():
+    reset()
+    put(f"{APP}/secrets/backup/age-identity.txt", IDENTITY)
+    t = open_screen("8", MOVE)
+    for key, prompt, answers in (("2", r"q = stop\): ", ("q\n", "\x03", "\x04")), ("1", r"Stop this server now\? \[y/N\]", ("\x03", "\x04"))):
+        for typed in answers:
+            pick(t, key, prompt)
+            s = pick(t, typed, r"Press Enter")
+            assert "FAILED" not in s and "Finished" not in s, (key, typed, s)
+            pick(t, "\r", MOVE)
+    # a bare backup file without its key: the key question can be given up too
+    put("/tmp/lone/melorin-20261201T020000Z.mbk.age", "x\n")
+    os.remove(f"{APP}/secrets/backup/age-identity.txt")
+    pick(t, "2", r"q = stop\): ")
+    pick(t, "/tmp/lone/melorin-20261201T020000Z.mbk.age\n", r"old key file \(q = stop\): ")
+    s = pick(t, "q\n", r"Press Enter")
+    assert "FAILED" not in s and "Finished" not in s, s
+    pick(t, "\r", MOVE)
+    assert " stop " not in calls() and "backup_run" not in calls(), calls()
+    back_home(t)
 
 
 # ---------------------------------------------------------------- the commands (melorin <command>)

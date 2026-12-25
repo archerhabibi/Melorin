@@ -8,18 +8,18 @@
 |---|---|---|---|---|
 | Main | - | رسم، q/0/Esc، حالت ساده، 80×24 و 50 ستون، نصب‌نشده | stub | - |
 | سربرگ | - | running/degraded/stopped/paused، سن بکاپ، آپدیت، بدون انتظار شبکه | stub | `unknown` (docker پاسخ ندهد) |
-| Resume | r | فقط در حالت paused | stub (نمایش) | اجرای `resume` از منو |
+| Resume | r | فقط در حالت paused، اجرای resume و برداشتن pause | stub | `real` |
 | Status & health | 1 | گزارش و بازگشت | stub | - |
-| Logs | 2 | همه، یک سرویس | stub | Ctrl-C وسط دنبال‌کردن |
-| Update | 6 | رد با Ctrl-C / Ctrl-D | stub | پذیرش و اجرای دوباره‌ی منو |
-| Move server | 8 | Move away، Move here | stub (فهرست) | خود export/move از منو (`test_move.sh` تابع‌ها را می‌آزماید) |
+| Logs | 2 | همه، یک سرویس، Ctrl-C وسط دنبال‌کردن | stub | - |
+| Update | 6 | رد با Ctrl-C / Ctrl-D، پذیرش و اجرای دوباره‌ی منوی نسخهٔ تازه | stub | `real` |
+| Move server | 8 | Move away، Move here، لغو همهٔ پرسش‌ها | stub | export/move کامل از منو (`test_move.sh` تابع‌ها را می‌آزماید)، `real` |
 | Doctor | 9 | گزارش و بازگشت | stub | - |
 | Danger zone → Uninstall | d | تأیید تایپی، لغو، حذف کامل | stub | `real` |
-| Services | 3 | Containers، Start / apply، Restart (همه/یکی)، Stop (تایپ STOP)، Repair (رد)، پیام FAILED | stub | اجرای Repair، `real` |
-| Settings | 4 | نمایش مقدارها، لغو هر پرسش (Enter/Ctrl-C/Ctrl-D)، توکن بدون نمایش، تغییر دامنه و اعمال، ویرایشگر بدون تغییر | stub | ذخیرهٔ Telegram ID، تغییر دامنهٔ ادمین، ویرایشگر با تغییر، `real` |
+| Services | 3 | Containers، Start / apply، Restart (همه/یکی)، Stop (تایپ STOP)، Repair (رد و پذیرش با نصب‌کنندهٔ جعلی)، پیام FAILED | stub | `real` |
+| Settings | 4 | نمایش مقدارها، لغو هر پرسش، توکن بدون نمایش، Telegram ID با رقم فارسی، دامنهٔ فروشگاه و ادمین، ویرایشگر با و بدون تغییر | stub | `real` |
 | Web panel | 5 | health، allowlist (پیش‌فرض نه / بله)، reset password (فراخوانی) | stub | پرسش‌های مخفی رمز، `real` |
-| Backups | 7 | سن بکاپ و وضعیت کلید، List، لغو Restore (Ctrl-C/Ctrl-D/q/واژهٔ نادرست) | stub | Back up now و Verify از صفحه، restore کامل (`test_backup_cli.sh` تابع‌ها را می‌آزماید)، `real` |
-| Backup key | 7 → 5 | لغو پرسش‌ها، تأیید نسخه، رد حذف کلیدِ تأییدنشده | stub | نمایش کلید، حذف کلید، `real` |
+| Backups | 7 | سن بکاپ و وضعیت کلید، Back up now، List، Verify، لغو Restore | stub | restore کامل (`test_backup_cli.sh` تابع‌ها را می‌آزماید)، `real` |
+| Backup key | 7 → 5 | لغو پرسش‌ها (و Enter)، تأیید نسخه، نمایش کلید، رد حذفِ تأییدنشده، حذف | stub | `real` |
 | Install | 1 | نصب‌نشده: پرسش‌ها، لغو با Ctrl-C | stub | نصب کامل، `real` |
 
 ## دستورها

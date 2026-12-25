@@ -22,6 +22,7 @@ The server menu (`melorin`) is new.
 - Ctrl-C at a question now cancels it (before, the next Enter could start an update).
 - Messages no longer advise `melorin restart` to apply `.env` changes: a restart does not re-read it.
 - `melorin restart api` restarted everything; `restart` and `logs` without an installation now say so.
+- Giving up a question under Move server or Backup key (`q` or Enter) no longer reports `OK Finished` or `FAILED`.
 
 ## [0.4.0] - 2026-12-25
 

@@ -352,6 +352,7 @@ bk_key_saved() { # bk_key_saved [SHA256_PREFIX]: record that a copy exists, give
   if [ -z "$got" ]; then
     [ "${NONINTERACTIVE:-0}" != 1 ] || { err "usage: melorin backup key saved SHA256_PREFIX   (the first 8 or more characters of the sha256 of YOUR copy)"; return 2; }
     bk_ask "The first 8 characters of the sha256 of YOUR copy of the key: " got || return 1
+    [ -n "$got" ] || { UI_CANCELLED=1; info "Nothing was changed."; return 1; }
   fi
   got="$(printf '%s' "$got" | tr 'A-F' 'a-f' | tr -d '[:space:]')"
   if [ "${#got}" -lt 8 ] || [[ ! "$got" =~ ^[0-9a-f]+$ ]] || [[ "$want" != "$got"* ]]; then
@@ -430,7 +431,7 @@ bk_open_file() { # bk_open_file FILE KEY_OR_EMPTY INTERACTIVE -> BK_REF (catalog
     echo "     The key is the file /opt/melorin/secrets/backup/age-identity.txt of the OLD server (or your saved copy)."
     echo "     Put it on this server (any name, e.g. /root/old-key.txt) and give its path."
     bk_ask "Path of the old key file (Enter = I put it in /root, search again; q = stop): " answer || break
-    [[ ! "$answer" =~ ^[Qq]$ ]] || break
+    [[ ! "$answer" =~ ^[Qq]$ ]] || { UI_CANCELLED=1; break; }
     if [ -z "$answer" ]; then
       mapfile -t cands < <(bk_key_candidates "$file"); i=0
     elif [ -f "$(bk_path "$answer")" ]; then cands+=("$(bk_path "$answer")")

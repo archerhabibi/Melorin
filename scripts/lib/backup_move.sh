@@ -152,7 +152,7 @@ bk_move_collect() { # bk_move_collect KIND VALUE WORK IDENTITY
           warn "The key file of the old server was not found (it is /opt/melorin/secrets/backup/age-identity.txt there)."
           [ "${NONINTERACTIVE:-0}" != 1 ] || return 1
           bk_ask "Path of the old key file (q = stop): " key || return 1
-          [[ ! "$key" =~ ^[Qq]$ ]] || return 1
+          [[ ! "$key" =~ ^[Qq]$ ]] || { UI_CANCELLED=1; info "Nothing was changed."; return 1; }
           key="$(bk_path "$key")"; [ -f "$key" ] || { err "File not found: $key"; key=""; }
         done
       fi ;;
@@ -233,7 +233,7 @@ do_move() {
     echo "    - a backup file (.mbk.age) you already copied here"
     while true; do
       bk_ask "File or address${def:+ [$def]} (q = stop): " src || return 0
-      [[ ! "$src" =~ ^[Qq]$ ]] || return 0
+      [[ ! "$src" =~ ^[Qq]$ ]] || { UI_CANCELLED=1; info "Nothing was changed."; return 0; }
       [ -n "$src" ] || src="$def"
       [ -n "$src" ] || continue
       found="$(bk_move_source "$src")" && break
