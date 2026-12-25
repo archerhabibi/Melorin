@@ -8,39 +8,61 @@ ver_only_releases() { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; }   # v1.0.0-
 ver_is_release() { [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
 ver_newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" = "$1" ]; }   # ver_newer A B : A > B
 ver_newest_local() { ver_git tag --list 'v[0-9]*' | ver_only_releases | sort -V | tail -n1; }
-ver_base() { ver_git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null; }   # the last release HEAD contains
+# The last release HEAD contains. A clone can sit on a release commit without having its tag (never fetched), so the newest
+# release seen on the remote (cached with its commit) counts too when HEAD contains that commit.
+ver_base() {
+  local local_tag tag sha
+  local_tag="$(ver_git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null)" || local_tag=""
+  read -r tag sha <<<"$(ver_cached_release)"
+  if [ -n "$sha" ] && { [ -z "$local_tag" ] || ver_newer "$tag" "$local_tag"; } && ver_git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
+    echo "$tag"; return 0
+  fi
+  [ -n "$local_tag" ] && echo "$local_tag"
+}
+ver_cached_release() { # "<tag> <commit>" of the newest release as last seen on the remote, or nothing
+  local ts tag="" sha=""
+  [ -f "$APP_DIR/var/latest-release" ] || return 0
+  read -r ts tag sha <"$APP_DIR/var/latest-release" || true
+  if ver_is_release "$tag" && [[ "$sha" =~ ^[0-9a-f]{40,64}$ ]]; then echo "$tag $sha"; fi
+}
 
 ver_current() { # v0.2.0 | v0.2.0+3 (abc1234) | abc1234
-  local base n sha
+  local base n sha ref tag commit
   sha="$(ver_git rev-parse --short HEAD 2>/dev/null)" || { echo unknown; return 0; }
   base="$(ver_base)" || { echo "$sha"; return 0; }
-  n="$(ver_git rev-list --count "$base..HEAD")"
+  ref="$base"
+  read -r tag commit <<<"$(ver_cached_release)"
+  [ "$tag" != "$base" ] || ref="$commit"
+  n="$(ver_git rev-list --count "$ref..HEAD")"
   if [ "$n" = 0 ]; then echo "$base"; else echo "$base+$n ($sha)"; fi
 }
 
-# The newest release published on the remote, "" when unknown. Cached in var/latest-release ("<epoch> <tag>") so that the menu does
+# The newest release published on the remote, "" when unknown. Cached in var/latest-release ("<epoch> <tag> <commit>") so that the menu does
 # not wait for the network on every redraw; a failed check is retried after 5 minutes and keeps the last known answer.
 # shellcheck disable=SC2120  # the argument is optional
 ver_latest() { # ver_latest [refresh]
-  local f="$APP_DIR/var/latest-release" ttl="${MELORIN_VERSION_TTL:-3600}" now ts=0 tag="" out
+  local f="$APP_DIR/var/latest-release" ttl="${MELORIN_VERSION_TTL:-3600}" now ts=0 tag="" sha="" out
   now="$(date +%s)"
-  if [ -f "$f" ]; then read -r ts tag <"$f" || true; fi
+  if [ -f "$f" ]; then read -r ts tag sha <"$f" || true; fi
   [[ "$ts" =~ ^[0-9]+$ ]] || ts=0
   ver_is_release "$tag" || tag=""
-  if [ "${1:-}" != refresh ] && [ $((now - ts)) -lt "$ttl" ]; then echo "$tag"; return 0; fi
-  if out="$(GIT_TERMINAL_PROMPT=0 timeout "${MELORIN_VERSION_TIMEOUT:-5}" git -C "$APP_DIR" ls-remote --tags --refs origin 'v[0-9]*' 2>/dev/null)"; then
-    tag="$(printf '%s\n' "$out" | sed 's#.*refs/tags/##' | ver_only_releases | sort -V | tail -n1)"
+  # a cache written by an older version has no commit: ask again instead of trusting it
+  if [ "${1:-}" != refresh ] && [ $((now - ts)) -lt "$ttl" ] && { [ -z "$tag" ] || [ -n "$sha" ]; }; then echo "$tag"; return 0; fi
+  if out="$(GIT_TERMINAL_PROMPT=0 timeout "${MELORIN_VERSION_TIMEOUT:-5}" git -C "$APP_DIR" ls-remote --tags origin 'v[0-9]*' 2>/dev/null)"; then
+    tag="$(printf '%s\n' "$out" | sed 's#.*refs/tags/##;s#\^{}$##' | ver_only_releases | sort -V | tail -n1)"
+    # the commit behind the tag: an annotated tag lists it on its "^{}" line, a lightweight tag on the plain one
+    sha="$(printf '%s\n' "$out" | awk -v r="refs/tags/$tag" '$2 == r {a = $1} $2 == r "^{}" {b = $1} END {print (b != "" ? b : a)}')"
     ts="$now"
   else
     ts=$((now - ttl + 300))
   fi
-  mkdir -p "$APP_DIR/var" 2>/dev/null && printf '%s %s\n' "$ts" "$tag" >"$f" 2>/dev/null
+  mkdir -p "$APP_DIR/var" 2>/dev/null && printf '%s %s %s\n' "$ts" "$tag" "$sha" >"$f" 2>/dev/null
   echo "$tag"
 }
 
 ver_line() { # one line: what runs here and whether something newer exists
   local cur base latest note
-  cur="$(ver_current)"; base="$(ver_base)"; latest="$(ver_latest)"
+  latest="$(ver_latest)"; cur="$(ver_current)"; base="$(ver_base)"
   if [ -z "$latest" ]; then note="could not check for updates"
   elif [ -z "$base" ] || ver_newer "$latest" "$base"; then note="UPDATE AVAILABLE: $latest  (melorin update)"
   elif [ "$cur" = "$latest" ]; then note="latest release"
