@@ -232,6 +232,13 @@ export function GroupList({
             placeholder="جست‌وجوی نام، شناسه یا inbound"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              // The first Escape only clears the search: the drawer behind must not ask to be closed.
+              if (e.key !== 'Escape' || !query) return;
+              e.preventDefault();
+              e.stopPropagation();
+              setQuery('');
+            }}
           />
         </div>
         <button

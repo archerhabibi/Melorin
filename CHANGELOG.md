@@ -17,6 +17,7 @@ release-oriented summary. Until v0.1.0 the project was pre-release and breaking 
 - PasarGuard groups made of single hosts (`host_ids`, no `inbound_tags`) are no longer treated as serving nothing, which blocked sales to them.
 - A pasted PasarGuard dashboard address or API key is accepted as copied.
 - Clicking the already open type tab of a destination no longer empties the chosen groups or resets the template.
+- Escape in the group search clears the search; it no longer asks to close the form and lose the choice.
 
 ## [0.3.0] - 2026-12-24
 

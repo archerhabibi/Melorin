@@ -7,6 +7,7 @@ import { PasarguardScope } from '../src/features/panels/GroupPicker.tsx';
 import { GroupList } from '../src/features/panels/GroupList.tsx';
 import { previewRequest } from '../src/features/panels/panelPreview.ts';
 import { DialogHost } from '../src/shared/ui.tsx';
+import { Drawer } from '../src/shared/kit.tsx';
 
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -202,6 +203,24 @@ describe('PasarGuard group picker', () => {
     rerender(pick([99])); // the role cannot read hosts: the inbound names are unknown, which is not "no inbound"
     expect(screen.getByText(/به ۱ هاست انتخاب‌شده/)).toBeTruthy();
     expect(screen.queryByText(/هیچ inbound فعالی ندارد/)).toBeNull();
+  });
+
+  it('clears the search on Escape before the drawer behind is asked to close', async () => {
+    const onClose = vi.fn();
+    render(
+      <>
+        <Drawer title="پنل" onClose={onClose}>
+          <GroupList groups={LISTING.groups} values={[]} onChange={vi.fn()} />
+        </Drawer>
+        <DialogHost />
+      </>,
+    );
+    const search = screen.getByLabelText('جست‌وجوی گروه');
+    await userEvent.type(search, 'nether{Escape}');
+    expect(search.value).toBe('');
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Escape}'); // nothing left to clear: Escape is the drawer's again
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
   it('keeps manual entry available when the panel cannot be read', async () => {
