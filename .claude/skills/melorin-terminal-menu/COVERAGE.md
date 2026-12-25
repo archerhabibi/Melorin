@@ -40,3 +40,7 @@
 | export / move | `scripts/test_move.sh` |
 | domain | `scripts/test_backup_cli.sh`؛ نصب‌نشده: stub |
 | help / -h / --help / دستور ناشناخته | stub |
+
+## آزمون زندهٔ فقط‌خواندنی (نه `real` به معنای بالا)
+روی پشتهٔ در حال کار، از یک کپی موقت با guard روی docker: `version`، `status`، `doctor`، منوی اصلی، Services → Containers، Web panel → Health check.
+هیچ کنش تغییردهنده‌ای اجرا نشد.
