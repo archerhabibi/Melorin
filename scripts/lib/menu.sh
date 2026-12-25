@@ -153,7 +153,7 @@ service_menu() {
       "4|Stop|take the store offline|Careful" \
       "5|Repair|re-run the installer, settings kept|" || return 0
     case "$UI_CHOICE" in
-      1) menu_show compose ps ;;
+      1) menu_show ps_table ;;
       2) menu_run "" bk_locked bk_up_all ;;
       3) ! menu_pick_service restart "Restart" "A restart does not apply .env changes: use Start / apply for that." \
            || menu_run "See what it printed: Logs in the main menu." menu_restart "$MENU_SERVICE" ;;

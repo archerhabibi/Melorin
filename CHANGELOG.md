@@ -23,6 +23,7 @@ The server menu (`melorin`) is new.
 - Messages no longer advise `melorin restart` to apply `.env` changes: a restart does not re-read it.
 - `melorin restart api` restarted everything; `restart` and `logs` without an installation now say so.
 - Giving up a question under Move server or Backup key (`q` or Enter) no longer reports `OK Finished` or `FAILED`.
+- Services → Containers shows one line per service instead of the raw `docker compose ps` output with image digests.
 
 ## [0.4.0] - 2026-12-25
 

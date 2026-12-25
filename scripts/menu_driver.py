@@ -395,7 +395,7 @@ def services_list_start_and_restart():
     s = t.screen()
     assert "● running" in s and "Start / apply" in s, s
     s = pick(t, "1", r"Press Enter")
-    assert "SERVICE STATE" in s, s
+    assert "SERVICE STATE" in s and "ps --format table {{.Service}}" in calls(), (s, calls())
     done(t)
     s = pick(t, "2", r"Press Enter")
     assert "Finished." in s and " up -d\n" in calls(), (s, calls())

@@ -575,6 +575,8 @@ disable_ip_allowlist() {
 }
 
 # ---------------------------------------------------------------- status
+# one line per service: plain `compose ps` prints image digests and commands and wraps into an unreadable block
+ps_table() { compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' 2>/dev/null || compose ps; }
 do_status() {
   installed || { err "Not installed yet."; return 1; }
   local dom adm tok u code
@@ -587,7 +589,7 @@ do_status() {
   if [ -n "$tok" ]; then u="$(bot_username "$tok")"; echo "  Bot       : ${u:-token set (could not reach Telegram)}"; else echo "  Bot       : ${CY}token NOT set${C0}"; fi
   bk_pause_banner
   echo
-  compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' 2>/dev/null || compose ps
+  ps_table
   echo
   local ready; ready="$(health_check 2>/dev/null)" || ready=""
   echo "  API ready :"
