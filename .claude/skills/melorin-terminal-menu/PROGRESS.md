@@ -1,6 +1,7 @@
 # دفتر پیشرفت: منوی ترمینال v2
 
 ## وضعیت (2026-12-26)
+- آخرین: آزمون واقعی روی runner سبز و نصب زنده روی `1d77492f` (پایین صفحه).
 - برنچ `feat/terminal-menu-v2` از `ff62bd8d` (= `main` = `v0.4.0`) جدا شده است.
 - گام 5 در چهار تکه: 5الف (انجام شد)، 5ب Services، 5ج Settings و Web panel، 5د Backups.
 - 5الف: `scripts/lib/menu.sh` با منوی اصلی، سربرگ وضعیت، Logs، Update، Move server و Danger zone؛ `melorin.sh` حالا `ui.sh` را source می‌کند.
@@ -9,6 +10,7 @@
 - 5ج: صفحه‌های Settings و Web panel در `menu.sh`؛ `banner` حذف شد. خاموش‌کردن IP allowlist تأیید می‌خواهد؛ Ctrl-C پرسش‌های نصب را لغو می‌کند.
 - 5د: صفحه‌های Backups و Backup key در `menu.sh`. Move و Export فقط زیر «Move server». همهٔ پرسش‌های backup/restore/move از `bk_ask` می‌گذرند (Ctrl-C لغو می‌کند).
 - CI از 5الف تا 5ج قرمز بود: shellcheck روی `melorin.sh` (SC2034)؛ رفع شد (`38841371`). پیش از push: `docker run koalaman/shellcheck:v0.10.0 -S warning melorin.sh get.sh scripts/lib/*.sh` (در کانتینر pytest، shellcheck نیست و آن تست skip می‌شود).
+- `b3a171ef`: گزارش‌ها (فهرست بکاپ، Containers، هشدارهای کلید) در ترمینال باریک خوانا شدند.
 - گام 6 (`bd41c55d`، `b7c77511`): دستور `melorin apply`، restart تک‌سرویس، help تازه، جدول منو در مستندات؛ CI روی `b7c77511` سبز.
 
 ## گام‌ها
@@ -38,11 +40,17 @@
 - برگرداندن خودکار checkout عمداً انجام نشد: build نیمه‌کاره بعضی ایمیج‌ها را عوض کرده و برگرداندن کد وضعیت را یک‌دست نمی‌کند.
 - آزموده با stub: `test_menu.sh` (64/64)، چهار تست shell دیگر در کانتینر، shellcheck. خط پاک‌کردن یادداشت در `install_server.sh` و `deploy.sh` تست جدا ندارد.
 
-## نصب زنده (مشاهدهٔ فقط‌خواندنی، 2026-12-26)
-- روی `977b8732` از همین برنچ است (checkout در 2026-12-25). `version`، `status`، `doctor` و منوی اصلی 80×24 درست؛ همهٔ سرویس‌ها healthy.
-- PR #269 (این برنچ به `main`) باز است و merge نشده.
+## آزمون واقعی روی runner دورریختنی (2026-12-26)
+- workflow تازه `e2e-server.yml`: job `menu` (`scripts/e2e_menu.py`: نصب، کنش‌های اصلی، update، uninstall) و job `backup-restore-move` (`E2E_FULL=1`).
+- روی `1d77492f` هر دو job و CI سبز (run 51890841690). شکست اول در `secrets_init` از مالکیت فایل‌ها در کپی آزمون بود، نه از نصب.
+- ردیف‌های `COVERAGE.md` به‌روز شدند.
+
+## نصب زنده (2026-12-26، با «برو»ی صاحب پروژه)
+- `git checkout --detach 1d77492f` (فقط اسکریپت‌های host؛ بدون build و restart)؛ در `var/ops-log.md` ثبت شد.
+- `version` درست؛ منوی اصلی، Containers و فهرست بکاپ‌ها در 50 ستون درست؛ کانتینرها healthy.
+- PR #269 (این برنچ به `main`) هنگام آخرین بررسی باز بود و merge نشده.
 
 ## قدم بعدی
-منتظر «برو»ی صاحب پروژه: merge / tag / release / نصب زنده. پیش از آن CI آخرین commit باید سبز باشد.
-آزموده‌نشده به‌صورت واقعی (فقط stub): نصب، update، restore، move، uninstall؛ برای این‌ها سرور یا VM دورریختنی و اجازه لازم است.
+منتظر «برو»ی صریح صاحب پروژه برای merge / tag / release.
+هنوز `real` آزموده نشده: نصب از راه `get.sh`، دامنه و TLS و توکن ربات واقعی، update به تگ release تازه، و ردیف‌هایی که در `COVERAGE.md` مانده‌اند.
 pytest را روی این سرور کامل و موازی اجرا نکن (سایت زنده است)، و دستورهای MCP را کوتاه نگه دار.
