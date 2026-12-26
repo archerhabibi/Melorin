@@ -65,8 +65,8 @@ export function issuesOf(infra: Json) {
     },
     groups: {
       n: groups.length,
-      bad: groups.filter((g: Json) => g.is_enabled && !(g.panels || []).length).length,
-      badText: 'بدون پنل',
+      bad: groups.filter((g: Json) => g.is_enabled && !(g.destinations || []).length).length,
+      badText: 'بدون مقصد',
       empty: groups.filter((g: Json) => !(idx.productsByGroup.get(g.id) || []).length).length,
       emptyText: 'بدون پکیج',
     },

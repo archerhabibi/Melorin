@@ -2334,8 +2334,35 @@
         "title": "BulkPreviewIn",
         "type": "object"
       },
+      "BundleChoiceOut": {
+        "description": "One thing the customer of a manual bundle may pick: a destination id under the label the bundle gives it.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "BundleChoiceOut",
+        "type": "object"
+      },
       "BundleOut": {
         "properties": {
+          "destinations": {
+            "items": {
+              "$ref": "#/components/schemas/BundleChoiceOut"
+            },
+            "title": "Destinations",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -2353,13 +2380,6 @@
             "title": "Naming Mode",
             "type": "string"
           },
-          "panels": {
-            "items": {
-              "$ref": "#/components/schemas/BundlePanelOut"
-            },
-            "title": "Panels",
-            "type": "array"
-          },
           "selection_mode": {
             "title": "Selection Mode",
             "type": "string"
@@ -2371,28 +2391,9 @@
           "kind_label",
           "selection_mode",
           "naming_mode",
-          "panels"
+          "destinations"
         ],
         "title": "BundleOut",
-        "type": "object"
-      },
-      "BundlePanelOut": {
-        "properties": {
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "label"
-        ],
-        "title": "BundlePanelOut",
         "type": "object"
       },
       "BundleProductIn": {
@@ -3571,6 +3572,25 @@
             "title": "Balancing",
             "type": "string"
           },
+          "destination_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Destination Ids",
+            "type": "array"
+          },
+          "destination_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Destination Labels",
+            "type": "object"
+          },
           "is_enabled": {
             "default": true,
             "title": "Is Enabled",
@@ -3581,16 +3601,6 @@
             "maxLength": 40,
             "title": "Kind Label",
             "type": "string"
-          },
-          "member_labels": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "propertyNames": {
-              "format": "uuid"
-            },
-            "title": "Member Labels",
-            "type": "object"
           },
           "name": {
             "maxLength": 120,
@@ -3603,14 +3613,6 @@
             "pattern": "^(automatic|custom)$",
             "title": "Naming Mode",
             "type": "string"
-          },
-          "panel_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Panel Ids",
-            "type": "array"
           },
           "reseller_enabled": {
             "default": true,
@@ -3760,7 +3762,7 @@
             "title": "Renewal Mode",
             "type": "string"
           },
-          "selected_panel_id": {
+          "selected_destination_id": {
             "anyOf": [
               {
                 "format": "uuid",
@@ -3770,7 +3772,7 @@
                 "type": "null"
               }
             ],
-            "title": "Selected Panel Id"
+            "title": "Selected Destination Id"
           },
           "vpn_account_id": {
             "anyOf": [
@@ -5985,7 +5987,7 @@
             ],
             "title": "Requested Account Name"
           },
-          "selected_panel_id": {
+          "selected_destination_id": {
             "anyOf": [
               {
                 "format": "uuid",
@@ -5995,7 +5997,7 @@
                 "type": "null"
               }
             ],
-            "title": "Selected Panel Id"
+            "title": "Selected Destination Id"
           },
           "status": {
             "title": "Status",
@@ -8208,7 +8210,7 @@
             "title": "Renewal Mode",
             "type": "string"
           },
-          "selected_panel_id": {
+          "selected_destination_id": {
             "anyOf": [
               {
                 "format": "uuid",
@@ -8218,7 +8220,7 @@
                 "type": "null"
               }
             ],
-            "title": "Selected Panel Id"
+            "title": "Selected Destination Id"
           },
           "vpn_account_id": {
             "anyOf": [
@@ -11242,6 +11244,39 @@
             ],
             "title": "Balancing"
           },
+          "destination_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Ids"
+          },
+          "destination_labels": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "format": "uuid"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Labels"
+          },
           "is_enabled": {
             "anyOf": [
               {
@@ -11264,23 +11299,6 @@
               }
             ],
             "title": "Kind Label"
-          },
-          "member_labels": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "propertyNames": {
-                  "format": "uuid"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Member Labels"
           },
           "name": {
             "anyOf": [
@@ -11306,21 +11324,6 @@
               }
             ],
             "title": "Naming Mode"
-          },
-          "panel_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Panel Ids"
           },
           "reseller_enabled": {
             "anyOf": [
@@ -11360,6 +11363,49 @@
           }
         },
         "title": "UpdateBundle",
+        "type": "object"
+      },
+      "UpdateBundleDestination": {
+        "description": "One destination INSIDE one bundle. Only the fields sent are changed; other bundles are never affected.",
+        "properties": {
+          "is_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Enabled"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "sales_limit": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 1000000000,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sales Limit"
+          }
+        },
+        "title": "UpdateBundleDestination",
         "type": "object"
       },
       "UpdateDestination": {
@@ -13604,6 +13650,72 @@
           }
         ],
         "summary": "Update Bundle",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/bundles/{bundle_id}/destinations/{destination_id}": {
+      "patch": {
+        "operationId": "update_bundle_destination_api_v1_admin_bundles__bundle_id__destinations__destination_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bundle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Bundle Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "destination_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Destination Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBundleDestination"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Bundle Destination",
         "tags": [
           "admin"
         ]

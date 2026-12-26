@@ -1,6 +1,7 @@
 """Architecture guard: account placement belongs to the core, not to a channel."""
 
 import ast
+import re
 from pathlib import Path
 
 from _source import _raw_text, normalize_source
@@ -19,8 +20,9 @@ def test_channels_never_choose_a_server():
     # manual bundle). The core validates every choice; the server is never chosen outside the core.
     for rel in ("apps/telegram-main/runner.py", "apps/store-web/src/App.tsx"):
         src = read(rel)
-        for forbidden in ("destination_id", "default_bundle"):
-            assert forbidden not in src, f"{rel} must not carry allocation data ({forbidden})"
+        # ``selected_destination_id`` is the customer's own choice in a manual bundle; the pinned ``destination_id`` is the core's
+        for forbidden in (r"(?<!selected_)destination_id", "default_bundle"):
+            assert not re.search(forbidden, src), f"{rel} must not carry allocation data ({forbidden})"
         assert "/orders" in src
 
 

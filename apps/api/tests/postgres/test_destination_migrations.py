@@ -95,3 +95,31 @@ def test_0007_names_only_unambiguous_targets_and_never_gives_one_object_two_owne
         alembic(url, "downgrade", "0006_destinations")
         assert len(query(url, "select id from destinations")) == len(planted)
         alembic(url, "upgrade", "0007_destination_identity")
+
+
+def test_0008_turns_panel_members_into_destination_members_without_raising_any_limit():
+    with scratch_database() as url:
+        alembic(url, "upgrade", "0007_destination_identity")
+        two, one = insert(url, "panels", kind="pasarguard"), insert(url, "panels", kind="pasarguard")
+        at = lambda day: dt.datetime(2026, 1, day, tzinfo=dt.UTC)  # noqa: E731 - the oldest destination inherits the counter
+        a1 = insert(url, "destinations", panel_id=two, name="a1", created_at=at(1))
+        a2 = insert(url, "destinations", panel_id=two, name="a2", created_at=at(2))
+        b1 = insert(url, "destinations", panel_id=one, name="b1", created_at=at(3))
+        bundle = insert(url, "bundles", name="G")
+        insert(url, "bundle_members", bundle_id=bundle, panel_id=two, is_enabled=True, sales_limit=10, sold_count=3, sort=0, label="x")
+        insert(url, "bundle_members", bundle_id=bundle, panel_id=one, is_enabled=True, sold_count=2, sort=1)
+        pinned = insert(url, "orders", number="pinned", selected_panel_id=two, destination_id=a2, idempotency_key="k1")
+        only = insert(url, "orders", number="only", selected_panel_id=one, idempotency_key="k2")
+        open_choice = insert(url, "orders", number="open", selected_panel_id=two, idempotency_key="k3")
+
+        alembic(url, "upgrade", "0008_bundle_destinations")
+        links = query(url, "select destination_id, is_enabled, sales_limit, sold_count, label, sort from bundle_destinations order by sort")
+        assert links == [(a1, True, 10, 3, "x", 0), (a2, False, None, 0, "x", 1), (b1, True, None, 2, None, 2)]
+        chosen = dict(query(url, "select id, selected_destination_id from orders"))
+        assert chosen == {pinned: a2, only: b1, open_choice: None}
+
+        alembic(url, "downgrade", "0007_destination_identity")
+        members = query(url, "select panel_id, is_enabled, sales_limit, sold_count from bundle_members order by sort")
+        assert members == [(two, True, 10, 3), (one, True, None, 2)]
+        assert dict(query(url, "select id, selected_panel_id from orders")) == {pinned: two, only: one, open_choice: None}
+        alembic(url, "upgrade", "0008_bundle_destinations")

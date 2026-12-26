@@ -3,6 +3,7 @@
 import asyncio
 import importlib.util
 import json
+import re
 import uuid
 from pathlib import Path
 
@@ -277,8 +278,9 @@ def test_command_menu_is_registered_at_startup(bot):
 
 def test_source_never_carries_allocation_data():
     src = read_source(ROOT / "telegram-main/runner.py")
-    for forbidden in ("default_bundle", "destination_id"):
-        assert forbidden not in src
+    # ``selected_destination_id`` is the customer's own choice in a manual bundle; the pinned ``destination_id`` is the core's
+    for forbidden in ("default_bundle", r"(?<!selected_)destination_id"):
+        assert not re.search(forbidden, src), forbidden
 
 
 def test_coupon_prompt_is_one_shot_even_when_funds_are_insufficient(bot):

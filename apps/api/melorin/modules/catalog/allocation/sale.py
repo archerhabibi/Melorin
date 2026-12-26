@@ -1,4 +1,4 @@
-"""The one entry point for "what does this purchase / renewal / quote mean": bundle, panel choice, account name, package membership and price."""
+"""The one entry point for "what does this purchase / renewal / quote mean": bundle, destination choice, account name, package membership and price."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ class SalePlan:
 
     group_id: uuid.UUID | None
     group: Bundle | None
-    selected_panel_id: uuid.UUID | None
+    selected_destination_id: uuid.UUID | None
     account_name: str | None
     bundle_product: BundleProduct | None
     unit_price: int
@@ -49,16 +49,16 @@ async def plan_sale(
     kind: str = "purchase",
     account=None,
     bundle_id: uuid.UUID | None = None,
-    selected_panel_id: uuid.UUID | None = None,
+    selected_destination_id: uuid.UUID | None = None,
     account_name: str | None = None,
     enforce: bool = True,
 ) -> SalePlan:
     """Decide a sale (or a quote of one) for every channel. Raises BEFORE any money moves.
 
     * purchase: bundle (explicit, else the product default; none = ``BUNDLE_REQUIRED``), package membership,
-      panel choice, custom account name, and the bundle's price.
+      destination choice, custom account name, and the bundle's price.
     * renewal: the bundle the account was originally sold through (none for accounts that predate bundles =
-      the product's own price). No new bundle, panel or name can be chosen.
+      the product's own price). No new bundle, destination or name can be chosen.
     * ``enforce=False`` is for price previews that name no bundle (coupon check): no validation, the
       product's default bundle price.
     """
@@ -67,7 +67,7 @@ async def plan_sale(
         selected, name = None, None
     elif enforce:
         group_id, selected = await resolve_order_group(
-            session, store_id=store.id, product=product, bundle_id=bundle_id, selected_panel_id=selected_panel_id
+            session, store_id=store.id, product=product, bundle_id=bundle_id, selected_destination_id=selected_destination_id
         )
         name = requested_account_name(await session.get(Bundle, group_id), account_name)
     else:

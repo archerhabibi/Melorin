@@ -11,7 +11,7 @@ from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError, NotFound
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.vpn import Panel, PanelNode, PanelOrphan, Destination, VpnAccount
-from melorin.kernel.models.bundles import Bundle, BundleMember
+from melorin.kernel.models.bundles import Bundle, BundleDestination
 from melorin.modules.admin.schemas import (
     CreatePanel,
     CreateDestination,
@@ -318,6 +318,36 @@ async def set_destination_state(destination_id: uuid.UUID, body: PanelState, adm
     return {"ok": True, "is_enabled": s.is_enabled}
 
 
+async def _orders_of(session, destination_ids: list[uuid.UUID]) -> int:
+    if not destination_ids:
+        return 0
+    return await _count(session, Order, Order.destination_id.in_(destination_ids) | Order.selected_destination_id.in_(destination_ids))
+
+
+async def _leave_bundles(session, destination_ids: list[uuid.UUID]) -> int:
+    """Remove destinations that are about to be deleted from their bundles; a manual bundle is never left without one."""
+    if not destination_ids:
+        return 0
+    members = (await session.scalars(select(BundleDestination).where(BundleDestination.destination_id.in_(destination_ids)))).all()
+    for bundle_id in {m.bundle_id for m in members}:
+        bundle = await session.get(Bundle, bundle_id)
+        others = await _count(
+            session,
+            BundleDestination,
+            (BundleDestination.bundle_id == bundle_id) & (BundleDestination.destination_id.not_in(destination_ids)),
+        )
+        if bundle and bundle.selection_mode == "manual" and not others:
+            raise AppError(
+                "DESTINATION_LAST_IN_MANUAL_BUNDLE",
+                f"این تنها مقصد بسته فروش دستی «{bundle.name}» است. ابتدا مقصد دیگری به آن بسته اضافه کنید یا بسته را حذف کنید.",
+                409,
+                {"bundle": bundle.name},
+            )
+    for m in members:
+        await session.delete(m)
+    return len({m.bundle_id for m in members})
+
+
 @router.delete("/panels/{panel_id}")
 async def delete_panel(panel_id: uuid.UUID, admin: AdminUser, session: Session):
     p = await session.get(Panel, panel_id)
@@ -332,7 +362,7 @@ async def delete_panel(panel_id: uuid.UUID, admin: AdminUser, session: Session):
         if destination_ids
         else VpnAccount.panel_id == p.id,
     )
-    orders = await _count(session, Order, Order.selected_panel_id == p.id)
+    orders = await _orders_of(session, destination_ids)
     if accounts or orders:
         raise AppError(
             "PANEL_HAS_HISTORY",
@@ -340,18 +370,7 @@ async def delete_panel(panel_id: uuid.UUID, admin: AdminUser, session: Session):
             409,
             {"accounts": accounts, "orders": orders},
         )
-    members = (await session.scalars(select(BundleMember).where(BundleMember.panel_id == p.id))).all()
-    for m in members:
-        g = await session.get(Bundle, m.bundle_id)
-        if g and g.selection_mode == "manual" and await _count(session, BundleMember, BundleMember.bundle_id == g.id) <= 1:
-            raise AppError(
-                "PANEL_LAST_IN_MANUAL_GROUP",
-                f"این پنل تنها بسته فروش دستی «{g.name}» است. ابتدا پنل دیگری به آن گروه اضافه کنید یا گروه را حذف کنید.",
-                409,
-                {"group": g.name},
-            )
-    for m in members:
-        await session.delete(m)
+    left = await _leave_bundles(session, destination_ids)
     for s in destinations:
         await session.delete(s)
     await session.execute(delete(PanelNode).where(PanelNode.panel_id == p.id))
@@ -363,11 +382,11 @@ async def delete_panel(panel_id: uuid.UUID, admin: AdminUser, session: Session):
         actor_type="admin",
         entity_type="panel",
         entity_id=p.id,
-        data={"kind": p.kind, "url": p.base_url, "name": p.name, "destinations_deleted": len(destinations), "groups_left": len(members)},
+        data={"kind": p.kind, "url": p.base_url, "name": p.name, "destinations_deleted": len(destinations), "bundles_left": left},
     )
     await session.delete(p)
     await _commit_or_conflict(session, "این پنل")
-    return {"ok": True, "destinations_deleted": len(destinations), "groups_left": len(members)}
+    return {"ok": True, "destinations_deleted": len(destinations), "bundles_left": left}
 
 
 @router.delete("/destinations/{destination_id}")
@@ -383,6 +402,14 @@ async def delete_destination(destination_id: uuid.UUID, admin: AdminUser, sessio
             409,
             {"accounts": accounts},
         )
+    if orders := await _orders_of(session, [s.id]):
+        raise AppError(
+            "DESTINATION_HAS_HISTORY",
+            f"{orders} سفارش به این مقصد وصل است؛ به‌جای حذف، مقصد را غیرفعال کنید.",
+            409,
+            {"orders": orders},
+        )
+    await _leave_bundles(session, [s.id])
     audit.record(
         session,
         "destination.deleted",

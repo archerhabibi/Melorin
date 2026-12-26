@@ -37,10 +37,13 @@ class PlansMixin:
     async def choose_bundle(self, ctx, bundle, *, multi: bool):
         flow = {"bundle": bundle["id"], "pname": bundle["name"], "naming": bundle.get("naming_mode") or "automatic", "multi": multi}
         self._merge_state(ctx.chat_id, flow=flow, coupon=None, coupon_for=None)
-        panels = bundle.get("panels") or []
-        if not panels:
+        choices = bundle.get("destinations") or []
+        if not choices:
             return await self.show_plans(ctx, 0)
-        rows = [[(str(x["label"]), f"pnl:{x['id']}")] for x in panels]
+        if len(choices) == 1:  # nothing to choose: do not ask
+            self._merge_state(ctx.chat_id, flow={**flow, "destination": choices[0]["id"], "plabel": choices[0]["label"]})
+            return await self.show_plans(ctx, 0)
+        rows = [[(str(x["label"]), f"dst:{x['id']}")] for x in choices]
         rows.append([("↩︎ بازگشت", "menu:plans" if multi else "menu:home")])
         await self.screen(ctx, "📍 یکی از گزینه‌ها را انتخاب کنید:", rows)
 
@@ -50,13 +53,13 @@ class PlansMixin:
             return await self.cmd_plans(ctx, "")
         await self.choose_bundle(ctx, bundle, multi=True)
 
-    async def cb_panel(self, ctx, panel_id):
+    async def cb_destination(self, ctx, choice_id):
         flow = self._flow(ctx)
         bundle = next((p for p in await self.bundles() if p["id"] == flow.get("bundle")), None)
-        panel = next((x for x in (bundle or {}).get("panels") or [] if x["id"] == panel_id), None)
-        if panel is None:
+        choice = next((x for x in (bundle or {}).get("destinations") or [] if x["id"] == choice_id), None)
+        if choice is None:
             return await self.cmd_plans(ctx, "")
-        self._merge_state(ctx.chat_id, flow={**flow, "panel": panel["id"], "plabel": panel["label"]})
+        self._merge_state(ctx.chat_id, flow={**flow, "destination": choice["id"], "plabel": choice["label"]})
         await self.show_plans(ctx, 0)
 
     async def cb_plans(self, ctx, page):
@@ -94,7 +97,7 @@ class PlansMixin:
             rows.append([("↩︎ بازگشت به اکانت", f"account:{unb64(renew)}")])
         else:
             rows.append(
-                [("↩︎ بازگشت", f"bundle:{flow['bundle']}" if flow.get("panel") else "menu:plans" if flow.get("multi") else "menu:home")]
+                [("↩︎ بازگشت", f"bundle:{flow['bundle']}" if flow.get("destination") else "menu:plans" if flow.get("multi") else "menu:home")]
             )
         head = f"\n📦 {esc(flow.get('pname'))}" if flow.get("pname") and not renew else ""
         title = (
@@ -134,8 +137,8 @@ class PlansMixin:
     def _alloc(self, ctx) -> dict:
         f = self._flow(ctx)
         body = {"bundle_id": f["bundle"]} if f.get("bundle") else {}
-        if f.get("panel"):
-            body["selected_panel_id"] = f["panel"]
+        if f.get("destination"):
+            body["selected_destination_id"] = f["destination"]
         return body
 
     async def show_quote(self, ctx, pid, *, coupon: str | None = None, renew: str | None = None):

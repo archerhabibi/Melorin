@@ -108,7 +108,7 @@ class TelegramRunner(
             "cpn": self.cb_coupon,
             "qr": self.cb_qr,
             "bundle": self.cb_bundle,
-            "pnl": self.cb_panel,
+            "dst": self.cb_destination,
             "qt": self.cb_quote,
             "an": self.cb_autoname,
             "rtn": self.cb_return,

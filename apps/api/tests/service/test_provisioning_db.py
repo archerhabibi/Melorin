@@ -15,7 +15,7 @@ from melorin.kernel.models.orders import Order
 from melorin.kernel.models.system import AuditEvent, OutboxEvent
 from melorin.modules.orders import provisioning as vpn
 from melorin.modules.panel_integrations.adapters.base import AccountSpec, ErrorKind, PanelAccount, PanelError
-from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct
+from melorin.kernel.models.bundles import Bundle, BundleDestination, BundleProduct
 from melorin.kernel.models.vpn import Panel, ProvisioningAttempt, Destination, VpnAccount
 from melorin.modules.wallet import service as wallet
 
@@ -85,11 +85,11 @@ async def _world(s, *, order_status="paid", balance=2_000, with_server=True):
     panel = Panel(name="P1", kind="mock", base_url="http://x", is_enabled=True, health_status="healthy")
     s.add_all([group, panel])
     await s.flush()
-    s.add(BundleMember(bundle_id=group.id, panel_id=panel.id, sort=0))
     s.add(BundleProduct(bundle_id=group.id, product_id=product.id))
-    destination = Destination(name="S1", panel_id=panel.id) if with_server else None
+    destination = Destination(id=uuid.uuid4(), name="S1", panel_id=panel.id) if with_server else None
     if destination:
         s.add(destination)
+        s.add(BundleDestination(bundle_id=group.id, destination_id=destination.id, sort=0))
     w = await wallet.get_wallet(s, user.id, store.id)
     await wallet.post(
         s,
@@ -207,6 +207,25 @@ async def test_successful_provisioning_completes_the_order_and_activates_the_acc
         assert "order.completed" in topics and "order.delivery" in topics
         attempt = await s.scalar(select(ProvisioningAttempt))
         assert (attempt.status, attempt.action) == ("succeeded", "create")
+
+
+@pytest.mark.parametrize("reconciled", [False, True])
+async def test_a_completed_sale_is_counted_on_the_bundle_and_on_its_destination(panel_factory, reconciled):
+    async with open_session() as s:
+        w = await _world(s)
+        remote = PanelAccount(
+            ref="remote-1",
+            username="m_remote",
+            status="active",
+            expire_at=dt.datetime.now(dt.UTC) + dt.timedelta(days=30),
+            traffic_limit_bytes=10 * 1024**3,
+            traffic_used_bytes=0,
+            subscription_url="https://sub.test/remote",
+        )
+        panel_factory(ScriptedPanel([PanelError(ErrorKind.UNKNOWN, "read timeout")], remote=remote) if reconciled else ScriptedPanel())
+        assert (await vpn.provision_order(s, w["order"].id)).startswith("completed")
+        member = await s.scalar(select(BundleDestination).where(BundleDestination.bundle_id == w["group"].id))
+        assert (member.sold_count, (await s.get(Bundle, w["group"].id)).sold_count) == (1, 1)
 
 
 async def test_second_run_after_completion_is_ignored_and_never_creates_a_second_account(panel_factory):

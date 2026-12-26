@@ -6,13 +6,12 @@ import dataclasses
 import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from melorin.domain.panel_health import SELLABLE_STATES
 from melorin.core.errors import AppError, NotFound
 from melorin.modules.catalog import service as catalog_service
 from melorin.kernel.models.catalog import Product, StoreBundlePrice, StoreProduct
 from melorin.kernel.models.stores import Store
-from melorin.kernel.models.vpn import Panel
-from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct, StoreBundle
+from melorin.kernel.models.bundles import Bundle, BundleProduct, StoreBundle
+from melorin.modules.catalog.allocation.eligibility import bundle_candidates, customer_labels, eligible
 
 
 async def bundle_product(session: AsyncSession, group_id: uuid.UUID | None, product_id: uuid.UUID) -> BundleProduct | None:
@@ -65,7 +64,7 @@ async def store_bundle_prices(
 @dataclasses.dataclass(frozen=True)
 class BundleView:
     group: Bundle
-    panels: list[tuple[uuid.UUID, str]]  # manual bundles only: (panel id, label the customer sees)
+    destinations: list[tuple[uuid.UUID, str]]  # manual bundles only: (destination id, label the customer sees)
 
 
 async def bundle_packages(
@@ -104,7 +103,7 @@ async def bundle_packages(
 
 async def sellable_bundles(session: AsyncSession, store: Store) -> list[BundleView]:
     """Bundles a customer of ``store`` may see: enabled, not sold out, open to the store, with a sellable package
-    and (manual bundles) at least one healthy panel the customer can pick."""
+    and at least one destination that can take a new account (manual bundles: the ones the customer may pick)."""
     q = select(Bundle).where(Bundle.is_enabled.is_(True))
     q = q.outerjoin(StoreBundle, (StoreBundle.bundle_id == Bundle.id) & (StoreBundle.store_id == store.id))
     if store.kind == "reseller":
@@ -116,29 +115,13 @@ async def sellable_bundles(session: AsyncSession, store: Store) -> list[BundleVi
             continue
         if not await bundle_packages(session, store, g.id):
             continue
-        panels: list[tuple[uuid.UUID, str]] = []
-        if g.selection_mode == "manual":
-            rows = (
-                await session.execute(
-                    select(BundleMember, Panel)
-                    .join(Panel, Panel.id == BundleMember.panel_id)
-                    .where(
-                        BundleMember.bundle_id == g.id,
-                        BundleMember.is_enabled.is_(True),
-                        Panel.is_enabled.is_(True),
-                        Panel.health_status.in_(SELLABLE_STATES),
-                    )
-                    .order_by(BundleMember.sort)
-                )
-            ).all()
-            panels = [
-                (m.panel_id, m.label or f"گزینه {i + 1}")
-                for i, (m, _) in enumerate(rows)
-                if m.sales_limit is None or m.sold_count < m.sales_limit
-            ]
-            if not panels:
-                continue
-        out.append(BundleView(g, panels))
+        members = await bundle_candidates(session, g.id)
+        usable = eligible(members)
+        if not usable:
+            continue
+        labels = customer_labels(members)
+        choices = [(c.destination_id, labels[c.destination_id]) for c in usable] if g.selection_mode == "manual" else []
+        out.append(BundleView(g, choices))
     return out
 
 

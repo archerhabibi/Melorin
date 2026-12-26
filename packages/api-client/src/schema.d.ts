@@ -463,6 +463,23 @@ export interface paths {
         patch: operations["update_bundle_api_v1_admin_bundles__bundle_id__patch"];
         trace?: never;
     };
+    "/api/v1/admin/bundles/{bundle_id}/destinations/{destination_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Bundle Destination */
+        patch: operations["update_bundle_destination_api_v1_admin_bundles__bundle_id__destinations__destination_id__patch"];
+        trace?: never;
+    };
     "/api/v1/admin/bundles/{bundle_id}/products": {
         parameters: {
             query?: never;
@@ -8418,8 +8435,23 @@ export interface components {
             reason: string;
             selection: components["schemas"]["SelectionIn"];
         };
+        /**
+         * BundleChoiceOut
+         * @description One thing the customer of a manual bundle may pick: a destination id under the label the bundle gives it.
+         */
+        BundleChoiceOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+        };
         /** BundleOut */
         BundleOut: {
+            /** Destinations */
+            destinations: components["schemas"]["BundleChoiceOut"][];
             /**
              * Id
              * Format: uuid
@@ -8431,20 +8463,8 @@ export interface components {
             name: string;
             /** Naming Mode */
             naming_mode: string;
-            /** Panels */
-            panels: components["schemas"]["BundlePanelOut"][];
             /** Selection Mode */
             selection_mode: string;
-        };
-        /** BundlePanelOut */
-        BundlePanelOut: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Label */
-            label: string;
         };
         /**
          * BundleProductIn
@@ -8839,6 +8859,12 @@ export interface components {
              * @default round_robin
              */
             balancing: string;
+            /** Destination Ids */
+            destination_ids?: string[];
+            /** Destination Labels */
+            destination_labels?: {
+                [key: string]: string;
+            };
             /**
              * Is Enabled
              * @default true
@@ -8849,10 +8875,6 @@ export interface components {
              * @default
              */
             kind_label: string;
-            /** Member Labels */
-            member_labels?: {
-                [key: string]: string;
-            };
             /** Name */
             name: string;
             /**
@@ -8860,8 +8882,6 @@ export interface components {
              * @default automatic
              */
             naming_mode: string;
-            /** Panel Ids */
-            panel_ids?: string[];
             /**
              * Reseller Enabled
              * @default true
@@ -8924,8 +8944,8 @@ export interface components {
              * @default replace
              */
             renewal_mode: string;
-            /** Selected Panel Id */
-            selected_panel_id?: string | null;
+            /** Selected Destination Id */
+            selected_destination_id?: string | null;
             /** Vpn Account Id */
             vpn_account_id?: string | null;
         };
@@ -9099,6 +9119,8 @@ export interface components {
             panel_id: string;
             /** Panel Name */
             panel_name: string;
+            /** Remote Target Id */
+            remote_target_id?: string | null;
             /**
              * Sellable
              * @default true
@@ -9108,6 +9130,11 @@ export interface components {
             sellable_reason?: string | null;
             /** Target */
             target?: Record<string, never> | null;
+            /**
+             * Target Type
+             * @default legacy
+             */
+            target_type: string;
             /**
              * Total Accounts
              * @default 0
@@ -9737,8 +9764,8 @@ export interface components {
             renewal_mode: string;
             /** Requested Account Name */
             requested_account_name?: string | null;
-            /** Selected Panel Id */
-            selected_panel_id?: string | null;
+            /** Selected Destination Id */
+            selected_destination_id?: string | null;
             /** Status */
             status: string;
             /**
@@ -10532,8 +10559,8 @@ export interface components {
              * @default replace
              */
             renewal_mode: string;
-            /** Selected Panel Id */
-            selected_panel_id?: string | null;
+            /** Selected Destination Id */
+            selected_destination_id?: string | null;
             /** Vpn Account Id */
             vpn_account_id?: string | null;
         };
@@ -11591,26 +11618,38 @@ export interface components {
         UpdateBundle: {
             /** Balancing */
             balancing?: string | null;
+            /** Destination Ids */
+            destination_ids?: string[] | null;
+            /** Destination Labels */
+            destination_labels?: {
+                [key: string]: string;
+            } | null;
             /** Is Enabled */
             is_enabled?: boolean | null;
             /** Kind Label */
             kind_label?: string | null;
-            /** Member Labels */
-            member_labels?: {
-                [key: string]: string;
-            } | null;
             /** Name */
             name?: string | null;
             /** Naming Mode */
             naming_mode?: string | null;
-            /** Panel Ids */
-            panel_ids?: string[] | null;
             /** Reseller Enabled */
             reseller_enabled?: boolean | null;
             /** Sales Limit */
             sales_limit?: number | null;
             /** Selection Mode */
             selection_mode?: string | null;
+        };
+        /**
+         * UpdateBundleDestination
+         * @description One destination INSIDE one bundle. Only the fields sent are changed; other bundles are never affected.
+         */
+        UpdateBundleDestination: {
+            /** Is Enabled */
+            is_enabled?: boolean | null;
+            /** Label */
+            label?: string | null;
+            /** Sales Limit */
+            sales_limit?: number | null;
         };
         /**
          * UpdateDestination
@@ -12768,6 +12807,42 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateBundle"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_bundle_destination_api_v1_admin_bundles__bundle_id__destinations__destination_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bundle_id: string;
+                destination_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBundleDestination"];
             };
         };
         responses: {

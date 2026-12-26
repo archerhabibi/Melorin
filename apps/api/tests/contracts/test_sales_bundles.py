@@ -16,14 +16,14 @@ from melorin.core.db import Base
 from melorin.core.errors import AppError
 from melorin.modules.admin import bundles as admin_bundles
 from melorin.modules.admin import products as admin_products
-from melorin.modules.admin.schemas import BundleProductIn, CreateBundle, CreateProduct, ProductPatch, UpdateBundle
+from melorin.modules.admin.schemas import BundleProductIn, CreateBundle, CreateProduct, ProductPatch, UpdateBundle, UpdateBundleDestination
 from melorin.modules.catalog import router as public
 from melorin.modules.catalog import service as catalog
 from melorin.kernel.models.catalog import Product, StoreProduct
 from melorin.kernel.models.stores import Store
 from melorin.modules.catalog import allocation
 from melorin.modules.catalog.allocation import requested_account_name
-from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct
+from melorin.kernel.models.bundles import Bundle, BundleDestination, BundleProduct
 from melorin.kernel.models.vpn import Panel, Destination
 
 ADMIN = types.SimpleNamespace(id=uuid.uuid4())
@@ -74,7 +74,8 @@ async def product(s, code, gb, price, reseller=None, **kw):
 async def bundle(s, name="Bundle", *, kind="direct", mode="automatic", naming="automatic", healthy="healthy", **kw):
     g = await add(s, Bundle(name=name, kind_label=kind, selection_mode=mode, naming_mode=naming, **kw))
     panel = await add(s, Panel(name=f"internal-{name}", kind="mock", base_url="http://x", is_enabled=True, health_status=healthy))
-    await add(s, BundleMember(bundle_id=g.id, panel_id=panel.id, sort=0), Destination(name=f"srv-{name}", panel_id=panel.id))
+    destination = await add(s, Destination(name=f"srv-{name}", panel_id=panel.id))
+    await add(s, BundleDestination(bundle_id=g.id, destination_id=destination.id, sort=0))
     return g, panel
 
 
@@ -173,7 +174,7 @@ async def test_customer_bundle_list_skips_disabled_full_and_empty_bundles(sessio
     for g in (ok, off, full):
         await sell(session, g, p, store)
     out = await public.bundles(store.id, session)
-    assert [(x.name, x.kind_label, x.panels) for x in out] == [("OK", "tunnel", [])]
+    assert [(x.name, x.kind_label, x.destinations) for x in out] == [("OK", "tunnel", [])]
 
 
 async def test_manual_bundle_shows_labels_never_internal_panel_names(session):
@@ -181,15 +182,16 @@ async def test_manual_bundle_shows_labels_never_internal_panel_names(session):
     p = await product(session, "a", 10, 1000)
     g, panel = await bundle(session, "Manual", mode="manual")
     sick = await add(session, Panel(name="secret-sick-host", kind="mock", base_url="http://y", is_enabled=True, health_status="down"))
-    await add(session, BundleMember(bundle_id=g.id, panel_id=sick.id, sort=1))
-    member = await session.scalar(sa.select(BundleMember).where(BundleMember.panel_id == panel.id))
+    broken = await add(session, Destination(name="secret-broken", panel_id=sick.id))
+    await add(session, BundleDestination(bundle_id=g.id, destination_id=broken.id, sort=1))
+    member = await session.scalar(sa.select(BundleDestination).where(BundleDestination.destination_id != broken.id))
     member.label = "آلمان"
     await sell(session, g, p, store)
     (out,) = await public.bundles(store.id, session)
-    assert [(x.id, x.label) for x in out.panels] == [(panel.id, "آلمان")]  # unhealthy panel not offered
+    assert [(x.id, x.label) for x in out.destinations] == [(member.destination_id, "آلمان")]  # unhealthy panel not offered
     member.label = None
     (out,) = await public.bundles(store.id, session)
-    assert out.panels[0].label == "گزینه 1" and "internal" not in out.panels[0].label
+    assert out.destinations[0].label == "گزینه 1" and "internal" not in out.destinations[0].label
 
 
 async def test_bundle_packages_endpoint_refuses_a_bundle_the_store_cannot_sell(session):
@@ -227,13 +229,36 @@ def test_kind_label_is_free_text_chosen_by_the_admin():
 
 async def test_admin_creates_a_bundle_with_kind_and_customer_labels(session):
     panel = await add(session, Panel(name="p", kind="mock", base_url="http://x"))
+    dest = await add(session, Destination(name="d", panel_id=panel.id))
     body = CreateBundle(
-        name="Tunnel bundle", kind_label="tunnel", selection_mode="manual", panel_ids=[panel.id], member_labels={panel.id: " ترکیه "}
+        name="Tunnel bundle",
+        kind_label="tunnel",
+        selection_mode="manual",
+        destination_ids=[dest.id],
+        destination_labels={dest.id: " ترکیه "},
     )
     out = await admin_bundles.create_bundle(body, ADMIN, session)
-    assert out["kind_label"] == "tunnel" and out["panels"][0]["label"] == "ترکیه"
-    out = await admin_bundles.update_bundle(out["id"], UpdateBundle(kind_label="softether", member_labels={panel.id: ""}), ADMIN, session)
-    assert out["kind_label"] == "softether" and out["panels"][0]["label"] is None
+    assert out["kind_label"] == "tunnel" and out["destinations"][0]["label"] == "ترکیه"
+    out = await admin_bundles.update_bundle(
+        out["id"], UpdateBundle(kind_label="softether", destination_labels={dest.id: ""}), ADMIN, session
+    )
+    assert out["kind_label"] == "softether" and out["destinations"][0]["label"] is None
+
+
+async def test_admin_changes_one_membership_without_touching_the_other_bundles(session):
+    panel = await add(session, Panel(name="p", kind="mock", base_url="http://x"))
+    dest = await add(session, Destination(name="d", panel_id=panel.id))
+    one = await admin_bundles.create_bundle(CreateBundle(name="one", destination_ids=[dest.id]), ADMIN, session)
+    two = await admin_bundles.create_bundle(CreateBundle(name="two", destination_ids=[dest.id]), ADMIN, session)
+    out = await admin_bundles.update_bundle_destination(
+        one["id"], dest.id, UpdateBundleDestination(is_enabled=False, sales_limit=3), ADMIN, session
+    )
+    assert (out["is_enabled"], out["sales_limit"]) == (False, 3)
+    listed = {b["id"]: b["destinations"][0] for b in await admin_bundles.list_bundles(ADMIN, session)}
+    assert (listed[two["id"]]["is_enabled"], listed[two["id"]]["sales_limit"]) == (True, None)
+    with pytest.raises(AppError) as e:
+        await admin_bundles.update_bundle_destination(one["id"], uuid.uuid4(), UpdateBundleDestination(), ADMIN, session)
+    assert e.value.code == "NOT_FOUND"
 
 
 async def test_admin_sets_lists_and_removes_bundle_packages(session):
@@ -301,7 +326,7 @@ async def test_plan_sale_is_the_single_core_answer_for_route_name_and_price(sess
 def test_channels_and_modules_outside_the_core_hold_no_route_or_price_rule():
     for rel in ("melorin/modules/orders/service.py", "melorin/modules/catalog/router.py", "melorin/modules/catalog/service.py"):
         src = read_source(ROOT / rel)
-        for banned in ("BundleProduct", "BundleMember", "effective_prices", "unit_price_of"):
+        for banned in ("BundleProduct", "BundleDestination", "effective_prices", "unit_price_of"):
             assert banned not in src, f"{rel} must leave {banned} to catalog/allocation"
 
 

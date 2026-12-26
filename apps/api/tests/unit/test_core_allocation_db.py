@@ -17,9 +17,9 @@ from melorin.modules.admin.schemas import CreateProduct, ProductPatch, UpdateBun
 from melorin.kernel.models.catalog import Product
 from melorin.kernel.models.system import AuditEvent
 from melorin.modules.panel_integrations.adapters.base import PanelError
-from melorin.modules.catalog.allocation import resolve_allocation, resolve_order_group
-from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct, StoreBundle
-from melorin.kernel.models.vpn import Panel, Destination
+from melorin.modules.catalog.allocation import bundle_candidates, eligible, resolve_allocation, resolve_order_group
+from melorin.kernel.models.bundles import Bundle, BundleDestination, BundleProduct, StoreBundle
+from melorin.kernel.models.vpn import Panel, Destination, VpnAccount
 
 
 @pytest.fixture
@@ -48,10 +48,12 @@ async def make_group(s, *, mode="automatic", enabled=True, panels=(("P1", "healt
         s.add(panel)
         by_name[name] = panel
     await s.flush()
-    for i, (name, _) in enumerate(panels):
-        s.add(BundleMember(bundle_id=group.id, panel_id=by_name[name].id, sort=i))
+    order = [name for name, _ in panels]
     for sname, pname, kw in destinations:
-        s.add(Destination(name=sname, panel_id=by_name[pname].id, **kw))
+        destination = Destination(id=uuid.uuid4(), name=sname, panel_id=by_name[pname].id, **kw)
+        s.add(destination)
+        s.add(BundleDestination(bundle_id=group.id, destination_id=destination.id, sort=order.index(pname)))
+        by_name[sname] = destination
     await s.flush()
     return group, by_name
 
@@ -79,7 +81,7 @@ async def sell(s, product, *groups):
 
 
 def order_for(group, *, kind="purchase", selected=None, store_id=None):
-    return types.SimpleNamespace(bundle_id=group.id if group else None, selected_panel_id=selected, store_id=store_id, kind=kind)
+    return types.SimpleNamespace(bundle_id=group.id if group else None, selected_destination_id=selected, store_id=store_id, kind=kind)
 
 
 # ---------------------------------------------------------------- order-time rule (every channel)
@@ -101,7 +103,7 @@ async def test_explicit_group_wins_over_product_default(session):
 async def test_there_is_no_bundle_less_route(session):
     product = await sell(session, make_product(None))
     with pytest.raises(AppError) as e:
-        await resolve_order_group(session, store_id=None, product=product, selected_panel_id=uuid.uuid4())
+        await resolve_order_group(session, store_id=None, product=product, selected_destination_id=uuid.uuid4())
     assert e.value.code == "BUNDLE_REQUIRED"
 
 
@@ -115,9 +117,10 @@ async def test_bundle_that_does_not_sell_the_package_is_rejected(session):
 
 
 async def test_manual_default_group_is_rejected_before_payment(session):
-    group, _ = await make_group(session, mode="manual")
-    with pytest.raises(AppError) as e:
-        await resolve_order_group(session, store_id=None, product=make_product(group))
+    group, _ = await make_group(session, mode="manual", destinations=(("S1", "P1", {}), ("S2", "P1", {})))
+    product = await sell(session, make_product(group), group)
+    with pytest.raises(AppError) as e:  # two possible destinations and the customer chose none
+        await resolve_order_group(session, store_id=None, product=product)
     assert e.value.code == "BUNDLE_UNAVAILABLE"
 
 
@@ -144,14 +147,81 @@ async def test_store_that_lost_access_to_group_is_rejected(session):
         await resolve_order_group(session, store_id=store_id, product=make_product(group))
 
 
-async def test_manual_group_requires_a_member_panel(session):
-    group, panels = await make_group(session, mode="manual")
+async def test_manual_bundle_requires_one_of_its_own_destinations(session):
+    group, made = await make_group(session, mode="manual", destinations=(("S1", "P1", {}), ("S2", "P1", {})))
+    foreign, other = await make_group(session, panels=(("P9", "healthy"),), destinations=(("S9", "P9", {}),))
+    product = await sell(session, make_product(None), group, foreign)
+    ok = await resolve_order_group(session, store_id=None, product=product, bundle_id=group.id, selected_destination_id=made["S2"].id)
+    assert ok == (group.id, made["S2"].id)
+    with pytest.raises(AppError) as e:  # two to choose from: the customer has to say which
+        await resolve_order_group(session, store_id=None, product=product, bundle_id=group.id)
+    assert e.value.code == "BUNDLE_UNAVAILABLE"
+    with pytest.raises(AppError) as e:  # another bundle's destination cannot be smuggled in
+        await resolve_order_group(session, store_id=None, product=product, bundle_id=group.id, selected_destination_id=other["S9"].id)
+    assert e.value.code == "DESTINATION_NOT_IN_BUNDLE"
+
+
+async def test_manual_bundle_with_one_usable_destination_needs_no_choice(session):
+    group, made = await make_group(session, mode="manual", destinations=(("S1", "P1", {}), ("S2", "P1", dict(capacity=0))))
     product = await sell(session, make_product(None), group)
-    ok = await resolve_order_group(session, store_id=None, product=product, bundle_id=group.id, selected_panel_id=panels["P1"].id)
-    assert ok == (group.id, panels["P1"].id)
+    assert await resolve_order_group(session, store_id=None, product=product, bundle_id=group.id) == (group.id, made["S1"].id)
     with pytest.raises(AppError) as e:
-        await resolve_order_group(session, store_id=None, product=product, bundle_id=group.id, selected_panel_id=uuid.uuid4())
-    assert e.value.code == "PANEL_NOT_IN_GROUP"
+        await resolve_order_group(session, store_id=None, product=product, bundle_id=group.id, selected_destination_id=made["S2"].id)
+    assert e.value.code == "DESTINATION_UNAVAILABLE"
+
+
+@pytest.mark.parametrize("mode", ["automatic", "manual"])
+@pytest.mark.parametrize(
+    "destination_kw",
+    [dict(capacity=0), dict(is_enabled=False), dict(sellable=False), dict(remote_state="missing")],
+)
+async def test_a_bundle_with_no_usable_destination_is_refused_before_payment(session, mode, destination_kw):
+    group, _ = await make_group(session, mode=mode, destinations=(("S1", "P1", destination_kw),))
+    product = await sell(session, make_product(None), group)
+    with pytest.raises(AppError) as e:
+        await resolve_order_group(session, store_id=None, product=product, bundle_id=group.id)
+    assert e.value.code == "BUNDLE_UNAVAILABLE" and e.value.status == 409
+
+
+async def test_a_bundle_without_any_destination_is_refused_before_payment(session):
+    group, _ = await make_group(session, destinations=())
+    product = await sell(session, make_product(None), group)
+    with pytest.raises(AppError) as e:
+        await resolve_order_group(session, store_id=None, product=product, bundle_id=group.id)
+    assert e.value.code == "BUNDLE_UNAVAILABLE"
+
+
+async def test_a_destination_shared_by_bundles_is_counted_once_and_switched_off_per_bundle(session):
+    group, made = await make_group(session, destinations=(("S1", "P1", dict(capacity=1)),))
+    second = Bundle(name="second", selection_mode="automatic", is_enabled=True)
+    session.add(second)
+    await session.flush()
+    link = BundleDestination(bundle_id=second.id, destination_id=made["S1"].id)
+    session.add(link)
+    await session.flush()
+    for bundle in (group, second):
+        assert [c.active_on_destination for c in await bundle_candidates(session, bundle.id)] == [0]
+    session.add(
+        VpnAccount(
+            username="one",
+            user_id=uuid.uuid4(),
+            store_id=uuid.uuid4(),
+            order_id=uuid.uuid4(),
+            product_id=uuid.uuid4(),
+            destination_id=made["S1"].id,
+            panel_id=made["P1"].id,
+            status="active",
+        )
+    )
+    await session.flush()
+    for bundle in (group, second):
+        assert [c.active_on_destination for c in await bundle_candidates(session, bundle.id)] == [1]
+        assert eligible(await bundle_candidates(session, bundle.id)) == []
+    made["S1"].capacity = 2
+    link.is_enabled = False
+    await session.flush()
+    assert len(eligible(await bundle_candidates(session, group.id))) == 1
+    assert eligible(await bundle_candidates(session, second.id)) == []
 
 
 # ---------------------------------------------------------------- provisioning-time selection

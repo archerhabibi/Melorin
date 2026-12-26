@@ -12,12 +12,13 @@ from melorin.kernel.models.orders import Order
 from melorin.kernel.models.stores import Store
 from melorin.modules.reseller.linking import link_bundle_to_resellers
 from melorin.modules.catalog import allocation
-from melorin.kernel.models.vpn import Panel
-from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct, StoreBundle
+from melorin.kernel.models.vpn import Destination
+from melorin.kernel.models.bundles import Bundle, BundleDestination, BundleProduct, StoreBundle
 from melorin.modules.admin.schemas import (
     BundleProductIn,
     CreateBundle,
     UpdateBundle,
+    UpdateBundleDestination,
 )
 from melorin.modules.admin._common import (
     _commit_or_conflict,
@@ -46,7 +47,7 @@ async def _bundle_product_ids(session, group_id) -> list[str]:
     return [str(x) for x in (await session.scalars(select(BundleProduct.product_id).where(BundleProduct.bundle_id == group_id))).all()]
 
 
-def _bundle_out(b, panels, product_ids=()):
+def _bundle_out(b, members, product_ids=()):
     return {
         "product_ids": list(product_ids),
         **{
@@ -60,20 +61,32 @@ def _bundle_out(b, panels, product_ids=()):
             "reseller_enabled": b.reseller_enabled,
             "sales_limit": b.sales_limit,
             "sold_count": b.sold_count,
-            "panels": [
-                {
-                    "id": p.id,
-                    "panel_id": p.panel_id,
-                    "is_enabled": p.is_enabled,
-                    "sales_limit": p.sales_limit,
-                    "sold_count": p.sold_count,
-                    "sort": p.sort,
-                    "label": p.label,
-                }
-                for p in panels
-            ],
+            "destinations": [_member_out(m) for m in members],
         },
     }
+
+
+def _member_out(m: BundleDestination) -> dict:
+    return {
+        "id": m.id,
+        "destination_id": m.destination_id,
+        "is_enabled": m.is_enabled,
+        "sales_limit": m.sales_limit,
+        "sold_count": m.sold_count,
+        "sort": m.sort,
+        "label": m.label,
+    }
+
+
+async def _members(session, bundle_id) -> list[BundleDestination]:
+    q = select(BundleDestination).where(BundleDestination.bundle_id == bundle_id).order_by(BundleDestination.sort)
+    return list((await session.scalars(q)).all())
+
+
+async def _require_destinations(session, destination_ids: list[uuid.UUID]) -> None:
+    found = (await session.scalars(select(Destination.id).where(Destination.id.in_(destination_ids)))).all()
+    if len(found) != len(set(destination_ids)):
+        raise NotFound("مقصد")
 
 
 @router.get("/bundles")
@@ -81,18 +94,15 @@ async def list_bundles(_: AdminUser, session: Session):
     bundles = (await session.scalars(select(Bundle).order_by(Bundle.created_at.desc()))).all()
     result = []
     for b in bundles:
-        rows = (await session.scalars(select(BundleMember).where(BundleMember.bundle_id == b.id).order_by(BundleMember.sort))).all()
-        result.append(_bundle_out(b, rows, await _bundle_product_ids(session, b.id)))
+        result.append(_bundle_out(b, await _members(session, b.id), await _bundle_product_ids(session, b.id)))
     return result
 
 
 @router.post("/bundles", status_code=201)
 async def create_bundle(body: CreateBundle, admin: AdminUser, session: Session):
-    if body.selection_mode == "manual" and not body.panel_ids:
-        raise AppError("BUNDLE_PANELS_REQUIRED", "بسته دستی باید حداقل یک پنل داشته باشد.", 400)
-    valid = (await session.scalars(select(Panel.id).where(Panel.id.in_(body.panel_ids)))).all()
-    if len(valid) != len(set(body.panel_ids)):
-        raise NotFound("بسته فروش")
+    if body.selection_mode == "manual" and not body.destination_ids:
+        raise AppError("BUNDLE_DESTINATIONS_REQUIRED", "بسته دستی باید حداقل یک مقصد داشته باشد.", 400)
+    await _require_destinations(session, body.destination_ids)
     b = Bundle(
         name=body.name,
         selection_mode=body.selection_mode,
@@ -105,14 +115,14 @@ async def create_bundle(body: CreateBundle, admin: AdminUser, session: Session):
     )
     session.add(b)
     await session.flush()
-    for i, pid in enumerate(body.panel_ids):
-        session.add(BundleMember(bundle_id=b.id, panel_id=pid, sort=i, label=(body.member_labels.get(pid) or "").strip() or None))
+    for i, did in enumerate(dict.fromkeys(body.destination_ids)):
+        label = (body.destination_labels.get(did) or "").strip() or None
+        session.add(BundleDestination(bundle_id=b.id, destination_id=did, sort=i, label=label))
     await _add_all_products_to_bundle(session, b)  # every package is sold in a new bundle by default
     await link_bundle_to_resellers(session, b)  # reseller stores get the new bundle too
     audit.record(session, "bundle.created", actor_id=admin.id, actor_type="admin", entity_type="bundle", entity_id=b.id)
     await session.commit()
-    rows = (await session.scalars(select(BundleMember).where(BundleMember.bundle_id == b.id))).all()
-    return _bundle_out(b, rows, await _bundle_product_ids(session, b.id))
+    return _bundle_out(b, await _members(session, b.id), await _bundle_product_ids(session, b.id))
 
 
 @router.patch("/bundles/{bundle_id}")
@@ -131,36 +141,61 @@ async def update_bundle(bundle_id: uuid.UUID, body: UpdateBundle, admin: AdminUs
             409,
         )
     # Explicit null is meaningful only for sales_limit (= unlimited); other fields ignore null.
-    for k, v in body.model_dump(exclude_unset=True, exclude={"panel_ids", "member_labels"}).items():
+    for k, v in body.model_dump(exclude_unset=True, exclude={"destination_ids", "destination_labels"}).items():
         if v is not None or k == "sales_limit":
             setattr(b, k, v)
-    if body.panel_ids is not None:
-        valid = (await session.scalars(select(Panel.id).where(Panel.id.in_(body.panel_ids)))).all()
-        if len(valid) != len(set(body.panel_ids)):
-            raise NotFound("بسته فروش")
-        if b.selection_mode == "manual" and not body.panel_ids:
-            raise AppError("BUNDLE_PANELS_REQUIRED", "بسته دستی باید حداقل یک پنل داشته باشد.", 400)
-        # Sync instead of delete+insert so per-panel sold_count / limits survive edits.
-        existing = {m.panel_id: m for m in (await session.scalars(select(BundleMember).where(BundleMember.bundle_id == b.id))).all()}
-        wanted = list(dict.fromkeys(body.panel_ids))
-        for pid, m in existing.items():
-            if pid not in wanted:
+    if body.destination_ids is not None:
+        await _require_destinations(session, body.destination_ids)
+        if b.selection_mode == "manual" and not body.destination_ids:
+            raise AppError("BUNDLE_DESTINATIONS_REQUIRED", "بسته دستی باید حداقل یک مقصد داشته باشد.", 400)
+        # Sync instead of delete+insert so each membership's sold_count / limit survives edits.
+        existing = {m.destination_id: m for m in await _members(session, b.id)}
+        wanted = list(dict.fromkeys(body.destination_ids))
+        for did, m in existing.items():
+            if did not in wanted:
                 await session.delete(m)
-        for i, pid in enumerate(wanted):
-            if pid in existing:
-                existing[pid].sort = i
+        for i, did in enumerate(wanted):
+            if did in existing:
+                existing[did].sort = i
             else:
-                session.add(BundleMember(bundle_id=b.id, panel_id=pid, sort=i))
-    if body.member_labels is not None:
-        members = (await session.scalars(select(BundleMember).where(BundleMember.bundle_id == b.id))).all()
-        for m in members:
-            if m.panel_id in body.member_labels:
-                m.label = (body.member_labels[m.panel_id] or "").strip() or None
+                session.add(BundleDestination(bundle_id=b.id, destination_id=did, sort=i))
+    if body.destination_labels is not None:
+        for m in await _members(session, b.id):
+            if m.destination_id in body.destination_labels:
+                m.label = (body.destination_labels[m.destination_id] or "").strip() or None
     await link_bundle_to_resellers(session, b)  # turning "reseller sales" on opens the bundle for every reseller store
     audit.record(session, "bundle.updated", actor_id=admin.id, actor_type="admin", entity_type="bundle", entity_id=b.id)
     await session.commit()
-    rows = (await session.scalars(select(BundleMember).where(BundleMember.bundle_id == b.id).order_by(BundleMember.sort))).all()
-    return _bundle_out(b, rows, await _bundle_product_ids(session, b.id))
+    return _bundle_out(b, await _members(session, b.id), await _bundle_product_ids(session, b.id))
+
+
+@router.patch("/bundles/{bundle_id}/destinations/{destination_id}")
+async def update_bundle_destination(
+    bundle_id: uuid.UUID, destination_id: uuid.UUID, body: UpdateBundleDestination, admin: AdminUser, session: Session
+):
+    member = await session.scalar(
+        select(BundleDestination).where(BundleDestination.bundle_id == bundle_id, BundleDestination.destination_id == destination_id)
+    )
+    if not member:
+        raise NotFound("مقصد بسته")
+    patch = body.model_dump(exclude_unset=True)
+    if patch.get("is_enabled") is not None:
+        member.is_enabled = patch["is_enabled"]
+    if "sales_limit" in patch:
+        member.sales_limit = patch["sales_limit"]
+    if "label" in patch:
+        member.label = (patch["label"] or "").strip() or None
+    audit.record(
+        session,
+        "bundle_destination.updated",
+        actor_id=admin.id,
+        actor_type="admin",
+        entity_type="bundle",
+        entity_id=bundle_id,
+        data={"destination_id": str(destination_id), **patch},
+    )
+    await session.commit()
+    return _member_out(member)
 
 
 def _bundle_product_out(pp: BundleProduct, p: Product) -> dict:
@@ -304,7 +339,7 @@ async def delete_bundle(bundle_id: uuid.UUID, admin: AdminUser, session: Session
             409,
             {"orders": orders},
         )
-    await session.execute(delete(BundleMember).where(BundleMember.bundle_id == b.id))
+    await session.execute(delete(BundleDestination).where(BundleDestination.bundle_id == b.id))
     await session.execute(delete(StoreBundlePrice).where(StoreBundlePrice.bundle_id == b.id))
     await session.execute(delete(BundleProduct).where(BundleProduct.bundle_id == b.id))
     await session.execute(delete(StoreBundle).where(StoreBundle.bundle_id == b.id))

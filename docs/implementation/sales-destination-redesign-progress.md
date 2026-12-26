@@ -95,3 +95,19 @@ virtualenv در `/opt/melorin-venv`، متغیرها در `/root/melorin-work/te
 - **تست:** unit/service/http سبز؛ تست حفظ داده 0007 (upgrade/downgrade/upgrade) سبز؛ seed تست‌های restore کامل شد.
 - **ایراد از پیش موجود (خارج از دامنه):** تست‌های backup زیر بار گاهی با `age ... exit -13` (SIGPIPE در `backup/bundle.py`،
   کدی که این شاخه تغییر نداده) شکست می‌خورند؛ اجرای جداگانه همان فایل‌ها سبز است.
+
+## Phase 2 — گام ۳: بسته، مقصد می‌فروشد (2026-12-26)
+
+- **تغییر:** migration `0008_bundle_destinations` (`bundle_members` → `bundle_destinations`، `orders.selected_panel_id` → `selected_destination_id`)،
+  ماژول `catalog/allocation/eligibility.py` (یک قاعده واحد برای فهرست، قیمت‌گذاری، سفارش و worker)، مسیر
+  `PATCH /admin/bundles/{id}/destinations/{destination_id}`، فرم بسته (انتخاب مقصد)، حذف عضویت بسته از فرم پنل،
+  فروشگاه وب و ربات اصلی (`destination_id`؛ با یک گزینه چیزی پرسیده نمی‌شود)، راهنمای داخل برنامه.
+  بخشی از Phase 5، 7 و 8 هم با همین گام جلو رفت (قرارداد API شکسته شده و باید هم‌زمان تغییر می‌کرد).
+- **رفتار تازه:** بسته بدون مقصدِ آماده عرضه نمی‌شود و سفارش پیش از برداشت وجه رد می‌شود؛ مقصد `legacy` یا حذف‌شده از پنل
+  فروخته نمی‌شود؛ مقصد دارای سفارش حذف نمی‌شود.
+- **خطای اصلاح‌شده:** مسیر reconcile (ساخت موفق پس از timeout) فروش را در سقف بسته نمی‌شمرد.
+- **اثر بر داده:** هر عضویت پنل به مقصدهای همان پنل باز می‌شود؛ شمارنده فقط روی ردیف اول می‌ماند و هیچ سقفی زیاد نمی‌شود.
+- **تست:** unit/service/contracts/http/adapters: 3991 passed، 7 skipped. integration: 70 passed، 4 skipped و یک انتظار کهنه
+  (تعداد جدول‌های seed در drill) که اصلاح و دوباره اجرا شد. lint-imports، ruff، mypy، `check_*`، `gen_* --check` سبز.
+- **هنوز باقی است:** رزرو ظرفیت (`0009`)؛ تا آن گام دو سفارش هم‌زمان می‌توانند آخرین جای خالی را بگیرند.
+

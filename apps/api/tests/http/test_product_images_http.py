@@ -12,7 +12,7 @@ import pytest
 from PIL import Image
 from sqlalchemy import select
 
-from _db import make_product
+from _db import add_destination, make_product
 from _http import PASSWORD, add_user, api_client, totp_now
 from melorin.core import storage
 from melorin.kernel.models.bundles import Bundle, BundleProduct
@@ -144,6 +144,7 @@ async def test_the_storefront_catalog_carries_the_picture_urls(disk):
                 s.add_all(
                     [BundleProduct(bundle_id=group.id, product_id=p.id), StoreProduct(store_id=main.id, product_id=p.id, is_enabled=True)]
                 )
+            await add_destination(s, group.id)
             await s.commit()
             with_id, without_id, group_id = str(with_pic.id), str(without_pic.id), str(group.id)
         framing = {"fit": "contain", "focus_x": "20", "focus_y": "0"}

@@ -2,6 +2,7 @@
 store website make (SQLite, no HTTP). Covers the happy path and the debt-limit stop, which must be a clean 409 the
 bot can show, never a 500 (a 500 is treated as transient by the bots and the purchase silently never completes)."""
 
+import uuid
 import types
 
 import pytest
@@ -18,7 +19,7 @@ from melorin.modules.orders import service as orders
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.stores import ResellerProfile, StoreMembership
 from melorin.kernel.models.system import OutboxEvent
-from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct
+from melorin.kernel.models.bundles import Bundle, BundleDestination, BundleProduct
 from melorin.kernel.models.vpn import Panel, Destination
 from melorin.modules.wallet import service as wallet
 from melorin.kernel.models.wallet import LedgerTransaction, Wallet
@@ -59,7 +60,8 @@ async def _setup(s, *, debt_limit, customer_funds=100_000, credit=0):
     panel = Panel(name="p1", kind="mock", base_url="http://x", is_enabled=True, health_status="healthy")
     s.add(panel)
     await s.flush()
-    s.add_all([BundleMember(bundle_id=bundle.id, panel_id=panel.id, sort=0), Destination(name="srv", panel_id=panel.id)])
+    destination = Destination(id=uuid.uuid4(), name="srv", panel_id=panel.id)
+    s.add_all([BundleDestination(bundle_id=bundle.id, destination_id=destination.id, sort=0), destination])
     s.add(BundleProduct(bundle_id=bundle.id, product_id=product.id, is_listed=True, sort=0))
     s.add(StoreProduct(store_id=reseller.id, product_id=product.id, is_enabled=True, is_listed=True, customer_price=25_000))
     membership = StoreMembership(store_id=reseller.id, user_id=customer.id, role="customer", status="active")

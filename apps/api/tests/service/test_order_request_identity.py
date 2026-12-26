@@ -27,7 +27,7 @@ def _sqlite_order_numbers(monkeypatch):
         monkeypatch.setattr(codes, "next_code", next_code)
 
 
-@pytest.mark.parametrize("field", ["coupon_code", "bundle_id", "selected_panel_id", "account_name", "payment_method"])
+@pytest.mark.parametrize("field", ["coupon_code", "bundle_id", "selected_destination_id", "account_name", "payment_method"])
 async def test_reused_key_rejects_different_checkout_details(field):
     async with open_session() as s:
         t = await _world(s)
@@ -37,7 +37,7 @@ async def test_reused_key_rejects_different_checkout_details(field):
         changed = {
             "coupon_code": "OTHER",
             "bundle_id": uuid.uuid4(),
-            "selected_panel_id": uuid.uuid4(),
+            "selected_destination_id": uuid.uuid4(),
             "account_name": "other-name",
             "payment_method": "card",
         }

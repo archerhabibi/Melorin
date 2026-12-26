@@ -33,7 +33,7 @@ async def _drill_dbs(env: Env) -> set[str]:
 async def test_drill_restores_into_a_scratch_database_and_cleans_up(env: Env):
     entry = (await create.create_backup(env.cfg)).entry
     res = await restore.drill(env.cfg, entry.name, env.identity)
-    assert res["rows"] == 11 and res["tables"] == 10 and res["alembic"] == "0001_initial_baseline"
+    assert res["rows"] == 11 and res["tables"] == 12 and res["alembic"] == "0001_initial_baseline"
     assert await _drill_dbs(env) == set()
 
 

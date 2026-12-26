@@ -35,7 +35,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 
 <!-- BEGIN GENERATED ROUTES (scripts/gen_docs.py) -->
 
-### `admin` (208)
+### `admin` (209)
 
 | Method | Path | Operation |
 |---|---|---|
@@ -63,6 +63,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | POST | `/api/v1/admin/bundles` | Create Bundle |
 | PATCH | `/api/v1/admin/bundles/{bundle_id}` | Update Bundle |
 | DELETE | `/api/v1/admin/bundles/{bundle_id}` | Delete Bundle |
+| PATCH | `/api/v1/admin/bundles/{bundle_id}/destinations/{destination_id}` | Update Bundle Destination |
 | GET | `/api/v1/admin/bundles/{bundle_id}/products` | List Bundle Products |
 | PUT | `/api/v1/admin/bundles/{bundle_id}/products/{product_id}` | Set Bundle Product |
 | DELETE | `/api/v1/admin/bundles/{bundle_id}/products/{product_id}` | Remove Bundle Product |

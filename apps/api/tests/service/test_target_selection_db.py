@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import select
 
 from _db import open_session
-from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct
+from melorin.kernel.models.bundles import Bundle, BundleDestination, BundleProduct
 from melorin.kernel.models.catalog import Product
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.vpn import Panel, Destination, VpnAccount
@@ -27,11 +27,18 @@ async def _pool(s, *, targets=4, balancing="round_robin", capacity=500):
     panel = Panel(name="P1", kind="pasarguard", base_url="http://x", is_enabled=True, health_status="healthy", config={"group_ids": [1]})
     s.add_all([group, panel])
     await s.flush()
-    s.add(BundleMember(bundle_id=group.id, panel_id=panel.id, sort=0))
     destinations = []
     for i in range(targets):
-        srv = Destination(name=f"G{i}", panel_id=panel.id, capacity=capacity, target={"group_ids": [10 + i]})
-        s.add(srv)
+        srv = Destination(
+            id=uuid.uuid4(),
+            name=f"G{i}",
+            panel_id=panel.id,
+            capacity=capacity,
+            target={"group_ids": [10 + i]},
+            target_type="group",
+            remote_target_id=str(10 + i),
+        )
+        s.add_all([srv, BundleDestination(bundle_id=group.id, destination_id=srv.id, sort=0)])
         destinations.append(srv)
     product = Product(code="10", name="p", duration_days=30, traffic_gb=10, main_price=1, reseller_price=1, default_bundle_id=group.id)
     s.add(product)
@@ -43,7 +50,7 @@ async def _pool(s, *, targets=4, balancing="round_robin", capacity=500):
 
 def _order(group, **kw):
     return types.SimpleNamespace(
-        id=uuid.uuid4(), bundle_id=group.id, selected_panel_id=None, store_id=None, kind="purchase", destination_id=None, **kw
+        id=uuid.uuid4(), bundle_id=group.id, selected_destination_id=None, store_id=None, kind="purchase", destination_id=None, **kw
     )
 
 
@@ -152,8 +159,8 @@ async def test_no_destination_available_is_a_clear_error():
 async def test_three_renewals_stay_on_the_original_destination_and_never_allocate(panel_factory, monkeypatch):  # noqa: F811
     async with open_session() as s:
         w = await _world(s)
-        other = Destination(name="C", panel_id=w["panel"].id)  # a completely empty destination that a new sale would prefer
-        s.add(other)
+        other = Destination(id=uuid.uuid4(), name="C", panel_id=w["panel"].id)  # an empty destination a new sale would prefer
+        s.add_all([other, BundleDestination(bundle_id=w["order"].bundle_id, destination_id=other.id, sort=1)])
         await s.commit()
         panel_factory(ScriptedPanel())
         await vpn.provision_order(s, w["order"].id)
@@ -208,6 +215,7 @@ async def test_new_account_is_created_with_its_servers_target_and_records_the_pl
         w = await _world(s)
         w["panel"].kind, w["panel"].config = "pasarguard", {"group_ids": [1]}
         w["destination"].target = {"group_ids": [7]}
+        w["destination"].target_type, w["destination"].remote_target_id = "group", "7"
         await s.commit()
         seen = {}
         panel = ScriptedPanel()

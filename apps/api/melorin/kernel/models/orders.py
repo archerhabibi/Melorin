@@ -19,7 +19,7 @@ class Order(IdMixin, TimestampMixin, Base):
     renewal_mode: Mapped[str] = mapped_column(String(10), default="replace", server_default="replace")
     vpn_account_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("vpn_accounts.id", use_alter=True), index=True)
     bundle_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("bundles.id"))
-    selected_panel_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("panels.id"))
+    selected_destination_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("destinations.id"))  # manual bundles
     destination_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("destinations.id")
     )  # destination pinned by the first allocation: retries reuse it, renewals never write it

@@ -12,6 +12,7 @@ from melorin.kernel.models.catalog import Product, StoreProduct
 from melorin.kernel.models.stores import Store
 from melorin.modules.catalog import allocation
 from melorin.kernel.models.bundles import Bundle, BundleProduct
+from _db import add_destination
 
 
 @pytest.fixture
@@ -43,6 +44,7 @@ async def setup(s):
         ]
     )
     await s.flush()
+    await add_destination(s, b.id)
     return main, res, p, b
 
 
@@ -85,5 +87,6 @@ async def test_single_bundle_is_used_when_there_is_no_default(session):
     await session.flush()
     session.add(BundleProduct(bundle_id=b2.id, product_id=p.id))
     await session.flush()
+    await add_destination(session, b2.id)
     with pytest.raises(Exception):
         await allocation.resolve_order_group(session, store_id=main.id, product=p)

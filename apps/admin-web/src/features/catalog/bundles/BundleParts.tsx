@@ -7,9 +7,9 @@ export const API = '/api/v1/admin/bundles';
 export const MODES = {
   automatic: [
     'خودکار',
-    'سیستم برای هر فروش جدید یکی از مقصدهای (گروه/اینباند) پنل‌های بسته را با روش توزیع زیر انتخاب می‌کند؛ مشتری چیزی نمی‌بیند. تمدید همیشه روی مقصد قبلی می‌ماند.',
+    'سیستم برای هر فروش جدید یکی از مقصدهای بسته را با روش توزیع زیر انتخاب می‌کند؛ مشتری چیزی نمی‌بیند. تمدید همیشه روی مقصد قبلی می‌ماند.',
   ],
-  manual: ['انتخاب مشتری', 'مشتری هنگام خرید یکی از پنل‌های بسته را با «نام نمایشی» که شما می‌دهید انتخاب می‌کند.'],
+  manual: ['انتخاب مشتری', 'مشتری هنگام خرید یکی از مقصدهای بسته را با «نام نمایشی» که شما می‌دهید انتخاب می‌کند.'],
 };
 
 function Quota({ sold, limit }: { sold?: Json; limit?: Json }) {
@@ -43,7 +43,7 @@ function Quota({ sold, limit }: { sold?: Json; limit?: Json }) {
 
 /** Why an enabled group cannot sell right now, or "" when it can. */
 export const groupIssue = (g: Json, stat: Json) =>
-  !g.is_enabled ? '' : !(g.panels || []).length ? 'پنلی ندارد' : !stat.live ? 'هیچ سرور آماده‌ای ندارد' : '';
+  !g.is_enabled ? '' : !(g.destinations || []).length ? 'مقصدی ندارد' : !stat.live ? 'هیچ مقصد آماده‌ای ندارد' : '';
 
 const fromPrice = (products: Json) => {
   const cur = [...new Set(products.map((p: Json) => p.currency))];
@@ -115,7 +115,7 @@ export function GroupCard({
   onToggleReseller?: Json;
   onDelete?: Json;
 }) {
-  const ms = g.panels || [],
+  const ms = g.destinations || [],
     dim = g.is_enabled ? '' : 'opacity-55',
     issue = groupIssue(g, stat);
   const state = !g.is_enabled ? 'off' : issue ? 'bd' : 'ok';
@@ -138,7 +138,7 @@ export function GroupCard({
             {g.kind_label && <span className="badge b-in">{g.kind_label}</span>}
             {g.selection_mode === 'manual' && (
               <span className="badge b-mu" title={MODES.manual[1]}>
-                انتخاب پنل با مشتری
+                انتخاب مقصد با مشتری
               </span>
             )}
           </div>
@@ -149,10 +149,10 @@ export function GroupCard({
         <a
           className="rounded-xl bg-[var(--sf2)] p-2.5 hover:ring-1 hover:ring-[var(--ac)]"
           href={infraHref('panels', { group: g.id })}
-          title="پنل‌های این بسته"
+          title="پنل‌های مقصدهای این بسته"
         >
           <div className="num text-lg font-extrabold">{num(ms.length)}</div>
-          <div className="text-[11px] text-[var(--mu)]">پنل</div>
+          <div className="text-[11px] text-[var(--mu)]">مقصد</div>
         </a>
         <div className="rounded-xl bg-[var(--sf2)] p-2.5">
           <div className="num text-lg font-extrabold">{num(active)}</div>
@@ -160,7 +160,7 @@ export function GroupCard({
         </div>
         <div
           className="rounded-xl bg-[var(--sf2)] p-2.5"
-          title={stat.servers ? `${num(stat.live)} سرور آماده از ${num(stat.servers)}` : 'سروری نیست'}
+          title={stat.servers ? `${num(stat.live)} مقصد آماده از ${num(stat.servers)}` : 'مقصدی نیست'}
         >
           <div className={`num text-lg font-extrabold ${stat.free ? '' : 'text-[var(--wn)]'}`}>{num(stat.free)}</div>
           <div className="text-[11px] text-[var(--mu)]">ظرفیت آزاد</div>
@@ -221,8 +221,8 @@ export function GroupTable({
             <tr>
               {[
                 'بسته',
-                'پنل‌ها',
-                'سرور آماده',
+                'مقصدها',
+                'مقصد آماده',
                 'ظرفیت آزاد',
                 'پکیج‌ها',
                 'فروش / سقف',
@@ -259,10 +259,13 @@ export function GroupTable({
                   </td>
                   <td>
                     <div className="flex items-center gap-1">
-                      {(g.panels || []).slice(0, 5).map((m: Json) => (
-                        <Dot key={m.id} s={hs(panelById[m.panel_id])} />
-                      ))}
-                      <span className="num mr-1 text-xs text-[var(--mu)]">{num((g.panels || []).length)}</span>
+                      {idx
+                        .membersOf(g)
+                        .slice(0, 5)
+                        .map((s: Json) => (
+                          <Dot key={s.id} s={hs(panelById[s.panel_id])} />
+                        ))}
+                      <span className="num mr-1 text-xs text-[var(--mu)]">{num((g.destinations || []).length)}</span>
                     </div>
                   </td>
                   <td className="num">

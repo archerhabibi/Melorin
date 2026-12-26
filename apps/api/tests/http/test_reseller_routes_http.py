@@ -5,6 +5,7 @@ never read or change anything of store B; the API key of A opens store A and not
 
 from __future__ import annotations
 
+import uuid
 import types
 
 import pytest
@@ -12,7 +13,7 @@ from sqlalchemy import func, select
 
 from _db import make_product, make_store, make_user
 from _http import PASSWORD, add_user, api_client
-from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct
+from melorin.kernel.models.bundles import Bundle, BundleDestination, BundleProduct
 from melorin.kernel.models.catalog import Product, StoreProduct
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.payments import Payment
@@ -551,10 +552,11 @@ async def _catalog(maker, store, *, cost=20000, main_price=30000):
         panel = Panel(name="internal", kind="mock", base_url="http://x", is_enabled=True, health_status="healthy")
         s.add_all([product, bundle, panel])
         await s.flush()
+        srv_id = uuid.uuid4()
         s.add_all(
             [
-                BundleMember(bundle_id=bundle.id, panel_id=panel.id, sort=0),
-                Destination(name="srv", panel_id=panel.id),
+                BundleDestination(bundle_id=bundle.id, destination_id=srv_id, sort=0),
+                Destination(id=srv_id, name="srv", panel_id=panel.id),
                 BundleProduct(bundle_id=bundle.id, product_id=product.id, reseller_price=cost, is_listed=True),
                 StoreProduct(store_id=store.id, product_id=product.id, is_enabled=True, is_listed=True),
             ]

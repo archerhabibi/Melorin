@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { Badge, dt, sid } from '../../shared/ui.tsx';
-import { Dot, health, memberIds } from '../panel-operations/infra.tsx';
+import { Dot, health } from '../panel-operations/infra.tsx';
 import { Drawer, Field, NumInput, Section, Switch, Toggle, DeleteButton, tint } from '../../shared/kit.tsx';
-import { Activity, AlertTriangle, Check, ChevronDown, Plus, RefreshCw, Save } from 'lucide-react';
+import { Activity, AlertTriangle, Check, ChevronDown, RefreshCw, Save } from 'lucide-react';
 import { focusOnMount } from '../../shared/useDialog.ts';
 import { UpstreamBotLink } from './UpstreamBotFields.tsx';
 import { UpstreamFlowSection } from './UpstreamFlowParts.tsx';
@@ -15,7 +15,6 @@ import { PanelConnectionSection } from './PanelConnectionSection.tsx';
 export function PanelDrawer({
   api,
   panel,
-  groups,
   idx,
   onClose,
   onSubmit,
@@ -25,7 +24,6 @@ export function PanelDrawer({
 }: {
   api?: { base: string };
   panel?: Json;
-  groups?: Json;
   idx?: Json;
   onClose?: Json;
   onSubmit?: Json;
@@ -38,19 +36,12 @@ export function PanelDrawer({
     () => ({
       f: panel ? fromPanel(panel) : EMPTY,
       srv: EMPTY_SRV,
-      gids: panel
-        ? groups
-            .filter((g: Json) => memberIds(g).includes(panel.id))
-            .map((g: Json) => g.id)
-            .sort()
-        : [],
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- T-W08: reviewed, dependency list intentionally limited (adding the flagged value risks refetch loops); verify in a browser before changing
     [],
   );
   const [f, setF] = useState(initial.f);
   const [srv, setSrv] = useState(initial.srv);
-  const [gids, setGids] = useState(initial.gids);
   const base = useRef(JSON.stringify(initial));
   const [changeCred, setChangeCred] = useState(!panel || !panel.has_credentials);
   const [tried, setTried] = useState(false);
@@ -73,11 +64,8 @@ export function PanelDrawer({
   const isUb = f.kind === 'upstream_bot';
   const err = useMemo(() => validate(f, withCreds, srv, edit), [f, withCreds, srv, edit]);
   const show = (k: Json) => tried && err[k];
-  const dirty =
-    JSON.stringify({ f, srv, gids: [...gids].sort() }) !== base.current ||
-    (edit && changeCred && !!panel.has_credentials);
+  const dirty = JSON.stringify({ f, srv }) !== base.current || (edit && changeCred && !!panel.has_credentials);
   const insecure = !isUb && /^http:\/\//i.test(f.url.trim());
-  const toggleG = (id: Json) => setGids((x: Json) => (x.includes(id) ? x.filter((y: Json) => y !== id) : [...x, id]));
   const submit = async (check: Json) => {
     setTried(true);
     if (Object.keys(err).length) {
@@ -91,8 +79,6 @@ export function PanelDrawer({
         !edit && srv.on
           ? { name: srv.name.trim() || f.name.trim(), location: srv.location.trim(), capacity: Number(srv.capacity) }
           : null,
-      gids,
-      was: initial.gids,
     });
     setBusy(false);
     if (msg) setSrvErr(msg);
@@ -306,36 +292,6 @@ export function PanelDrawer({
           )}
         </Section>
       )}
-
-      <Section
-        title={edit ? 'بسته‌ها' : '۶ · بسته‌ها (اختیاری)'}
-        hint="بسته مشخص می‌کند محصولات کدام پنل‌ها را برای ساخت اکانت بسنجند. محصولاتی که بسته ندارند روی هر پنل سالمی ساخته می‌شوند."
-      >
-        {groups.length ? (
-          <div className="flex flex-wrap gap-2">
-            {groups.map((g: Json) => {
-              const on = gids.includes(g.id);
-              return (
-                <button
-                  key={g.id}
-                  type="button"
-                  aria-pressed={on}
-                  className={`btn btn-g !py-1 !text-xs ${on ? '!border-[var(--ac)]' : ''}`}
-                  onClick={() => toggleG(g.id)}
-                >
-                  {on ? <Check size={13} /> : <Plus size={13} />}
-                  {g.name}
-                  {!g.is_enabled && <span className="text-[var(--mu)]">(غیرفعال)</span>}
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="text-xs leading-6 text-[var(--mu)]">
-            هنوز بسته‌ای ساخته نشده است. از صفحه‌ی «بسته‌های فروش» می‌توانید بسازید.
-          </p>
-        )}
-      </Section>
 
       <section>
         <button

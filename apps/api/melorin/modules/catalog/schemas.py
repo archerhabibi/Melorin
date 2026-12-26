@@ -56,12 +56,14 @@ class QuoteRequest(BaseModel):
     product_id: uuid.UUID
     coupon_code: str | None = Field(default=None, max_length=50)
     bundle_id: uuid.UUID | None = None  # the bundle the customer picked (UI: بسته فروش)
-    selected_panel_id: uuid.UUID | None = None  # manual bundles only
+    selected_destination_id: uuid.UUID | None = None  # manual bundles only
     vpn_account_id: uuid.UUID | None = None  # renewal: price comes from the bundle the account was sold through
     renewal_mode: str = Field(default="replace", pattern="^(replace|queue)$")  # PG-09: restart now, or prepay the next package
 
 
-class BundlePanelOut(BaseModel):
+class BundleChoiceOut(BaseModel):
+    """One thing the customer of a manual bundle may pick: a destination id under the label the bundle gives it."""
+
     id: uuid.UUID
     label: str
 
@@ -72,7 +74,7 @@ class BundleOut(BaseModel):
     kind_label: str
     selection_mode: str
     naming_mode: str
-    panels: list[BundlePanelOut]  # filled only for manual bundles: what the customer may choose between
+    destinations: list[BundleChoiceOut]  # filled only for manual bundles: what the customer may choose between
 
 
 class RenewalAfter(BaseModel):

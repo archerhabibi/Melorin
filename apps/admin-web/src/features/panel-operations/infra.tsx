@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Boxes, Layers, PanelTop } from 'lucide-react';
 import { useCall } from '../../api/api.ts';
 import { tint, useRows } from '../../shared/kit.tsx';
-import type { CallFn, Json, Rec } from '../../shared/types.ts';
+import type { Json, Rec } from '../../shared/types.ts';
 
 /* ---------- chain definition ---------- */
 export const CHAIN = [
@@ -24,7 +24,7 @@ export const CHAIN = [
     one: 'بسته',
     Icon: Layers,
     tone: 'wn',
-    hint: 'مسیر فروش: پنل‌ها + پکیج‌ها و قیمت (الزامی)',
+    hint: 'مسیر فروش: مقصدها + پکیج‌ها و قیمت (الزامی)',
   },
   {
     key: 'products',
@@ -90,7 +90,9 @@ export function Dot({ s, ping }: { s?: Json; ping?: Json }) {
   );
 }
 
-/** Why a server can / cannot receive a NEW account right now (mirrors allocation._reject_reason, capacity aside). */
+/** Providers where a destination must name one group / template / inbound before it can sell. */
+const NEEDS_TARGET = ['pasarguard', 'sanaei'];
+/** Why a destination can / cannot receive a NEW account right now (mirrors ``allocation.eligibility.reject_reason``). */
 export function serverState(s: Json, panel: Json) {
   if (!s.is_enabled) return { key: 'off', tone: 'mu', label: 'سرور غیرفعال', ok: false };
   if (!panel) return { key: 'nopanel', tone: 'bd', label: 'پنل حذف‌شده', ok: false };
@@ -98,6 +100,9 @@ export function serverState(s: Json, panel: Json) {
   const h = health(panel);
   if (h === 'unhealthy') return { key: 'panel_bad', tone: 'bd', label: 'پنل ناسالم', ok: false };
   if (h === 'unknown') return { key: 'panel_unknown', tone: 'wn', label: 'سلامت پنل بررسی نشده', ok: false };
+  if (s.target_type === 'legacy' && NEEDS_TARGET.includes(panel.kind))
+    return { key: 'no_target', tone: 'bd', label: 'گروه/اینباند مشخص ندارد', ok: false };
+  if (s.sellable === false) return { key: 'blocked', tone: 'bd', label: 'روی پنل قابل فروش نیست', ok: false };
   if (s.capacity && s.active_accounts >= s.capacity) return { key: 'full', tone: 'bd', label: 'ظرفیت پر', ok: false };
   return { key: 'ready', tone: 'ok', label: 'آماده فروش', ok: true };
 }
@@ -105,19 +110,30 @@ export const free = (s: Json) => Math.max(0, (s.capacity || 0) - (s.active_accou
 export const usage = (s: Json) => (s.capacity ? s.active_accounts / s.capacity : 0);
 
 /* ---------- derived index ---------- */
+const sumOf = (list: Json, f: (x: Json) => number) => list.reduce((a: number, x: Json) => a + f(x), 0);
+function pushUnique(map: Map<Json, Json[]>, key: Json, value: Json) {
+  const l = map.get(key) || map.set(key, []).get(key)!;
+  if (!l.includes(value)) l.push(value);
+}
 export function buildIndex(panels: Json, servers: Json, groups: Json, products: Json) {
   const panelById = new Map(panels.map((p: Json) => [p.id, p]));
   const groupById = new Map(groups.map((g: Json) => [g.id, g]));
+  const destinationById = new Map(servers.map((s: Json) => [s.id, s]));
   const serversByPanel = new Map(),
     groupsByPanel = new Map(),
+    groupsByDestination = new Map(),
     productsByGroup = new Map();
-  servers.forEach((s: Json) => {
-    (serversByPanel.get(s.panel_id) || serversByPanel.set(s.panel_id, []).get(s.panel_id)).push(s);
-  });
+  servers.forEach((s: Json) => pushUnique(serversByPanel, s.panel_id, s));
+  /** The destinations of a bundle that still exist; ``onlyEnabled`` keeps the memberships switched on in that bundle. */
+  const membersOf = (g: Json, onlyEnabled = false): Json[] =>
+    (g.destinations || [])
+      .filter((m: Json) => !onlyEnabled || m.is_enabled)
+      .map((m: Json) => destinationById.get(m.destination_id))
+      .filter(Boolean);
   groups.forEach((g: Json) =>
-    (g.panels || []).forEach((m: Json) => {
-      const l = groupsByPanel.get(m.panel_id) || groupsByPanel.set(m.panel_id, []).get(m.panel_id);
-      if (!l.includes(g)) l.push(g);
+    membersOf(g).forEach((s: Json) => {
+      pushUnique(groupsByDestination, s.id, g);
+      pushUnique(groupsByPanel, s.panel_id, g);
     }),
   );
   const productById = new Map(products.map((p: Json) => [p.id, p]));
@@ -131,49 +147,45 @@ export function buildIndex(panels: Json, servers: Json, groups: Json, products: 
     }),
   );
 
+  const isLive = (s: Json) => serverState(s, panelById.get(s.panel_id)).ok;
   const panelStat = (id: Json) => {
     const l = serversByPanel.get(id) || [];
     return {
       n: l.length,
       enabled: l.filter((s: Json) => s.is_enabled).length,
-      capacity: l.reduce((a: Json, s: Json) => a + (s.capacity || 0), 0),
-      active: l.reduce((a: Json, s: Json) => a + (s.active_accounts || 0), 0),
+      capacity: sumOf(l, (s) => s.capacity || 0),
+      active: sumOf(l, (s) => s.active_accounts || 0),
     };
   };
+  /** A destination shared by several bundles is shown under each of them; its capacity is still one and the same. */
   const groupStat = (g: Json) => {
-    const ids = (g.panels || []).map((m: Json) => m.panel_id);
-    const l = ids.flatMap((id: Json) => serversByPanel.get(id) || []);
-    const live = l.filter((s: Json) => serverState(s, panelById.get(s.panel_id)).ok);
+    const l = membersOf(g);
+    const live = membersOf(g, true).filter(isLive);
     return {
-      panels: ids.length,
       servers: l.length,
       live: live.length,
-      capacity: l.reduce((a: Json, s: Json) => a + (s.capacity || 0), 0),
-      active: l.reduce((a: Json, s: Json) => a + (s.active_accounts || 0), 0),
-      free: live.reduce((a: Json, s: Json) => a + free(s), 0),
+      capacity: sumOf(l, (s) => s.capacity || 0),
+      active: sumOf(l, (s) => s.active_accounts || 0),
+      free: sumOf(live, free),
     };
   };
-  /** What the core could actually allocate for a product: bundles listing it → enabled members → live servers. */
+  /** What the core could actually allocate for a product: bundles listing it → enabled members → live destinations. */
   const reach = (p: Json) => {
     let gs = groupsByProduct.get(p.id) || [];
     if (!gs.length && p.default_bundle_id && groupById.get(p.default_bundle_id))
       gs = [groupById.get(p.default_bundle_id)];
     let issue = '';
-    const panelIds = new Set();
+    const reachable = new Set<Json>(); // a destination shared by two bundles is one destination
     if (!gs.length) issue = 'در هیچ بسته فروشی نیست؛ قابل فروش نیست';
     else {
       const on = gs.filter((g: Json) => g.is_enabled);
       if (!on.length) issue = 'همه بسته‌های این محصول غیرفعال‌اند';
-      else
-        on.forEach((g: Json) =>
-          (g.panels || []).filter((m: Json) => m.is_enabled).forEach((m: Json) => panelIds.add(m.panel_id)),
-        );
-      if (!issue && !panelIds.size) issue = 'بسته‌های این محصول پنل فعالی ندارند';
+      else on.forEach((g: Json) => membersOf(g, true).forEach((s: Json) => reachable.add(s)));
+      if (!issue && !reachable.size) issue = 'بسته‌های این محصول مقصد فعالی ندارند';
     }
-    const cands = issue ? [] : servers.filter((s: Json) => panelIds.has(s.panel_id));
-    const live = cands.filter((s: Json) => serverState(s, panelById.get(s.panel_id)).ok);
-    if (!issue && !cands.length) issue = 'هیچ سروری روی پنل‌های این بسته‌ها تعریف نشده است';
-    else if (!issue && !live.length) issue = 'سرورهای سازگار همه غیرفعال، پر یا روی پنل ناسالم‌اند';
+    const cands = [...reachable];
+    const live = cands.filter((s: Json) => isLive(s) && free(s) > 0);
+    if (!issue && !live.length) issue = 'مقصدهای این بسته‌ها همه غیرفعال، پر یا غیرقابل فروش‌اند';
     return {
       group: gs[0] || null,
       groups: gs,
@@ -185,19 +197,22 @@ export function buildIndex(panels: Json, servers: Json, groups: Json, products: 
       ok: !issue,
     };
   };
-  /** Products that can end up on a server of `panelId`: active products listed in an enabled bundle that has the panel enabled. */
+  /** Products that can end up on a destination of `panelId`: active products of an enabled bundle that sells one of them. */
   const productsForPanel = (panelId: Json) =>
     products.filter((p: Json) => {
       if (!p.is_active) return false;
       return (groupsByProduct.get(p.id) || []).some(
-        (g: Json) => g.is_enabled && (g.panels || []).some((m: Json) => m.is_enabled && m.panel_id === panelId),
+        (g: Json) => g.is_enabled && membersOf(g, true).some((s: Json) => s.panel_id === panelId),
       );
     });
   return {
     panelById,
     groupById,
+    destinationById,
     serversByPanel,
     groupsByPanel,
+    groupsByDestination,
+    membersOf,
     productsByGroup,
     panelStat,
     groupStat,
@@ -283,24 +298,10 @@ export const Warn = ({ children, tone = 'wn' }: { children?: ReactNode; tone?: J
   </p>
 );
 
-/* ---------- group membership (one API, used by the panel screen AND the group screen) ---------- */
-/** Panel ids of a group in priority order. */
+/* ---------- bundle membership (edited only on the bundle screen) ---------- */
+/** Destination ids of a bundle in priority order. */
 export const memberIds = (g: Json) =>
-  (g?.panels || [])
+  (g?.destinations || [])
     .slice()
     .sort((a: Json, b: Json) => a.sort - b.sort)
-    .map((m: Json) => m.panel_id);
-/** PATCH the member list of a group. Returns "" on success or an error text. */
-export async function saveGroupPanels(call: CallFn, group: Json, panelIds: Json) {
-  const r = await call(`/api/v1/admin/bundles/${group.id}`, {
-    method: 'PATCH',
-    body: JSON.stringify({ panel_ids: panelIds }),
-  });
-  if (r.ok) return '';
-  try {
-    const d = await r.json();
-    return d?.error?.message || (typeof d?.detail === 'string' ? d.detail : '') || 'تغییر پنل‌های بسته ناموفق بود';
-  } catch {
-    return 'تغییر پنل‌های بسته ناموفق بود';
-  }
-}
+    .map((m: Json) => m.destination_id);

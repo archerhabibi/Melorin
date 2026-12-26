@@ -23,10 +23,12 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 import melorin.models  # noqa: F401  (registers every table)
 from melorin.core import codes
 from melorin.core.db import Base
+from melorin.kernel.models.bundles import BundleDestination
 from melorin.kernel.models.catalog import Product
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.stores import Store
+from melorin.kernel.models.vpn import Destination, Panel
 
 
 def pg_url() -> str | None:
@@ -124,6 +126,19 @@ async def make_product(s, *, price=1000) -> Product:
     s.add(product)
     await s.flush()
     return product
+
+
+async def add_destination(s, bundle_id, *, capacity=100, sort=0, **kw):
+    """A healthy mock panel with one destination that ``bundle_id`` sells: the least a bundle needs to be on sale."""
+    panel = Panel(name=f"panel-{uuid.uuid4().hex[:6]}", kind="mock", base_url="http://x", is_enabled=True, health_status="healthy")
+    s.add(panel)
+    await s.flush()
+    destination = Destination(name=f"dst-{uuid.uuid4().hex[:6]}", panel_id=panel.id, capacity=capacity, **kw)
+    s.add(destination)
+    await s.flush()
+    s.add(BundleDestination(bundle_id=bundle_id, destination_id=destination.id, sort=sort))
+    await s.flush()
+    return destination
 
 
 async def make_order(s, *, user, store, product, total=1000, status="paid", reseller_cost=None, number=None) -> Order:

@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { BALANCING } from '../../panels/targets.ts';
 import { ArrowDown, ArrowUp, ChevronDown, Layers, Plus, Search, X } from 'lucide-react';
 import { Drawer, Field, NumInput, Section, Segmented, Toggle, DeleteButton, num, tint } from '../../../shared/kit.tsx';
-import { Dot, Warn, health as hs, infraHref, memberIds } from '../../panel-operations/infra.tsx';
+import { Dot, Warn, free, health as hs, infraHref, memberIds, serverState } from '../../panel-operations/infra.tsx';
 import { focusOnMount } from '../../../shared/useDialog.ts';
 import { MODES } from './BundleParts.tsx';
 import type { CallFn, Json, Rec, Toast } from '../../../shared/types.ts';
@@ -18,8 +18,8 @@ const EMPTY = {
   sales_limit: '',
   is_enabled: true,
   reseller_enabled: true,
-  panel_ids: [],
-  member_labels: {},
+  destination_ids: [],
+  destination_labels: {},
 };
 const fromGroup = (g: Json) => ({
   name: g.name,
@@ -30,15 +30,15 @@ const fromGroup = (g: Json) => ({
   sales_limit: g.sales_limit ? String(g.sales_limit) : '',
   is_enabled: g.is_enabled,
   reseller_enabled: g.reseller_enabled,
-  panel_ids: memberIds(g),
-  member_labels: Object.fromEntries((g.panels || []).map((m: Json) => [m.panel_id, m.label || ''])),
+  destination_ids: memberIds(g),
+  destination_labels: Object.fromEntries((g.destinations || []).map((m: Json) => [m.destination_id, m.label || ''])),
 });
 
 export function GroupDrawer({
   group,
   panels,
+  destinations,
   products,
-  idx,
   hasResellers,
   resellerStores,
   call,
@@ -50,8 +50,8 @@ export function GroupDrawer({
 }: {
   group?: Json;
   panels?: Json;
+  destinations?: Json;
   products?: Json;
-  idx?: Json;
   hasResellers?: Json;
   resellerStores?: Json;
   call: CallFn;
@@ -82,28 +82,36 @@ export function GroupDrawer({
     setF((x) => ({ ...x, [k]: v }));
   };
   const dirty = JSON.stringify(f) !== base.current;
-  const byId = useMemo(() => Object.fromEntries(panels.map((p: Json) => [p.id, p])), [panels]);
+  const panelById = useMemo(() => Object.fromEntries(panels.map((p: Json) => [p.id, p])), [panels]);
+  const byId = useMemo(() => Object.fromEntries(destinations.map((d: Json) => [d.id, d])), [destinations]);
+  const stateOf = (d: Json) => serverState(d, panelById[d.panel_id]);
   const err: Rec = {};
   if (f.name.trim().length < 2) err.name = 'نام بسته حداقل ۲ نویسه باشد';
-  if (f.selection_mode === 'manual' && !f.panel_ids.length) err.panels = 'بسته دستی باید حداقل یک پنل داشته باشد';
+  if (f.selection_mode === 'manual' && !f.destination_ids.length)
+    err.destinations = 'بسته دستی باید حداقل یک مقصد داشته باشد';
   if (f.sales_limit !== '' && Number(f.sales_limit) < 1) err.limit = 'سقف باید عدد مثبت باشد یا خالی بماند';
-  const toggleP = (id: Json) =>
-    set('panel_ids')(f.panel_ids.includes(id) ? f.panel_ids.filter((x: Json) => x !== id) : [...f.panel_ids, id]);
-  const setLabel = (id: Json, v: Json) => set('member_labels')({ ...f.member_labels, [id]: v });
+  const toggleD = (id: Json) =>
+    set('destination_ids')(
+      f.destination_ids.includes(id) ? f.destination_ids.filter((x: Json) => x !== id) : [...f.destination_ids, id],
+    );
+  const setLabel = (id: Json, v: Json) => set('destination_labels')({ ...f.destination_labels, [id]: v });
   const move = (i: Json, d: Json) => {
-    const a = [...f.panel_ids];
+    const a = [...f.destination_ids];
     const j = i + d;
     if (j < 0 || j >= a.length) return;
     [a[i], a[j]] = [a[j], a[i]];
-    set('panel_ids')(a);
+    set('destination_ids')(a);
   };
-  const avail = panels.filter(
-    (p: Json) => !f.panel_ids.includes(p.id) && `${p.name}`.toLowerCase().includes(pq.trim().toLowerCase()),
+  const needle = pq.trim().toLowerCase();
+  const avail = destinations.filter(
+    (d: Json) =>
+      !f.destination_ids.includes(d.id) &&
+      `${d.name} ${d.panel_name || ''} ${d.location || ''}`.toLowerCase().includes(needle),
   );
   const submit = async () => {
     setTried(true);
     if (Object.keys(err).length) {
-      if (err.panels) setAdv(true);
+      if (err.destinations) setAdv(true);
       return;
     }
     setBusy(true);
@@ -114,12 +122,12 @@ export function GroupDrawer({
     setBusy(false);
     if (msg) setSrv(msg);
   };
-  const noServer = f.panel_ids.filter((id: Json) => !idx.panelStat(id).n);
+  const notReady = f.destination_ids.filter((id: Json) => byId[id] && !stateOf(byId[id]).ok);
   return (
     <Drawer
       help={{ slug: 'bundles', anchor: 'bundle-drawer' }}
       title={edit ? `ویرایش «${group.name}»` : 'افزودن بسته فروش VPN'}
-      subtitle={edit ? `${num(group.sold_count || 0)} فروش ثبت‌شده` : 'نام، پنل‌ها و قیمت پکیج‌ها'}
+      subtitle={edit ? `${num(group.sold_count || 0)} فروش ثبت‌شده` : 'نام، مقصدها و قیمت پکیج‌ها'}
       icon={
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl" style={tint('in')}>
           <Layers size={20} />
@@ -174,17 +182,18 @@ export function GroupDrawer({
       </Section>
 
       <Section
-        title="پنل‌های بسته"
+        title="مقصدهای بسته"
         hint={
           f.selection_mode === 'manual'
-            ? 'ترتیب فهرست = ترتیب نمایش برای مشتری؛ نام نمایشی را شما می‌دهید و نام داخلی پنل به مشتری نشان داده نمی‌شود.'
-            : 'اکانت جدید روی پنلی ساخته می‌شود که اکانت فعال کمتری دارد؛ اگر برابر بودند، بالاتر در فهرست اولویت دارد.'
+            ? 'ترتیب فهرست = ترتیب نمایش برای مشتری؛ نام نمایشی را شما می‌دهید و نام داخلی مقصد و پنل به مشتری نشان داده نمی‌شود.'
+            : 'هر فروش جدید با «روش توزیع» روی یکی از مقصدهای آماده ساخته می‌شود. ظرفیت هر مقصد بین همه بسته‌ها مشترک است.'
         }
       >
-        {f.panel_ids.length > 0 && (
+        {f.destination_ids.length > 0 && (
           <ol className="space-y-1.5">
-            {f.panel_ids.map((id: Json, i: Json) => {
-              const p = byId[id];
+            {f.destination_ids.map((id: Json, i: Json) => {
+              const d = byId[id];
+              const st = d ? stateOf(d) : null;
               return (
                 <li
                   key={id}
@@ -193,15 +202,15 @@ export function GroupDrawer({
                   <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-[var(--mb)] text-[11px] font-extrabold">
                     {num(i + 1)}
                   </span>
-                  <Dot s={hs(p)} />
+                  <Dot s={hs(d && panelById[d.panel_id])} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-bold">{p?.name || 'پنل حذف‌شده'}</div>
-                    <div className="text-[11px] text-[var(--mu)]">
-                      {p && !p.is_enabled ? 'غیرفعال · ' : ''}
-                      <span className={idx.panelStat(id).n ? '' : 'text-[var(--wn)]'}>
-                        {num(idx.panelStat(id).n)} سرور
-                      </span>
-                    </div>
+                    <div className="truncate text-sm font-bold">{d?.name || 'مقصد حذف‌شده'}</div>
+                    {d && (
+                      <div className="text-[11px] text-[var(--mu)]">
+                        {d.panel_name} · {num(free(d))} آزاد ·{' '}
+                        <span className={st?.ok ? '' : 'text-[var(--wn)]'}>{st?.label}</span>
+                      </div>
+                    )}
                   </div>
                   {f.selection_mode === 'manual' && (
                     <input
@@ -209,7 +218,7 @@ export function GroupDrawer({
                       className="inp !w-36 !py-1 !text-xs"
                       maxLength={80}
                       placeholder="نام نمایشی (مثلاً آلمان)"
-                      value={(f.member_labels as Rec)[id] || ''}
+                      value={(f.destination_labels as Rec)[id] || ''}
                       onChange={(e) => setLabel(id, e.target.value)}
                     />
                   )}
@@ -226,7 +235,7 @@ export function GroupDrawer({
                     type="button"
                     className="btn btn-g !px-1.5"
                     aria-label="پایین‌تر"
-                    disabled={i === f.panel_ids.length - 1}
+                    disabled={i === f.destination_ids.length - 1}
                     onClick={() => move(i, 1)}
                   >
                     <ArrowDown size={13} />
@@ -235,7 +244,7 @@ export function GroupDrawer({
                     type="button"
                     className="btn btn-g btn-d !px-1.5"
                     aria-label="حذف از بسته"
-                    onClick={() => toggleP(id)}
+                    onClick={() => toggleD(id)}
                   >
                     <X size={13} />
                   </button>
@@ -244,7 +253,7 @@ export function GroupDrawer({
             })}
           </ol>
         )}
-        {tried && err.panels && <p className="text-[11px] text-[var(--bd)]">{err.panels}</p>}
+        {tried && err.destinations && <p className="text-[11px] text-[var(--bd)]">{err.destinations}</p>}
         <div>
           <label className="relative block">
             <Search
@@ -252,35 +261,34 @@ export function GroupDrawer({
               className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[var(--mu)]"
             />
             <input
-              aria-label="جستجوی پنل"
+              aria-label="جستجوی مقصد"
               className="inp !pr-9"
-              placeholder="افزودن پنل… (جستجو)"
+              placeholder="افزودن مقصد… (نام مقصد یا پنل)"
               value={pq}
               onChange={(e) => setPq(e.target.value)}
             />
           </label>
           <div className="mt-2 max-h-48 space-y-1 overflow-y-auto">
-            {!panels.length ? (
+            {!destinations.length ? (
               <p className="p-4 text-center text-xs text-[var(--mu)]">
-                هنوز پنلی ساخته نشده؛ ابتدا از «پنل‌ها و سرورها» یک پنل اضافه کنید.
+                هنوز مقصدی ثبت نشده؛ ابتدا در «پنل‌ها» مقصدهای فروش را از گروه‌های پنل بسازید.
               </p>
             ) : !avail.length ? (
               <p className="p-3 text-center text-xs text-[var(--mu)]">
-                {pq ? 'پنلی پیدا نشد' : 'همه‌ی پنل‌ها به بسته اضافه شده‌اند'}
+                {pq ? 'مقصدی پیدا نشد' : 'همه‌ی مقصدها به بسته اضافه شده‌اند'}
               </p>
             ) : (
-              avail.map((p: Json) => (
+              avail.map((d: Json) => (
                 <button
-                  key={p.id}
+                  key={d.id}
                   type="button"
-                  onClick={() => toggleP(p.id)}
+                  onClick={() => toggleD(d.id)}
                   className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-right text-sm transition hover:bg-[var(--mb)]"
                 >
-                  <Dot s={hs(p)} />
-                  <span className="min-w-0 flex-1 truncate font-bold">{p.name}</span>
+                  <Dot s={hs(panelById[d.panel_id])} />
+                  <span className="min-w-0 flex-1 truncate font-bold">{d.name}</span>
                   <span className="text-[11px] text-[var(--mu)]">
-                    {!p.is_enabled ? 'غیرفعال · ' : ''}
-                    {num(idx.panelStat(p.id).n)} سرور
+                    {stateOf(d).ok ? `${num(free(d))} آزاد` : stateOf(d).label}
                   </span>
                   <Plus size={14} className="text-[var(--ac)]" />
                 </button>
@@ -288,17 +296,17 @@ export function GroupDrawer({
             )}
           </div>
         </div>
-        {noServer.length > 0 && (
+        {notReady.length > 0 && (
           <Warn>
-            برخی پنل‌های بسته هنوز سرور ندارند؛ تا سرور اضافه نشود اکانتی روی آن‌ها ساخته نمی‌شود.{' '}
-            <a className="underline" href={infraHref('panels', { id: noServer[0], add: 'server' })}>
-              افزودن سرور
+            {num(notReady.length)} مقصد این بسته فعلاً آماده فروش نیست و تا رفع مشکل، اکانتی روی آن‌ها ساخته نمی‌شود.{' '}
+            <a className="underline" href={infraHref('panels')}>
+              بررسی مقصدها
             </a>
           </Warn>
         )}
         {edit && (
           <p className="text-[11px] leading-5 text-[var(--mu)]">
-            حذف یا تغییر ترتیب پنل‌ها، آمار فروش پنل‌های باقی‌مانده را حفظ می‌کند.
+            حذف یا تغییر ترتیب مقصدها، آمار فروش مقصدهای باقی‌مانده را حفظ می‌کند.
           </p>
         )}
       </Section>
@@ -350,9 +358,9 @@ export function GroupDrawer({
                 <NumInput value={f.sales_limit} onChange={set('sales_limit')} placeholder="نامحدود" suffix="اکانت" />
               </Field>
             </Section>
-            <Section title="نحوه‌ی انتخاب پنل">
+            <Section title="نحوه‌ی انتخاب مقصد">
               <Segmented
-                label="نحوه‌ی انتخاب پنل"
+                label="نحوه‌ی انتخاب مقصد"
                 value={f.selection_mode}
                 onChange={set('selection_mode')}
                 options={Object.entries(MODES).map(([k, [t]]) => [k, t])}

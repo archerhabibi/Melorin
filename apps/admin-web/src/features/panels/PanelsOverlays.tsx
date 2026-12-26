@@ -39,7 +39,6 @@ export function PanelsOverlays({
           api={api}
           key={drawer}
           panel={drawer === 'add' ? null : editing}
-          groups={infra.groups.rows || []}
           idx={idx}
           onClose={() => setDrawer(null)}
           onSubmit={save}

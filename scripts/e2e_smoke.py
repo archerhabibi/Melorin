@@ -90,9 +90,10 @@ pid = r.json()["id"]
 r = c.post(
     f"{A}/admin/destinations",
     headers=adm,
-    json={"name": f"srv-{tag}", "panel_id": pid, "capacity": 100},
+    json={"name": f"dst-{tag}", "panel_id": pid, "capacity": 100},
 )
-check("create server", r.status_code in (200, 201), r.text)
+check("create destination", r.status_code in (200, 201), r.text)
+did = r.json()["id"]
 r = c.post(
     f"{A}/admin/products",
     headers=adm,
@@ -111,7 +112,7 @@ prod = r.json()["id"]
 r = c.post(
     f"{A}/admin/bundles",
     headers=adm,
-    json={"name": f"bundle-{tag}", "panel_ids": [pid]},
+    json={"name": f"bundle-{tag}", "destination_ids": [did]},
 )
 check("create sales bundle", r.status_code in (200, 201), r.text)
 gid = r.json()["id"]

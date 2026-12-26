@@ -60,13 +60,14 @@ def test_server_edit_never_resends_unchanged_fields():
 
 
 def test_group_membership_is_saved_with_the_field_the_api_reads():
-    """Regression: the panel form used to PATCH {panels: [...]}, which the API ignores (field is panel_ids)."""
+    """Regression: a form once PATCHed a field the API ignores. Membership is ``destination_ids``, saved by the bundle screen only."""
     schemas = read_source(Path(__file__).parents[2].joinpath("melorin", "modules", "admin", "schemas.py"))
-    update = schemas[schemas.index("class UpdateBundle") : schemas.index("class BundleMemberInput")]
-    assert "panel_ids" in update
-    infra = _ui("infra.tsx")
-    assert "JSON.stringify({panel_ids: panelIds})" in infra
-    assert "JSON.stringify({ panels:" not in _ui("PanelsView.tsx")
+    update = schemas[schemas.index("class UpdateBundle") : schemas.index("class UpdateBundleDestination")]
+    assert "destination_ids" in update and "panel_ids" not in update
+    screen = _ui("BundlesView.tsx")
+    assert "destination_ids" in screen and "destination_labels" in screen
+    for name in ("BundlesView.tsx", "infra.tsx", "PanelsView.tsx", "PanelDrawer.tsx"):
+        assert "panel_ids" not in _ui(name) and "member_labels" not in _ui(name), name
 
 
 def test_bundle_screen_manages_packages_through_bundle_endpoints():
@@ -74,6 +75,6 @@ def test_bundle_screen_manages_packages_through_bundle_endpoints():
     groups = (
         _ui("BundlesView.tsx") + _ui("bundles/BundleDrawer.tsx") + _ui("bundles/BundleParts.tsx") + _ui("bundles/BundlePackages.tsx")
     )  # split by T31 and the r22 pass
-    assert "/products/" in groups and "kind_label" in groups and "member_labels" in groups
+    assert "/products/" in groups and "kind_label" in groups and "destination_labels" in groups
     assert "default_bundle_id" not in groups
     assert "PRODUCT_DEFAULT_BUNDLE" in ROUTER and "/bundles/{bundle_id}/products" in ROUTER

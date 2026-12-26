@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { replaceHash } from '../../shared/location.ts';
 import { typedClient } from '../../api/api.ts';
 import { confirmDialog } from '../../shared/ui.tsx';
-import { clearParam, health, memberIds, saveGroupPanels, useHashParams, useInfra } from '../panel-operations/infra.tsx';
+import { clearParam, health, useHashParams, useInfra } from '../panel-operations/infra.tsx';
 import { InfraChain } from '../panel-operations/InfraChain.tsx';
 import { Empty, ErrorBar, Paginator, errText, num, removeEntity, useAlive } from '../../shared/kit.tsx';
 import { AlertTriangle, Plus, Server } from 'lucide-react';
@@ -142,8 +142,9 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
     await infra.reload();
   };
 
-  // One save = panel (+ first server on create) (+ group membership). Every step reports its own failure.
-  const save = async (payload: Json, withCheck: Json, { server, gids, was }: Json) => {
+  // One save = panel (+ first server on create). Every step reports its own failure.
+  // Which bundle sells a destination is decided on the bundle screen only.
+  const save = async (payload: Json, withCheck: Json, { server }: Json) => {
     const editing = drawer !== 'add';
     const client = typedClient(api.base);
     const {
@@ -171,16 +172,6 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
         notes.push(
           `ساخت سرور ناموفق بود (${await errText({ json: async () => serr }, 'خطا')}) — از «سرور جدید» اضافه کنید`,
         );
-    }
-    const toAdd = gids.filter((g: Json) => !was.includes(g)),
-      toDel = was.filter((g: Json) => !gids.includes(g));
-    for (const gid of [...toAdd, ...toDel]) {
-      const g = (infra.groups.rows || []).find((x) => x.id === gid);
-      if (!g || !id) continue;
-      const cur = memberIds(g),
-        next = toAdd.includes(gid) ? [...cur.filter((x: Json) => x !== id), id] : cur.filter((x: Json) => x !== id);
-      const m = await saveGroupPanels(infra.call, g, next);
-      if (m) notes.push(`«${g.name}»: ${m}`);
     }
     setDrawer(null);
     toast(
@@ -315,10 +306,17 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
   const counts = useMemo(() => countPanels(rows || []), [rows]);
   const cap = useMemo(() => capacityOf(allServers, idx), [allServers, idx]);
   const group: Json = groupF ? idx.groupById.get(groupF) : null;
-  const groupPanels = useMemo(() => (group ? new Set(memberIds(group)) : null), [group]);
+  const groupPanels = useMemo(
+    () => (group ? new Set(idx.membersOf(group).map((s: Json) => s.panel_id)) : null),
+    [group, idx],
+  );
   const productObj = productF ? (infra.products.rows || []).find((x) => x.code === productF) : null;
   const productPanels = productObj
-    ? new Set((idx.groupsByProduct.get(productObj.id) || []).flatMap((g: Json) => memberIds(g)))
+    ? new Set(
+        (idx.groupsByProduct.get(productObj.id) || [])
+          .flatMap((g: Json) => idx.membersOf(g))
+          .map((s: Json) => s.panel_id),
+      )
     : null;
   const serversOf = (p: Json) => idx.serversByPanel.get(p.id) || [];
   const filtered = useMemo(

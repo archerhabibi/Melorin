@@ -99,9 +99,9 @@ export default function InfraHealthView({ api, toast }: { api?: Json; toast: Toa
   const noServerPanels = pRows.filter((p) => !sRows.some((s) => s.panel_id === p.id));
   const disabledServers = sRows.filter((s) => !s.is_enabled);
   const orphanServers = sRows.filter((s) => !pRows.some((p) => p.id === s.panel_id));
-  const emptyGroups = gRows.filter((g) => !(g.panels || []).length);
+  const emptyGroups = gRows.filter((g) => !(g.destinations || []).length);
   // A product is "without server" when the allocation core finds no live server for it
-  // (product → group → panels → server, incl. a server's optional product allow-list).
+  // (product → bundle → its destinations).
   const unusedProducts = prRows.filter((pr) => pr.is_active && !idx.reach(pr).ok);
 
   const totalIssues = [

@@ -2,6 +2,7 @@
 the package's CURRENT price inside the original bundle, and after renewal the account shows exactly the package's time
 and volume (usage back to zero). Everything runs through ``orders.create_order`` / ``vpn.provision_order``."""
 
+import uuid
 import datetime as dt
 import itertools
 import types
@@ -21,7 +22,7 @@ from melorin.modules.catalog import allocation
 from melorin.modules.vpn_accounts import renewal
 from melorin.modules.orders import provisioning as vpn
 from melorin.modules.panel_integrations.adapters.base import ErrorKind, PanelAccount, PanelError
-from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct
+from melorin.kernel.models.bundles import Bundle, BundleDestination, BundleProduct
 from melorin.kernel.models.vpn import Panel, Destination, VpnAccount
 from melorin.modules.wallet import service as wallet
 
@@ -103,9 +104,9 @@ async def _world(s, *, expired_days_ago=3, status="expired", funds=50_000, store
     panel = Panel(name="p1", kind="mock", base_url="http://x", is_enabled=True, health_status="healthy")
     s.add_all([bundle, panel])
     await s.flush()
-    destination = Destination(name="srv", panel_id=panel.id)
+    destination = Destination(id=uuid.uuid4(), name="srv", panel_id=panel.id)
     bp = BundleProduct(bundle_id=bundle.id, product_id=product.id, is_listed=True, sort=0)
-    s.add_all([BundleMember(bundle_id=bundle.id, panel_id=panel.id, sort=0), destination, bp])
+    s.add_all([BundleDestination(bundle_id=bundle.id, destination_id=destination.id, sort=0), destination, bp])
     for p in (product, other):
         s.add(
             StoreProduct(

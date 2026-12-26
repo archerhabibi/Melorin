@@ -16,8 +16,8 @@ P1, P2, P3 = (str(uuid.uuid4()) for _ in range(3))
 PAN1, PAN2 = str(uuid.uuid4()), str(uuid.uuid4())
 
 
-def bundle(pid, name, kind="direct", sel="automatic", naming="automatic", panels=()):
-    return {"id": pid, "name": name, "kind_label": kind, "selection_mode": sel, "naming_mode": naming, "panels": list(panels)}
+def bundle(pid, name, kind="direct", sel="automatic", naming="automatic", destinations=()):
+    return {"id": pid, "name": name, "kind_label": kind, "selection_mode": sel, "naming_mode": naming, "destinations": list(destinations)}
 
 
 class Fake:
@@ -152,19 +152,19 @@ def test_multiple_bundles_show_kind_badges_and_pick_loads_packages(bot):
 
 def test_manual_bundle_shows_labels_never_panel_names(bot):
     _, r, fake = bot
-    fake.bundles = [bundle(P1, "Alpha", sel="manual", panels=[{"id": PAN1, "label": "آلمان"}, {"id": PAN2, "label": "هلند"}])]
-    fake.bundles[0]["panels"][0]["name"] = "SECRET-PANEL-NAME"
+    fake.bundles = [bundle(P1, "Alpha", sel="manual", destinations=[{"id": PAN1, "label": "آلمان"}, {"id": PAN2, "label": "هلند"}])]
+    fake.bundles[0]["destinations"][0]["name"] = "SECRET-PANEL-NAME"
     send(r, "menu:plans")
     e = fake.edits[-1]
     assert "📍 یکی از گزینه‌ها را انتخاب کنید:" in e["text"]
     assert "آلمان" in texts(e) and "هلند" in texts(e)
     assert "SECRET" not in json.dumps(e, ensure_ascii=False) and "پنل" not in json.dumps(e, ensure_ascii=False)
-    send(r, f"pnl:{PAN2}")
+    send(r, f"dst:{PAN2}")
     send(r, f"plan:{PID}")
     send(r, f"buy:{PID}")
     body = fake.last("/orders")
-    assert body["bundle_id"] == P1 and body["selected_panel_id"] == PAN2 and "account_name" not in body
-    assert fake.last("/quote")["selected_panel_id"] == PAN2
+    assert body["bundle_id"] == P1 and body["selected_destination_id"] == PAN2 and "account_name" not in body
+    assert fake.last("/quote")["selected_destination_id"] == PAN2
 
 
 def test_custom_bundle_asks_and_validates_name_then_sends_account_name(bot):
@@ -183,7 +183,7 @@ def test_custom_bundle_asks_and_validates_name_then_sends_account_name(bot):
     send(r, f"buy:{PID}")
     body = fake.last("/orders")
     assert body["account_name"] == "myusername" and body["bundle_id"] == P1 and body["kind"] == "purchase"
-    assert "selected_panel_id" not in body
+    assert "selected_destination_id" not in body
 
 
 def test_automatic_bundle_sends_no_account_name_and_coupon_keeps_flow(bot):
@@ -213,8 +213,8 @@ def test_new_purchase_resets_flow(bot):
 
 def test_callback_data_fits_telegram_limit(bot):
     _, r, fake = bot
-    fake.bundles = [bundle(P1, "Alpha", sel="manual", naming="custom", panels=[{"id": PAN1, "label": "x"}]), bundle(P2, "Beta")]
-    for step in ("menu:plans", f"bundle:{P1}", f"pnl:{PAN1}", f"plan:{PID}"):
+    fake.bundles = [bundle(P1, "Alpha", sel="manual", naming="custom", destinations=[{"id": PAN1, "label": "x"}]), bundle(P2, "Beta")]
+    for step in ("menu:plans", f"bundle:{P1}", f"dst:{PAN1}", f"plan:{PID}"):
         send(r, step)
     send(r, text="alice")
     send(r, f"cpn:{PID}")

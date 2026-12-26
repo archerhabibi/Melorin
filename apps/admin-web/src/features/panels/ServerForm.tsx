@@ -176,7 +176,7 @@ export function ServerForm({
     { is_enabled: server ? server.is_enabled : true, capacity: cap, active_accounts: active },
     panel,
   );
-  const groups = panel ? idx.groupsByPanel.get(panel.id) || [] : [];
+  const groups = edit ? idx.groupsByDestination.get(server.id) || [] : [];
 
   return (
     <Drawer
@@ -375,7 +375,7 @@ export function ServerForm({
           <span className={`badge b-${st.tone}`}>{st.label}</span>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-bold text-[var(--mu)]">بسته‌های این پنل:</span>
+          <span className="font-bold text-[var(--mu)]">بسته‌های این مقصد:</span>
           {groups.length ? (
             groups.map((g: Json) => (
               <RelChip key={g.id} to="bundles" params={{ q: g.name }} tone="wn" Icon={Layers} dim={!g.is_enabled}>
@@ -383,7 +383,7 @@ export function ServerForm({
               </RelChip>
             ))
           ) : (
-            <span className="text-[var(--mu)]">هیچ — تا عضو یک بسته نشود چیزی روی آن ساخته نمی‌شود</span>
+            <span className="text-[var(--mu)]">هیچ — تا در «بسته‌های فروش» به یک بسته اضافه نشود فروخته نمی‌شود</span>
           )}
         </div>
         {panel && panel.health_status !== 'healthy' && (

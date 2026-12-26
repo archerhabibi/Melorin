@@ -36,7 +36,7 @@ const LinkAccountsSection = lazy(() => import('./LinkAccountsSection.tsx'));
 export default function App() {
   const [active, setActive] = useState('Orbit');
   const [notice, setNotice] = useState('');
-  const [panelId, setPanelId] = useState('');
+  const [pickedDestinationId, setDestinationId] = useState('');
   const [accountName, setAccountName] = useState('');
   const [accessToken, setAccessToken] = useState(() => getAccessToken());
   const [modal, setModal] = useState('');
@@ -186,8 +186,11 @@ export default function App() {
   const bundle = bundles.find((x: Json) => x.id === bundleId);
   const manual = bundle?.selection_mode === 'manual';
   const customName = bundle?.naming_mode === 'custom';
-  const panelLabel = bundle?.panels?.find((x: Json) => x.id === panelId)?.label;
-  const bundleBody = () => ({ bundle_id: bundleId, ...(manual ? { selected_panel_id: panelId } : {}) });
+  // With a single possible destination there is nothing to choose: it is taken without asking.
+  const choices: Json[] = bundle?.destinations || [];
+  const destinationId = choices.length === 1 ? choices[0].id : pickedDestinationId;
+  const destinationLabel = choices.find((x: Json) => x.id === destinationId)?.label;
+  const bundleBody = () => ({ bundle_id: bundleId, ...(manual ? { selected_destination_id: destinationId } : {}) });
   async function buySelected() {
     const { response, order } = await submitOrder({
       coreFetch,
@@ -330,7 +333,7 @@ export default function App() {
   }, []);
   const pickBundle = (id: Json) => {
     setBundleId(id);
-    setPanelId('');
+    setDestinationId('');
     setSelectedQuote(null);
     setActive('');
   };
@@ -342,7 +345,7 @@ export default function App() {
       setNotice('برای خرید وارد شوید');
       return;
     }
-    if (!bundleId || (manual && !panelId)) {
+    if (!bundleId || (manual && !destinationId)) {
       setNotice('ابتدا بسته فروش و گزینه را انتخاب کنید');
       return;
     }
@@ -433,8 +436,8 @@ export default function App() {
               pkgLoading={pkgLoading}
               manual={manual}
               customName={customName}
-              panelId={panelId}
-              setPanelId={setPanelId}
+              destinationId={destinationId}
+              setDestinationId={setDestinationId}
               accountName={accountName}
               setAccountName={setAccountName}
               active={active}
@@ -538,7 +541,7 @@ export default function App() {
             <CheckoutDialog
               active={active}
               bundle={bundle}
-              panelLabel={panelLabel}
+              destinationLabel={destinationLabel}
               customName={customName}
               accountName={accountName}
               selectedQuote={selectedQuote}

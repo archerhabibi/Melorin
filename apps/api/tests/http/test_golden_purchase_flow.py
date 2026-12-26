@@ -17,7 +17,7 @@ from _db import make_product, pg_url
 from _http import PASSWORD, add_user, api_client
 from melorin.core import codes
 from melorin.kernel.models.catalog import StoreProduct
-from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct
+from melorin.kernel.models.bundles import Bundle, BundleDestination, BundleProduct
 from melorin.kernel.models.payments import Payment
 from melorin.kernel.models.stores import StorePaymentConfiguration
 from melorin.kernel.models.vpn import Panel, Destination
@@ -98,10 +98,9 @@ async def test_signup_topup_purchase_and_provisioning_end_to_end(world):
             panel = Panel(name="P1", kind="mock", base_url="http://x", is_enabled=True, health_status="healthy")
             s.add_all([group, panel])
             await s.flush()
-            s.add_all(
-                [BundleMember(bundle_id=group.id, panel_id=panel.id, sort=0), BundleProduct(bundle_id=group.id, product_id=product.id)]
-            )
-            s.add(Destination(name="S1", panel_id=panel.id))
+            s.add_all([BundleProduct(bundle_id=group.id, product_id=product.id)])
+            destination = Destination(id=uuid.uuid4(), name="S1", panel_id=panel.id)
+            s.add_all([destination, BundleDestination(bundle_id=group.id, destination_id=destination.id, sort=0)])
             s.add(StoreProduct(store_id=main.id, product_id=product.id, is_enabled=True))
             s.add(StorePaymentConfiguration(store_id=main.id, provider="golden_gw", is_enabled=True, public_config={}))
             await s.commit()

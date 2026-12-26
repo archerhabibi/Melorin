@@ -5,7 +5,7 @@ from melorin.modules.catalog.allocation import placement_snapshot
 
 
 def _snapshot(health):
-    order = types.SimpleNamespace(bundle_id=None, selected_panel_id=None)
+    order = types.SimpleNamespace(bundle_id=None, selected_destination_id=None)
     panel = types.SimpleNamespace(id=uuid.uuid4(), name="PG", kind="pasarguard", config={"group_ids": [2], "api_key": "secret"})
     destination = types.SimpleNamespace(id=uuid.uuid4(), name="main", target=None, destination_health=health)
     return placement_snapshot(order=order, group=None, panel=panel, destination=destination, remote_ref=None)

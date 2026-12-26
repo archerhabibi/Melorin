@@ -28,7 +28,7 @@ insert into alembic_version values ('0001_initial_baseline');
 -- the tables of revision 0001 exactly as the baseline builds them (minus the foreign keys to tables this seed does not have): a restored 0001
 -- backup is upgraded to head, and migration 0002 needs backup_runs, migration 0003 needs tickets, migration 0004 needs stores,
 -- migration 0005 needs orders, migration 0006 needs servers and the two columns (with their keys and indexes) that point at it,
--- migration 0007 reads panels.kind and each slot's target
+-- migration 0007 reads panels.kind and each slot's target, migration 0008 moves bundle_members and orders.selected_panel_id
 create table backup_runs (
   status varchar(20) not null, location varchar(300), size bigint, details text,
   target varchar(12) not null default 'melorin', id uuid primary key, created_at timestamptz not null default now()
@@ -46,8 +46,17 @@ create table servers (
   target json, created_at timestamptz not null default now()
 );
 create index ix_servers_panel_id on servers (panel_id);
+create table bundles (id uuid constraint pk_bundles primary key);
+create table bundle_members (
+  bundle_id uuid not null constraint fk_bundle_members_bundle_id_bundles references bundles (id) on delete cascade,
+  panel_id uuid not null constraint fk_bundle_members_panel_id_panels references panels (id),
+  is_enabled boolean not null, sales_limit integer, sold_count integer not null, sort integer not null, label varchar(80),
+  id uuid constraint pk_bundle_members primary key,
+  updated_at timestamptz not null default now(), created_at timestamptz not null default now()
+);
 create table orders (
   id uuid primary key,
+  selected_panel_id uuid constraint fk_orders_selected_panel_id_panels references panels (id),
   allocated_server_id uuid constraint fk_orders_allocated_server_id_servers references servers (id)
 );
 create table vpn_accounts (

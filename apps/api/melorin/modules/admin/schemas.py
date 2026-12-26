@@ -114,8 +114,8 @@ class CreateBundle(BaseModel):
     is_enabled: bool = True
     reseller_enabled: bool = True
     sales_limit: int | None = Field(default=None, gt=0, le=MAX_COUNT)
-    panel_ids: list[uuid.UUID] = Field(default_factory=list)
-    member_labels: dict[uuid.UUID, str] = Field(default_factory=dict)  # panel_id -> what the customer sees (manual bundles)
+    destination_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
+    destination_labels: dict[uuid.UUID, str] = Field(default_factory=dict)  # destination id -> what the customer sees (manual)
 
 
 class UpdateBundle(BaseModel):
@@ -127,15 +127,16 @@ class UpdateBundle(BaseModel):
     is_enabled: bool | None = None
     reseller_enabled: bool | None = None
     sales_limit: int | None = Field(default=None, gt=0, le=MAX_COUNT)
-    panel_ids: list[uuid.UUID] | None = None
-    member_labels: dict[uuid.UUID, str] | None = None
+    destination_ids: list[uuid.UUID] | None = Field(default=None, max_length=500)
+    destination_labels: dict[uuid.UUID, str] | None = None
 
 
-class BundleMemberInput(BaseModel):
-    panel_id: uuid.UUID
-    is_enabled: bool = True
-    sales_limit: int | None = Field(default=None, gt=0)
-    sort: int = 0
+class UpdateBundleDestination(BaseModel):
+    """One destination INSIDE one bundle. Only the fields sent are changed; other bundles are never affected."""
+
+    is_enabled: bool | None = None
+    sales_limit: int | None = Field(default=None, gt=0, le=MAX_COUNT)  # explicit null = no limit
+    label: str | None = Field(default=None, max_length=80)
 
 
 class CreateDestination(BaseModel):

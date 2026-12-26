@@ -114,7 +114,7 @@ def test_panel_total_is_trusted_only_for_a_single_group_target():
 def _cand(**kw) -> Candidate:
     base = dict(
         destination_id=uuid.uuid4(), destination_name="s", panel_id=uuid.uuid4(), panel_name="p", destination_enabled=True, panel_enabled=True,
-        panel_healthy=True, allow_test=True, capacity=10, active_on_destination=0, active_on_panel=0,
+        panel_healthy=True, allow_test=True, capacity=10, active_on_destination=0,
     )  # fmt: skip
     return Candidate(**{**base, **kw})
 
@@ -122,14 +122,14 @@ def _cand(**kw) -> Candidate:
 def test_unsellable_destination_leaves_selection_with_its_reason_and_others_still_sell():
     bad = _cand(destination_name="bad", destination_sellable=False, destination_reason="گروه روی پنل غیرفعال است")
     good = _cand(destination_name="good")
-    chosen, reasons = select_allocation([bad, good], product_code="P", is_test=False)
+    chosen, reasons = select_allocation([bad, good], is_test=False)
     assert chosen is good and any("bad" in r and "قابل فروش نیست" in r and "غیرفعال" in r for r in reasons)
-    none, reasons = select_allocation([bad], product_code="P", is_test=False)
+    none, reasons = select_allocation([bad], is_test=False)
     assert none is None and reasons
 
 
 def test_default_candidate_is_sellable_so_existing_data_behaves_as_before():
-    chosen, _ = select_allocation([_cand()], product_code="P", is_test=False)
+    chosen, _ = select_allocation([_cand()], is_test=False)
     assert chosen is not None
 
 

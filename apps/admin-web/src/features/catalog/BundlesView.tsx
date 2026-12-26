@@ -22,7 +22,7 @@ import { GroupDrawer } from './bundles/BundleDrawer.tsx';
 import UnassignedProducts from './UnassignedProducts.tsx';
 import type { Json, Rec, Toast } from '../../shared/types.ts';
 
-// A sales bundle is a SALES BUNDLE (بسته فروش): panels + connection kind + the packages it sells, each with
+// A sales bundle (بسته فروش): destinations + connection kind + the packages it sells, each with
 // its own price. Customers pick a bundle, so the bundle is the only way an account gets sold; there is no
 // bundle-less route. Selection / naming / reseller policy are advanced options: most bundles never change them.
 export default function BundlesView({ api, toast }: { api?: Json; toast: Toast }) {
@@ -93,8 +93,10 @@ export default function BundlesView({ api, toast }: { api?: Json; toast: Toast }
   const editing = drawer && drawer !== 'add' ? (rows || []).find((g) => g.id === drawer) : null;
 
   const save = async (f: Json, group: Json) => {
-    const labels = Object.fromEntries(f.panel_ids.map((id: Json) => [id, (f.member_labels[id] || '').trim()]));
-    const same = group && JSON.stringify(memberIds(group)) === JSON.stringify(f.panel_ids);
+    const labels = Object.fromEntries(
+      f.destination_ids.map((id: Json) => [id, (f.destination_labels[id] || '').trim()]),
+    );
+    const same = group && JSON.stringify(memberIds(group)) === JSON.stringify(f.destination_ids);
     const body = {
       name: f.name,
       selection_mode: f.selection_mode,
@@ -104,8 +106,8 @@ export default function BundlesView({ api, toast }: { api?: Json; toast: Toast }
       is_enabled: f.is_enabled,
       reseller_enabled: f.reseller_enabled,
       sales_limit: f.sales_limit,
-      member_labels: labels,
-      ...(group ? (same ? {} : { panel_ids: f.panel_ids }) : { panel_ids: f.panel_ids }),
+      destination_labels: labels,
+      ...(group && same ? {} : { destination_ids: f.destination_ids }),
     };
     const r = await call(group ? `${API}/${group.id}` : API, {
       method: group ? 'PATCH' : 'POST',
@@ -130,7 +132,7 @@ export default function BundlesView({ api, toast }: { api?: Json; toast: Toast }
       title: 'حذف بسته فروش',
       help: { slug: 'bundles', anchor: 'delete-bundle' },
       done: `«${g.name}» حذف شد`,
-      message: `«${g.name}» برای همیشه حذف شود؟ فقط خودِ بسته و اتصالش به فروشگاه‌ها پاک می‌شود؛ پنل‌های عضو دست‌نخورده می‌مانند. اگر بستهِ پیش‌فرضِ یک محصول باشد یا سفارشی از آن ساخته شده باشد، حذف انجام نمی‌شود.`,
+      message: `«${g.name}» برای همیشه حذف شود؟ فقط خودِ بسته و اتصالش به فروشگاه‌ها پاک می‌شود؛ مقصدهای عضو دست‌نخورده می‌مانند. اگر بستهِ پیش‌فرضِ یک محصول باشد یا سفارشی از آن ساخته شده باشد، حذف انجام نمی‌شود.`,
     });
     if (alive.current)
       setBusy((s) => {
@@ -279,7 +281,7 @@ export default function BundlesView({ api, toast }: { api?: Json; toast: Toast }
           text={
             counts.all
               ? 'جستجو یا فیلتر را تغییر دهید.'
-              : 'بدون بسته هیچ اکانتی فروخته نمی‌شود. اولین بسته را بسازید، پنل‌ها و پکیج‌هایش را اضافه کنید.'
+              : 'بدون بسته هیچ اکانتی فروخته نمی‌شود. اولین بسته را بسازید، مقصدها و پکیج‌هایش را اضافه کنید.'
           }
         >
           {!counts.all && (
@@ -329,8 +331,8 @@ export default function BundlesView({ api, toast }: { api?: Json; toast: Toast }
           key={drawer}
           group={editing}
           panels={panels}
+          destinations={infra.servers.rows || []}
           products={products}
-          idx={idx}
           hasResellers={hasResellers}
           resellerStores={(storesQ.rows || []).filter((x) => x.kind === 'reseller')}
           call={call}
