@@ -2,7 +2,6 @@
 
 import datetime as dt
 import importlib.util
-import types
 import uuid
 from pathlib import Path
 
@@ -12,7 +11,9 @@ from sqlalchemy import select
 from _db import open_session
 from melorin.kernel.models.bundles import Bundle, BundleDestination, BundleProduct
 from melorin.kernel.models.catalog import Product
+from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order
+from melorin.kernel.models.stores import Store
 from melorin.kernel.models.vpn import Panel, Destination, VpnAccount
 from melorin.modules.catalog.allocation import resolve_allocation
 from melorin.modules.orders import provisioning as vpn
@@ -39,7 +40,9 @@ async def _pool(s, *, targets=4, balancing="round_robin", capacity=500):
             remote_target_id=str(10 + i),
             capacity_source="melorin",  # these tests are about the rotation over Melorin's own accounts, not the panel's count
         )
-        s.add_all([srv, BundleDestination(bundle_id=group.id, destination_id=srv.id, sort=0)])
+        s.add(srv)
+        await s.flush()  # the membership row references it
+        s.add(BundleDestination(bundle_id=group.id, destination_id=srv.id, sort=0))
         destinations.append(srv)
     product = Product(code="10", name="p", duration_days=30, traffic_gb=10, main_price=1, reseller_price=1, default_bundle_id=group.id)
     s.add(product)
@@ -49,10 +52,16 @@ async def _pool(s, *, targets=4, balancing="round_robin", capacity=500):
     return group, panel, destinations, product
 
 
-def _order(group, **kw):
-    return types.SimpleNamespace(
-        id=uuid.uuid4(), bundle_id=group.id, selected_destination_id=None, store_id=None, kind="purchase", destination_id=None, **kw
-    )
+async def _order(s, group, product):
+    """A real order of ``group``: the place reserved for it has a foreign key to it (PostgreSQL checks it, SQLite does not)."""
+    from _db import make_order, make_store, make_user
+
+    store = await s.scalar(select(Store).limit(1)) or await make_store(s)
+    user = await s.scalar(select(User).limit(1)) or await make_user(s)
+    order = await make_order(s, user=user, store=store, product=product, total=1, status="paid")
+    order.bundle_id = group.id
+    await s.flush()
+    return order
 
 
 async def _sell(s, group, product, n):
@@ -63,7 +72,7 @@ async def _sell(s, group, product, n):
     host = await make_order(s, user=user, store=store, product=product, total=1, status="paid", number="HOST")
     picked = []
     for _ in range(n):
-        destination, panel, _g = await resolve_allocation(s, _order(group), product)
+        destination, panel, _g = await resolve_allocation(s, await _order(s, group, product), product)
         s.add(
             VpnAccount(
                 user_id=user.id,
@@ -106,7 +115,7 @@ async def test_round_robin_without_account_rows_still_rotates():
         group, _p, destinations, product = await _pool(s)
         picked = []
         for _ in range(8):
-            destination, _panel, _g = await resolve_allocation(s, _order(group), product)
+            destination, _panel, _g = await resolve_allocation(s, await _order(s, group, product), product)
             picked.append(destination.id)
         assert [picked.count(x.id) for x in destinations] == [2, 2, 2, 2]
         assert picked[:4] == picked[4:]  # the same cycle repeats
@@ -115,7 +124,7 @@ async def test_round_robin_without_account_rows_still_rotates():
 async def test_a_retry_reuses_the_pinned_destination_and_does_not_spend_a_turn():
     async with open_session() as s:
         group, _p, destinations, product = await _pool(s)
-        order = _order(group)
+        order = await _order(s, group, product)
         first, _panel, _g = await resolve_allocation(s, order, product)
         stamp = first.last_assigned_at
         assert order.destination_id == first.id
@@ -123,7 +132,7 @@ async def test_a_retry_reuses_the_pinned_destination_and_does_not_spend_a_turn()
             again, _panel, _g = await resolve_allocation(s, order, product)
             assert again.id == first.id
         assert first.last_assigned_at == stamp
-        nxt, _panel, _g = await resolve_allocation(s, _order(group), product)
+        nxt, _panel, _g = await resolve_allocation(s, await _order(s, group, product), product)
         assert nxt.id != first.id  # the retries did not waste the turn: the next order moves on
 
 
@@ -133,14 +142,14 @@ async def test_a_full_or_disabled_destination_leaves_the_rotation():
         destinations[0].capacity = 0
         destinations[1].is_enabled = False
         await s.flush()
-        picked = {(await resolve_allocation(s, _order(group), product))[0].id for _ in range(6)}
+        picked = {(await resolve_allocation(s, await _order(s, group, product), product))[0].id for _ in range(6)}
         assert picked == {destinations[2].id, destinations[3].id}
 
 
 async def test_fill_first_sticks_to_the_first_destination_until_it_is_full():
     async with open_session() as s:
         group, _p, destinations, product = await _pool(s, balancing="fill_first")
-        picked = {(await resolve_allocation(s, _order(group), product))[0].id for _ in range(5)}
+        picked = {(await resolve_allocation(s, await _order(s, group, product), product))[0].id for _ in range(5)}
         assert len(picked) == 1
         for srv in destinations:
             await s.refresh(srv)
@@ -153,7 +162,7 @@ async def test_no_destination_available_is_a_clear_error():
             srv.is_enabled = False
         await s.flush()
         with pytest.raises(PanelError) as exc:
-            await resolve_allocation(s, _order(group), product)
+            await resolve_allocation(s, await _order(s, group, product), product)
         assert "no healthy compatible destination" in exc.value.message
 
 
@@ -161,7 +170,9 @@ async def test_three_renewals_stay_on_the_original_destination_and_never_allocat
     async with open_session() as s:
         w = await _world(s)
         other = Destination(id=uuid.uuid4(), name="C", panel_id=w["panel"].id)  # an empty destination a new sale would prefer
-        s.add_all([other, BundleDestination(bundle_id=w["order"].bundle_id, destination_id=other.id, sort=1)])
+        s.add(other)
+        await s.flush()  # the membership row references it
+        s.add(BundleDestination(bundle_id=w["order"].bundle_id, destination_id=other.id, sort=1))
         await s.commit()
         panel_factory(ScriptedPanel())
         await vpn.provision_order(s, w["order"].id)

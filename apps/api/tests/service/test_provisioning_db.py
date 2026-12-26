@@ -88,6 +88,7 @@ async def _world(s, *, order_status="paid", balance=2_000):
     s.add(BundleProduct(bundle_id=group.id, product_id=product.id))
     destination = Destination(id=uuid.uuid4(), name="S1", panel_id=panel.id)
     s.add(destination)
+    await s.flush()  # the membership row references it
     s.add(BundleDestination(bundle_id=group.id, destination_id=destination.id, sort=0))
     w = await wallet.get_wallet(s, user.id, store.id)
     await wallet.post(

@@ -553,10 +553,11 @@ async def _catalog(maker, store, *, cost=20000, main_price=30000):
         s.add_all([product, bundle, panel])
         await s.flush()
         srv_id = uuid.uuid4()
+        s.add(Destination(id=srv_id, name="srv", panel_id=panel.id))
+        await s.flush()  # the membership row references it
         s.add_all(
             [
                 BundleDestination(bundle_id=bundle.id, destination_id=srv_id, sort=0),
-                Destination(id=srv_id, name="srv", panel_id=panel.id),
                 BundleProduct(bundle_id=bundle.id, product_id=product.id, reseller_price=cost, is_listed=True),
                 StoreProduct(store_id=store.id, product_id=product.id, is_enabled=True, is_listed=True),
             ]

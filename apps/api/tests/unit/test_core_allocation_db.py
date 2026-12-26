@@ -52,6 +52,7 @@ async def make_group(s, *, mode="automatic", enabled=True, panels=(("P1", "healt
     for sname, pname, kw in destinations:
         destination = Destination(id=uuid.uuid4(), name=sname, panel_id=by_name[pname].id, **kw)
         s.add(destination)
+        await s.flush()  # the membership row references it
         s.add(BundleDestination(bundle_id=group.id, destination_id=destination.id, sort=order.index(pname)))
         by_name[sname] = destination
     await s.flush()

@@ -61,7 +61,9 @@ async def _setup(s, *, debt_limit, customer_funds=100_000, credit=0):
     s.add(panel)
     await s.flush()
     destination = Destination(id=uuid.uuid4(), name="srv", panel_id=panel.id)
-    s.add_all([BundleDestination(bundle_id=bundle.id, destination_id=destination.id, sort=0), destination])
+    s.add(destination)
+    await s.flush()  # no relationship() orders the two inserts, and PostgreSQL checks the key
+    s.add(BundleDestination(bundle_id=bundle.id, destination_id=destination.id, sort=0))
     s.add(BundleProduct(bundle_id=bundle.id, product_id=product.id, is_listed=True, sort=0))
     s.add(StoreProduct(store_id=reseller.id, product_id=product.id, is_enabled=True, is_listed=True, customer_price=25_000))
     membership = StoreMembership(store_id=reseller.id, user_id=customer.id, role="customer", status="active")

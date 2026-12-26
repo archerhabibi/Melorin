@@ -100,7 +100,9 @@ async def test_signup_topup_purchase_and_provisioning_end_to_end(world):
             await s.flush()
             s.add_all([BundleProduct(bundle_id=group.id, product_id=product.id)])
             destination = Destination(id=uuid.uuid4(), name="S1", panel_id=panel.id)
-            s.add_all([destination, BundleDestination(bundle_id=group.id, destination_id=destination.id, sort=0)])
+            s.add(destination)
+            await s.flush()  # the membership row references it
+            s.add(BundleDestination(bundle_id=group.id, destination_id=destination.id, sort=0))
             s.add(StoreProduct(store_id=main.id, product_id=product.id, is_enabled=True))
             s.add(StorePaymentConfiguration(store_id=main.id, provider="golden_gw", is_enabled=True, public_config={}))
             await s.commit()
