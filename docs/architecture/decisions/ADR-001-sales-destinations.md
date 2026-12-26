@@ -41,7 +41,7 @@ value is null today only because the one existing slot inherits all groups. It h
    option the server accepts no selection. **Automatic** bundles refuse a selection.
 10. A bundle is offered only while it has at least one eligible destination.
 
-## Migration 0006
+## Migrations 0006–0009 (details: ../../implementation/sales-destination-migration-plan.md)
 1. Rename `servers` -> `destinations`; add identity and remote-usage columns.
 2. Backfill identity from an explicit single target; anything else becomes `legacy` (no guessing). Duplicates: the oldest keeps the identity.
 3. `vpn_accounts.server_id` and `orders.allocated_server_id` -> `destination_id`; `orders.selected_panel_id` -> `selected_destination_id`.
