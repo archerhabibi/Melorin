@@ -1,0 +1,57 @@
+# ADR-001: Panel / Destination / Bundle
+
+Status: accepted (owner decision, 2026-12-26). Branch: `refactor/sales-destination-architecture-r1`.
+
+## Context (v0.5.0)
+- `bundle_members` links a bundle to a **panel**; every server of that panel is sellable through the bundle.
+- `servers.target = NULL` inherits every group in `panels.config.group_ids`; capacity of a multi-group slot cannot be read from the panel.
+- A destination is chosen by the worker **after** payment (`resolve_allocation`). An automatic bundle with no member passes checkout.
+- Nothing reserves capacity; two paid orders can compete for the last place.
+
+Verified on the test install (2026-12-26, read only): the PasarGuard panel lists 48 groups and returns an integer
+`total_users` for every one of them, so `capacity_source=panel` is workable for single-group destinations. The stored
+value is null today only because the one existing slot inherits all groups. It has no user templates.
+
+## Decisions
+1. **Panel** is only the technical connection (URL, kind, credentials, health).
+2. **Destination** replaces Server (table, keys, classes, API). Pre-release, so no compatibility layer.
+   Identity is `(panel_id, target_type, remote_target_id)`, unique.
+   - PasarGuard: exactly one `group` or one `template`. Sanaei: exactly one `inbound`.
+   - Providers without selectable targets (`upstream_bot`, `mock`) need no canonical target.
+   - `legacy`: inherited or multi-target rows from before this change. Never sellable where the provider requires a target;
+     existing accounts stay linked and renew as before.
+   - Access to several groups at once is expressed as a PasarGuard user template (one remote object).
+3. **BundleDestination** replaces BundleMember. It holds membership, order, label and a per-bundle sales limit, never capacity.
+4. **BundleProduct** and bundle naming/selection policy stay on the bundle side (unchanged).
+5. **Capacity** is counted once per destination, whatever the number of bundles.
+   - `held` = reservations not yet turned into an account; `local` = Melorin accounts that occupy a place.
+   - `capacity_source=panel`: `max(local, remote + local accounts created after the reading) + held`.
+     A missing or stale reading (older than 10 minutes) is **not sellable**, never "empty".
+   - `capacity_source=melorin`: `local + held`. The explicit choice where the panel cannot count (template, inbound).
+6. **Reservation** (`destination_reservations`): `held -> consumed | released`, one per order.
+   Created in the same transaction as the wallet debit, after locking the bundle row and then the candidate destinations
+   in id order (`SELECT ... FOR UPDATE`). It stays `held` through every provisioning retry and review hold, is consumed only
+   when the order completes, and is released on refund or cancel. An account row whose order still holds a reservation is
+   not counted again in `local` (a failed attempt archives its stub account; consuming earlier would drop the place).
+   No expiry job: payment is a synchronous wallet debit in that transaction. A direct gateway payment would need one.
+7. **One allocation service** for every channel. The order stores `destination_id` at creation. The worker never picks
+   another one; an unusable reserved destination retries and then refunds. No silent failover.
+8. **Renewal** keeps the account's destination and does not reserve. A broken link is refused before payment.
+9. **Manual** bundles: the customer picks a destination (bundle label, never the panel name). With exactly one eligible
+   option the server accepts no selection. **Automatic** bundles refuse a selection.
+10. A bundle is offered only while it has at least one eligible destination.
+
+## Migration 0006
+1. Rename `servers` -> `destinations`; add identity and remote-usage columns.
+2. Backfill identity from an explicit single target; anything else becomes `legacy` (no guessing). Duplicates: the oldest keeps the identity.
+3. `vpn_accounts.server_id` and `orders.allocated_server_id` -> `destination_id`; `orders.selected_panel_id` -> `selected_destination_id`.
+4. `bundle_members` -> `bundle_destinations`: a panel membership expands to each destination of that panel;
+   the sold counter stays on one row only.
+5. Create `destination_reservations`.
+
+Rollback of the data mapping is a restore of the pre-migration dump; a pg_dump is mandatory before upgrade.
+
+## Consequences
+- **Behaviour change:** today a new account receives all groups of the panel default. Afterwards it receives the one
+  group (or template) of its destination. To keep "all locations in one account", create a template on the panel.
+- Breaking API: `/admin/servers` -> `/admin/destinations`, `selected_panel_id` -> `selected_destination_id`.

@@ -108,6 +108,8 @@ or provider credentials in reports.
 | 19 | [19-DATABASE-MIGRATIONS.md](19-DATABASE-MIGRATIONS.md) | پایگاه داده و مهاجرت‌ها / Database & Migrations |
 | 20 | [20-TESTING-QUALITY-RELEASE.md](20-TESTING-QUALITY-RELEASE.md) | تست، کیفیت و انتشار / Testing, Quality & Release |
 | 21 | [21-ROADMAP-TECHNICAL-DEBT.md](21-ROADMAP-TECHNICAL-DEBT.md) | نقشه راه و بدهی فنی / Roadmap & Technical Debt |
+| — | [ADR-001: Panel / Destination / Bundle](architecture/decisions/ADR-001-sales-destinations.md) | بازطراحی مسیر فروش / Sales destination redesign |
+| — | [sales-destination-redesign-progress.md](implementation/sales-destination-redesign-progress.md) | پیشرفت مرحله‌ای بازطراحی / Redesign progress |
 
 ## اسناد تولیدشده / Generated documents
 
