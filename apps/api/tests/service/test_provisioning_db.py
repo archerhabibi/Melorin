@@ -16,7 +16,7 @@ from melorin.kernel.models.system import AuditEvent, OutboxEvent
 from melorin.modules.orders import provisioning as vpn
 from melorin.modules.panel_integrations.adapters.base import AccountSpec, ErrorKind, PanelAccount, PanelError
 from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct
-from melorin.kernel.models.vpn import Panel, ProvisioningAttempt, Server, VpnAccount
+from melorin.kernel.models.vpn import Panel, ProvisioningAttempt, Destination, VpnAccount
 from melorin.modules.wallet import service as wallet
 
 
@@ -87,9 +87,9 @@ async def _world(s, *, order_status="paid", balance=2_000, with_server=True):
     await s.flush()
     s.add(BundleMember(bundle_id=group.id, panel_id=panel.id, sort=0))
     s.add(BundleProduct(bundle_id=group.id, product_id=product.id))
-    server = Server(name="S1", panel_id=panel.id) if with_server else None
-    if server:
-        s.add(server)
+    destination = Destination(name="S1", panel_id=panel.id) if with_server else None
+    if destination:
+        s.add(destination)
     w = await wallet.get_wallet(s, user.id, store.id)
     await wallet.post(
         s,
@@ -106,7 +106,7 @@ async def _world(s, *, order_status="paid", balance=2_000, with_server=True):
     if order_status != "paid":
         order.status = order_status
     await s.commit()
-    return dict(store=store, user=user, product=product, group=group, panel=panel, server=server, wallet=w, order=order)
+    return dict(store=store, user=user, product=product, group=group, panel=panel, destination=destination, wallet=w, order=order)
 
 
 async def _topics(s):
@@ -361,7 +361,7 @@ async def test_no_compatible_server_is_retried_then_refunded(panel_factory):
         results = [await vpn.provision_order(s, w["order"].id) for _ in range(4)]
         assert results[-1] == "refunded" and results[0] == "retry_scheduled"
         order = await s.get(Order, w["order"].id)
-        assert "no healthy compatible server" in (order.last_error or "") or order.last_error
+        assert "no healthy compatible destination" in (order.last_error or "") or order.last_error
 
 
 async def test_unexpected_adapter_exception_is_treated_like_a_failure_not_a_crash(panel_factory):
@@ -470,7 +470,7 @@ async def test_completed_provisioning_is_audited_and_counts_one_bundle_sale(pane
 
 
 async def test_renewal_of_an_account_whose_panel_vanished_stops_for_review_instead_of_crashing(panel_factory, monkeypatch):
-    """r15 (mypy ratchet 1 -> 0): a dangling panel/server reference is a data defect no retry fixes; park the order, touch no panel."""
+    """r15 (mypy ratchet 1 -> 0): a dangling panel/destination reference is a data defect no retry fixes; park the order, touch no panel."""
     async with open_session() as s:
         w = await _world(s)
         panel = panel_factory(ScriptedPanel())

@@ -1,6 +1,6 @@
-"""Admin API - destinations (مقصد): what a panel offers (groups, templates, inbounds) and server slots built from them.
+"""Admin API - destinations (مقصد): what a panel offers (groups, templates, inbounds) and destination slots built from them.
 
-A server (UI: مقصد) is one panel plus one target plus a capacity. This module lists what the panel really has, checks a
+A destination (UI: مقصد) is one panel plus one target plus a capacity. This module lists what the panel really has, checks a
 stored target against it (warnings, never a blocker: a panel that is down must not stop an admin from saving) and creates
 many slots at once (wizard / sync with the panel).
 """
@@ -18,7 +18,7 @@ from melorin.core import audit
 from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError, NotFound
 from melorin.core.limits import INT32_MAX
-from melorin.kernel.models.vpn import Panel, Server
+from melorin.kernel.models.vpn import Panel, Destination
 from melorin.modules.panelops import panel_preview, queries
 from melorin.modules.panelops.panel_probes import fetch_listing, live_group_health
 from melorin.modules.panel_integrations.targets import effective_destination, normalize_target, validate_target
@@ -54,7 +54,7 @@ async def duplicate_warning(session, panel: Panel, target: dict | None, *, exclu
     """Two slots on one panel aimed at the same destination count the same users twice: say so."""
     if not target:
         return []
-    rows = await queries.servers_of_panel(session, panel.id)
+    rows = await queries.destinations_of_panel(session, panel.id)
     same = [s.name for s in rows if s.id != exclude and normalize_target(s.target) == target]
     return [f"مقصد دیگری روی همین پنل (همین گروه/اینباند) وجود دارد: {', '.join(same)}"] if same else []
 
@@ -115,17 +115,17 @@ async def preview_panel_targets(body: TargetsPreview, _: AdminUser, session: Ses
 
 @router.get("/panels/{panel_id}/targets")
 async def panel_targets(panel_id: uuid.UUID, _: AdminUser, session: Session):
-    """The panel's own groups/templates (PasarGuard) or inbounds (Sanaei), each marked with the servers already using it."""
+    """The panel's own groups/templates (PasarGuard) or inbounds (Sanaei), each marked with the destinations already using it."""
     panel = await session.get(Panel, panel_id)
     if not panel:
         raise NotFound("پنل")
     listing = await fetch_listing(panel)
     if listing is None:
         raise AppError("TARGETS_UNAVAILABLE", "فهرست گروه/اینباند از پنل خوانده نشد (پنل در دسترس نیست یا پشتیبانی نمی‌کند).", 502)
-    servers = await queries.servers_of_panel(session, panel.id)
+    destinations = await queries.destinations_of_panel(session, panel.id)
 
-    targets = [(s, normalize_target(s.target)) for s in servers]
-    # A server without a target of its own sells on the panel's config. That is reported apart from ``used_by``, which
+    targets = [(s, normalize_target(s.target)) for s in destinations]
+    # A destination without a target of its own sells on the panel's config. That is reported apart from ``used_by``, which
     # decides what the wizard still offers.
     default = normalize_target(effective_destination(panel.kind, panel.config, None)) or {}
     if "user_template_id" in default:
@@ -135,8 +135,8 @@ async def panel_targets(panel_id: uuid.UUID, _: AdminUser, session: Session):
         have = target.get(key)
         return value in have if isinstance(have, list) else have == value
 
-    def ref(server: Server) -> dict:
-        return {"id": str(server.id), "name": server.name}
+    def ref(destination: Destination) -> dict:
+        return {"id": str(destination.id), "name": destination.name}
 
     def used(key: str, value: int) -> list[dict]:
         return [ref(s) for s, target in targets if target and holds(target, key, value)]
@@ -158,7 +158,7 @@ async def panel_targets(panel_id: uuid.UUID, _: AdminUser, session: Session):
 
 
 class ServersFromTargets(BaseModel):
-    """Wizard / sync: one server slot per chosen group, template or inbound (or per ``set`` of inbounds)."""
+    """Wizard / sync: one destination slot per chosen group, template or inbound (or per ``set`` of inbounds)."""
 
     kind: str = Field(pattern="^(group|template|inbound)$")
     ids: list[Annotated[int, Field(ge=0, le=INT32_MAX)]] = Field(min_length=1, max_length=200)
@@ -176,7 +176,7 @@ def _target_for(kind: str, value: list[int] | int, limits_from: str | None) -> d
     return {"inbound_ids": value if isinstance(value, list) else [value]}
 
 
-@router.post("/panels/{panel_id}/servers/from-targets", status_code=201)
+@router.post("/panels/{panel_id}/destinations/from-targets", status_code=201)
 async def create_servers_from_targets(panel_id: uuid.UUID, body: ServersFromTargets, admin: AdminUser, session: Session):
     panel = await session.get(Panel, panel_id)
     if not panel:
@@ -196,33 +196,33 @@ async def create_servers_from_targets(panel_id: uuid.UUID, body: ServersFromTarg
     units: list[list[int] | int] = (
         [list(dict.fromkeys(body.ids))] if (body.kind == "inbound" and body.group_as_one) else list(dict.fromkeys(body.ids))
     )
-    existing = [normalize_target(s.target) for s in await queries.servers_of_panel(session, panel.id)]
+    existing = [normalize_target(s.target) for s in await queries.destinations_of_panel(session, panel.id)]
     created, skipped = [], []
     for unit in units:
         target = check_target(panel, _target_for(body.kind, unit, body.limits_from))
         if target in existing:
-            skipped.append({"target": target, "reason": "برای این مقصد قبلاً سرور ساخته شده است."})
+            skipped.append({"target": target, "reason": "این مقصد قبلاً ثبت شده است."})
             continue
         ids = unit if isinstance(unit, list) else [unit]
         title = " + ".join(str(names.get(i, i)) for i in ids)
-        server = Server(
+        destination = Destination(
             name=f"{panel.name} · {label} {title}"[:100],
             panel_id=panel.id,
             capacity=body.capacity,
             allow_test=body.allow_test,
             target=target,
         )
-        session.add(server)
+        session.add(destination)
         await session.flush()
         existing.append(target)
-        created.append({"id": server.id, "name": server.name, "target": target})
+        created.append({"id": destination.id, "name": destination.name, "target": target})
         audit.record(
             session,
-            "server.created",
+            "destination.created",
             actor_id=admin.id,
             actor_type="admin",
-            entity_type="server",
-            entity_id=server.id,
+            entity_type="destination",
+            entity_id=destination.id,
             data={"via": "from_targets", "target": target},
         )
     await session.commit()

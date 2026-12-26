@@ -33,7 +33,7 @@ function mockApi(preview = () => json(LISTING)) {
     if (path === PREVIEW_PATH) return preview();
     if (method === 'GET') return json([]);
     if (method === 'POST' && path === '/api/v1/admin/panels') return json({ id: 'new-id' }, 201);
-    if (method === 'POST' && path === '/api/v1/admin/servers') return json({ id: 'srv' }, 201);
+    if (method === 'POST' && path === '/api/v1/admin/destinations') return json({ id: 'srv' }, 201);
     return json({ ok: true });
   });
   return calls;

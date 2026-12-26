@@ -88,7 +88,7 @@ r = c.post(
 check("create mock panel", r.status_code in (200, 201), r.text)
 pid = r.json()["id"]
 r = c.post(
-    f"{A}/admin/servers",
+    f"{A}/admin/destinations",
     headers=adm,
     json={"name": f"srv-{tag}", "panel_id": pid, "capacity": 100},
 )

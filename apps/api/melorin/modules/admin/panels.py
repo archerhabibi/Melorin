@@ -10,15 +10,15 @@ from melorin.core.crypto import encrypt
 from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError, NotFound
 from melorin.kernel.models.orders import Order
-from melorin.kernel.models.vpn import Panel, PanelNode, PanelOrphan, Server, VpnAccount
+from melorin.kernel.models.vpn import Panel, PanelNode, PanelOrphan, Destination, VpnAccount
 from melorin.kernel.models.bundles import Bundle, BundleMember
 from melorin.modules.admin.schemas import (
     CreatePanel,
-    CreateServer,
+    CreateDestination,
     PanelOut,
     PanelState,
-    ServerOut,
-    UpdateServer,
+    DestinationOut,
+    UpdateDestination,
 )
 from melorin.modules.admin.targets import check_target, target_warnings
 from melorin.modules.panel_integrations import capabilities
@@ -33,7 +33,7 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 log = logging.getLogger("melorin.admin")
 
 
-# ----- Panels / servers -----
+# ----- Panels / destinations -----
 def _panel_out(p: Panel) -> PanelOut:
     out = PanelOut.model_validate(p, from_attributes=True)
     out.has_credentials = bool(p.credentials_enc)
@@ -163,8 +163,8 @@ async def set_panel_state(panel_id: uuid.UUID, body: PanelState, admin: AdminUse
     return {"ok": True, "is_enabled": p.is_enabled}
 
 
-def _server_out(s: Server, panel: Panel, active: int = 0, total: int = 0, warnings: list[str] | None = None) -> ServerOut:
-    return ServerOut(
+def _destination_out(s: Destination, panel: Panel, active: int = 0, total: int = 0, warnings: list[str] | None = None) -> DestinationOut:
+    return DestinationOut(
         id=s.id,
         name=s.name,
         panel_id=s.panel_id,
@@ -191,52 +191,62 @@ def _server_out(s: Server, panel: Panel, active: int = 0, total: int = 0, warnin
     )
 
 
-async def _server_counts(session, server_ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple[int, int]]:
-    """server_id -> (accounts that count as load, all accounts) in one grouped query.
+async def _destination_counts(session, destination_ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple[int, int]]:
+    """destination_id -> (accounts that count as load, all accounts) in one grouped query.
 
     "Load" is exactly what the allocation counts (ACTIVE + PROVISIONING), so the fill bar never disagrees with routing."""
     from melorin.domain.order_state import VpnStatus
 
-    if not server_ids:
+    if not destination_ids:
         return {}
     rows = await session.execute(
-        select(VpnAccount.server_id, func.count(), func.count().filter(VpnAccount.status.in_([VpnStatus.ACTIVE, VpnStatus.PROVISIONING])))
-        .where(VpnAccount.server_id.in_(server_ids))
-        .group_by(VpnAccount.server_id)
+        select(
+            VpnAccount.destination_id, func.count(), func.count().filter(VpnAccount.status.in_([VpnStatus.ACTIVE, VpnStatus.PROVISIONING]))
+        )
+        .where(VpnAccount.destination_id.in_(destination_ids))
+        .group_by(VpnAccount.destination_id)
     )
     return {sid: (int(active), int(total)) for sid, total, active in rows.all()}
 
 
-@router.get("/servers", response_model=list[ServerOut])
-async def servers(_: AdminUser, session: Session):
-    rows = (await session.execute(select(Server, Panel).join(Panel, Panel.id == Server.panel_id).order_by(Server.created_at))).all()
-    counts = await _server_counts(session, [s.id for s, _ in rows])
-    return [_server_out(s, panel, *counts.get(s.id, (0, 0))) for s, panel in rows]
+@router.get("/destinations", response_model=list[DestinationOut])
+async def destinations(_: AdminUser, session: Session):
+    rows = (
+        await session.execute(select(Destination, Panel).join(Panel, Panel.id == Destination.panel_id).order_by(Destination.created_at))
+    ).all()
+    counts = await _destination_counts(session, [s.id for s, _ in rows])
+    return [_destination_out(s, panel, *counts.get(s.id, (0, 0))) for s, panel in rows]
 
 
-@router.post("/servers", response_model=dict, status_code=201)
-async def create_server(body: CreateServer, admin: AdminUser, session: Session):
+@router.post("/destinations", response_model=dict, status_code=201)
+async def create_destination(body: CreateDestination, admin: AdminUser, session: Session):
     panel = await session.get(Panel, body.panel_id)
     if not panel:
         raise NotFound("پنل")
     target = check_target(panel, body.target)  # 422 with every problem; the panel itself is only asked for warnings
     body = body.model_copy(update={"target": target})
-    s = Server(**body.model_dump())
+    s = Destination(**body.model_dump())
     session.add(s)
     await session.flush()
     audit.record(
-        session, "server.created", actor_id=admin.id, actor_type="admin", entity_type="server", entity_id=s.id, data={"target": target}
+        session,
+        "destination.created",
+        actor_id=admin.id,
+        actor_type="admin",
+        entity_type="destination",
+        entity_id=s.id,
+        data={"target": target},
     )
     warnings = await target_warnings(session, panel, target, exclude=s.id)
     await session.commit()
     return {"id": s.id, "warnings": warnings}
 
 
-@router.patch("/servers/{server_id}", response_model=ServerOut)
-async def update_server(server_id: uuid.UUID, body: UpdateServer, admin: AdminUser, session: Session):
-    s = await session.get(Server, server_id)
+@router.patch("/destinations/{destination_id}", response_model=DestinationOut)
+async def update_destination(destination_id: uuid.UUID, body: UpdateDestination, admin: AdminUser, session: Session):
+    s = await session.get(Destination, destination_id)
     if not s:
-        raise NotFound("سرور")
+        raise NotFound("مقصد")
     patch = body.model_dump(exclude_unset=True)
     for required in ("name", "panel_id", "capacity", "allow_test"):
         if required in patch and patch[required] is None:
@@ -246,14 +256,14 @@ async def update_server(server_id: uuid.UUID, body: UpdateServer, admin: AdminUs
     if "name" in patch:
         patch["name"] = patch["name"].strip()
         if not patch["name"]:
-            raise AppError("VALIDATION_ERROR", "نام سرور نمی‌تواند خالی باشد.", 422, {"field": "name"})
+            raise AppError("VALIDATION_ERROR", "نام مقصد نمی‌تواند خالی باشد.", 422, {"field": "name"})
     if "panel_id" in patch and patch["panel_id"] != s.panel_id:
         if not await session.get(Panel, patch["panel_id"]):
             raise NotFound("پنل")
-        # Accounts keep the panel they were created on; moving the server would orphan them.
-        if await session.scalar(select(func.count()).select_from(VpnAccount).where(VpnAccount.server_id == s.id)):
+        # Accounts keep the panel they were created on; moving the destination would orphan them.
+        if await session.scalar(select(func.count()).select_from(VpnAccount).where(VpnAccount.destination_id == s.id)):
             raise AppError(
-                "SERVER_HAS_ACCOUNTS", "این سرور اکانت دارد و پنل آن قابل تغییر نیست. سرور جدید بسازید و این را غیرفعال کنید.", 409
+                "DESTINATION_HAS_ACCOUNTS", "این مقصد اکانت دارد و پنل آن قابل تغییر نیست. مقصد جدید بسازید و این را غیرفعال کنید.", 409
             )
     target_panel = await session.get(Panel, patch.get("panel_id") or s.panel_id)
     if target_panel is None:
@@ -267,32 +277,32 @@ async def update_server(server_id: uuid.UUID, body: UpdateServer, admin: AdminUs
     if changed:
         audit.record(
             session,
-            "server.updated",
+            "destination.updated",
             actor_id=admin.id,
             actor_type="admin",
-            entity_type="server",
+            entity_type="destination",
             entity_id=s.id,
             data={"changed": changed, **({"target": s.target} if "target" in changed else {})},
         )
     warnings = await target_warnings(session, target_panel, s.target, exclude=s.id) if "target" in changed else []
     await session.commit()
     await session.refresh(s)
-    return _server_out(s, target_panel, *(await _server_counts(session, [s.id])).get(s.id, (0, 0)), warnings)
+    return _destination_out(s, target_panel, *(await _destination_counts(session, [s.id])).get(s.id, (0, 0)), warnings)
 
 
-@router.post("/servers/{server_id}/state")
-async def set_server_state(server_id: uuid.UUID, body: PanelState, admin: AdminUser, session: Session):
-    s = await session.get(Server, server_id)
+@router.post("/destinations/{destination_id}/state")
+async def set_destination_state(destination_id: uuid.UUID, body: PanelState, admin: AdminUser, session: Session):
+    s = await session.get(Destination, destination_id)
     if not s:
-        raise NotFound("سرور")
+        raise NotFound("مقصد")
     if s.is_enabled != body.is_enabled:
         s.is_enabled = body.is_enabled
         audit.record(
             session,
-            "server.enabled" if body.is_enabled else "server.disabled",
+            "destination.enabled" if body.is_enabled else "destination.disabled",
             actor_id=admin.id,
             actor_type="admin",
-            entity_type="server",
+            entity_type="destination",
             entity_id=s.id,
         )
         await session.commit()
@@ -304,12 +314,14 @@ async def delete_panel(panel_id: uuid.UUID, admin: AdminUser, session: Session):
     p = await session.get(Panel, panel_id)
     if not p:
         raise NotFound("پنل")
-    servers = (await session.scalars(select(Server).where(Server.panel_id == p.id))).all()
-    server_ids = [s.id for s in servers]
+    destinations = (await session.scalars(select(Destination).where(Destination.panel_id == p.id))).all()
+    destination_ids = [s.id for s in destinations]
     accounts = await _count(
         session,
         VpnAccount,
-        (VpnAccount.panel_id == p.id) | (VpnAccount.server_id.in_(server_ids)) if server_ids else VpnAccount.panel_id == p.id,
+        (VpnAccount.panel_id == p.id) | (VpnAccount.destination_id.in_(destination_ids))
+        if destination_ids
+        else VpnAccount.panel_id == p.id,
     )
     orders = await _count(session, Order, Order.selected_panel_id == p.id)
     if accounts or orders:
@@ -331,7 +343,7 @@ async def delete_panel(panel_id: uuid.UUID, admin: AdminUser, session: Session):
             )
     for m in members:
         await session.delete(m)
-    for s in servers:
+    for s in destinations:
         await session.delete(s)
     await session.execute(delete(PanelNode).where(PanelNode.panel_id == p.id))
     await session.execute(delete(PanelOrphan).where(PanelOrphan.panel_id == p.id))
@@ -342,37 +354,37 @@ async def delete_panel(panel_id: uuid.UUID, admin: AdminUser, session: Session):
         actor_type="admin",
         entity_type="panel",
         entity_id=p.id,
-        data={"kind": p.kind, "url": p.base_url, "name": p.name, "servers_deleted": len(servers), "groups_left": len(members)},
+        data={"kind": p.kind, "url": p.base_url, "name": p.name, "destinations_deleted": len(destinations), "groups_left": len(members)},
     )
     await session.delete(p)
     await _commit_or_conflict(session, "این پنل")
-    return {"ok": True, "servers_deleted": len(servers), "groups_left": len(members)}
+    return {"ok": True, "destinations_deleted": len(destinations), "groups_left": len(members)}
 
 
-@router.delete("/servers/{server_id}")
-async def delete_server(server_id: uuid.UUID, admin: AdminUser, session: Session):
-    s = await session.get(Server, server_id)
+@router.delete("/destinations/{destination_id}")
+async def delete_destination(destination_id: uuid.UUID, admin: AdminUser, session: Session):
+    s = await session.get(Destination, destination_id)
     if not s:
-        raise NotFound("سرور")
-    accounts = await _count(session, VpnAccount, VpnAccount.server_id == s.id)
+        raise NotFound("مقصد")
+    accounts = await _count(session, VpnAccount, VpnAccount.destination_id == s.id)
     if accounts:
         raise AppError(
-            "SERVER_HAS_ACCOUNTS",
-            f"روی این سرور {accounts} اکانت ساخته شده؛ حذفش آن‌ها را بی‌سرور می‌کند. به‌جای حذف، سرور را غیرفعال کنید.",
+            "DESTINATION_HAS_ACCOUNTS",
+            f"روی این مقصد {accounts} اکانت ساخته شده؛ حذفش آن‌ها را بی‌مقصد می‌کند. به‌جای حذف، مقصد را غیرفعال کنید.",
             409,
             {"accounts": accounts},
         )
     audit.record(
         session,
-        "server.deleted",
+        "destination.deleted",
         actor_id=admin.id,
         actor_type="admin",
-        entity_type="server",
+        entity_type="destination",
         entity_id=s.id,
         data={"name": s.name, "panel_id": str(s.panel_id)},
     )
     await session.delete(s)
-    await _commit_or_conflict(session, "این سرور")
+    await _commit_or_conflict(session, "این مقصد")
     return {"ok": True}
 
 

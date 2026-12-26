@@ -24,7 +24,7 @@ from melorin.kernel.models.stores import Store
 from melorin.modules.catalog import allocation
 from melorin.modules.catalog.allocation import requested_account_name
 from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct
-from melorin.kernel.models.vpn import Panel, Server
+from melorin.kernel.models.vpn import Panel, Destination
 
 ADMIN = types.SimpleNamespace(id=uuid.uuid4())
 ROOT = Path(__file__).resolve().parents[2]
@@ -74,7 +74,7 @@ async def product(s, code, gb, price, reseller=None, **kw):
 async def bundle(s, name="Bundle", *, kind="direct", mode="automatic", naming="automatic", healthy="healthy", **kw):
     g = await add(s, Bundle(name=name, kind_label=kind, selection_mode=mode, naming_mode=naming, **kw))
     panel = await add(s, Panel(name=f"internal-{name}", kind="mock", base_url="http://x", is_enabled=True, health_status=healthy))
-    await add(s, BundleMember(bundle_id=g.id, panel_id=panel.id, sort=0), Server(name=f"srv-{name}", panel_id=panel.id))
+    await add(s, BundleMember(bundle_id=g.id, panel_id=panel.id, sort=0), Destination(name=f"srv-{name}", panel_id=panel.id))
     return g, panel
 
 

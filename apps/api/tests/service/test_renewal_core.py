@@ -22,7 +22,7 @@ from melorin.modules.vpn_accounts import renewal
 from melorin.modules.orders import provisioning as vpn
 from melorin.modules.panel_integrations.adapters.base import ErrorKind, PanelAccount, PanelError
 from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct
-from melorin.kernel.models.vpn import Panel, Server, VpnAccount
+from melorin.kernel.models.vpn import Panel, Destination, VpnAccount
 from melorin.modules.wallet import service as wallet
 
 GIB = 1024**3
@@ -103,9 +103,9 @@ async def _world(s, *, expired_days_ago=3, status="expired", funds=50_000, store
     panel = Panel(name="p1", kind="mock", base_url="http://x", is_enabled=True, health_status="healthy")
     s.add_all([bundle, panel])
     await s.flush()
-    server = Server(name="srv", panel_id=panel.id)
+    destination = Destination(name="srv", panel_id=panel.id)
     bp = BundleProduct(bundle_id=bundle.id, product_id=product.id, is_listed=True, sort=0)
-    s.add_all([BundleMember(bundle_id=bundle.id, panel_id=panel.id, sort=0), server, bp])
+    s.add_all([BundleMember(bundle_id=bundle.id, panel_id=panel.id, sort=0), destination, bp])
     for p in (product, other):
         s.add(
             StoreProduct(
@@ -129,7 +129,7 @@ async def _world(s, *, expired_days_ago=3, status="expired", funds=50_000, store
         store_id=store.id,
         order_id=first.id,
         product_id=product.id,
-        server_id=server.id,
+        destination_id=destination.id,
         panel_id=panel.id,
         panel_ref="r",
         status=status,
@@ -413,7 +413,7 @@ def test_account_list_tells_the_clients_whether_renewal_is_open():
         is_test=False,
         sold_expires_at=now - dt.timedelta(days=11),
         sold_traffic_bytes=0,
-        server_id=None,
+        destination_id=None,
         created_at=now,
         updated_at=now,
     )
@@ -476,7 +476,7 @@ async def test_reseller_renews_his_own_account_without_an_owner_audit_entry():
             store_id=t.store.id,
             order_id=first.id,
             product_id=t.product.id,
-            server_id=t.account.server_id,
+            destination_id=t.account.destination_id,
             panel_id=t.panel.id,
             panel_ref="r2",
             status="expired",

@@ -42,6 +42,7 @@ def test_revisions_form_one_linear_chain_on_top_of_the_baseline():
         "0003_tickets_closed_is_final",
         "0004_store_logos",
         "0005_upstream_bot_ops",
+        "0006_destinations",
     ]
 
 

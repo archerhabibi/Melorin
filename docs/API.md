@@ -71,6 +71,11 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | POST | `/api/v1/admin/coupons` | Create Admin Coupon |
 | PATCH | `/api/v1/admin/coupons/{coupon_id}` | Patch Admin Coupon |
 | GET | `/api/v1/admin/dashboard` | Dashboard |
+| GET | `/api/v1/admin/destinations` | Destinations |
+| POST | `/api/v1/admin/destinations` | Create Destination |
+| PATCH | `/api/v1/admin/destinations/{destination_id}` | Update Destination |
+| DELETE | `/api/v1/admin/destinations/{destination_id}` | Delete Destination |
+| POST | `/api/v1/admin/destinations/{destination_id}/state` | Set Destination State |
 | GET | `/api/v1/admin/event-center` | Admin Get |
 | PUT | `/api/v1/admin/event-center` | Admin Put |
 | DELETE | `/api/v1/admin/event-center` | Admin Delete |
@@ -123,6 +128,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | DELETE | `/api/v1/admin/panels/{panel_id}` | Delete Panel |
 | GET | `/api/v1/admin/panels/{panel_id}/capacity` | Panel Capacity |
 | POST | `/api/v1/admin/panels/{panel_id}/capacity/refresh` | Refresh Capacity |
+| POST | `/api/v1/admin/panels/{panel_id}/destinations/from-targets` | Create Servers From Targets |
 | GET | `/api/v1/admin/panels/{panel_id}/events` | Panel Events List |
 | POST | `/api/v1/admin/panels/{panel_id}/events/connect` | Panel Events Connect |
 | POST | `/api/v1/admin/panels/{panel_id}/events/disconnect` | Panel Events Disconnect |
@@ -139,7 +145,6 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | POST | `/api/v1/admin/panels/{panel_id}/ops/nodes/{node_id}/{action}` | Ops Node Action |
 | POST | `/api/v1/admin/panels/{panel_id}/ops/{family}/toggle` | Ops Toggle |
 | POST | `/api/v1/admin/panels/{panel_id}/reconcile` | Reconcile Panel Now |
-| POST | `/api/v1/admin/panels/{panel_id}/servers/from-targets` | Create Servers From Targets |
 | GET | `/api/v1/admin/panels/{panel_id}/service-access` | Service Access Status |
 | POST | `/api/v1/admin/panels/{panel_id}/service-access/keys` | Service Access Keys |
 | POST | `/api/v1/admin/panels/{panel_id}/service-access/provision` | Service Access Provision |
@@ -191,11 +196,6 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | POST | `/api/v1/admin/reseller-applications/{application_id}/verify-bot` | Verify Application Bot |
 | PUT | `/api/v1/admin/reseller-stores/{store_id}/api` | Toggle Reseller Api |
 | PUT | `/api/v1/admin/resellers/{store_id}/suspend-policy` | Set Suspend Policy |
-| GET | `/api/v1/admin/servers` | Servers |
-| POST | `/api/v1/admin/servers` | Create Server |
-| PATCH | `/api/v1/admin/servers/{server_id}` | Update Server |
-| DELETE | `/api/v1/admin/servers/{server_id}` | Delete Server |
-| POST | `/api/v1/admin/servers/{server_id}/state` | Set Server State |
 | GET | `/api/v1/admin/settings` | Settings |
 | PUT | `/api/v1/admin/settings/{key}` | Update Setting |
 | GET | `/api/v1/admin/store-admins` | Governance List |

@@ -592,7 +592,7 @@ def test_the_account_output_tells_every_channel_that_a_package_is_waiting():
 
     acc = types.SimpleNamespace(
         id=__import__("uuid").uuid4(), username="a", status="active", is_test=False, sold_expires_at=NOW + dt.timedelta(days=3),
-        sold_traffic_bytes=GIB, delivery_snapshot=None, panel_id=None, server_id=None, store_id=None,
+        sold_traffic_bytes=GIB, delivery_snapshot=None, panel_id=None, destination_id=None, store_id=None,
         created_at=NOW, updated_at=NOW, archived_at=None, queued_plan={"template_id": 7, "queued_at": NOW.isoformat()},
     )  # fmt: skip
     out = inquiry.account_out(acc, NOW)

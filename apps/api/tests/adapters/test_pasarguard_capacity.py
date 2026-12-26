@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from _db import open_schema_engine
-from melorin.kernel.models.vpn import Panel, Server
+from melorin.kernel.models.vpn import Panel, Destination
 from melorin.modules.catalog.allocation.routing import Candidate, select_allocation
 from melorin.modules.panelops.panel_notices import capacity_text, sell_blocked_text
 from melorin.modules.panel_integrations import capacity as cap
@@ -94,7 +94,7 @@ def test_fill_thresholds():
 
 
 def test_capacity_source_panel_counts_users_created_outside_melorin():
-    s = Server(name="s", capacity=10, capacity_source="panel", destination_health={"total_users": 9})
+    s = Destination(name="s", capacity=10, capacity_source="panel", destination_health={"total_users": 9})
     assert cap.effective_load(s, 2) == 9
     view = cap.capacity_view(s, 2)
     assert view["used"] == 9 and view["outside_melorin"] == 7 and view["state"] == "warning" and view["panel_users"] == 9
@@ -113,15 +113,15 @@ def test_panel_total_is_trusted_only_for_a_single_group_target():
 # ------------------------------------------------------------------------------------------------------------- sell-guard
 def _cand(**kw) -> Candidate:
     base = dict(
-        server_id=uuid.uuid4(), server_name="s", panel_id=uuid.uuid4(), panel_name="p", server_enabled=True, panel_enabled=True,
-        panel_healthy=True, allow_test=True, capacity=10, active_on_server=0, active_on_panel=0,
+        destination_id=uuid.uuid4(), destination_name="s", panel_id=uuid.uuid4(), panel_name="p", destination_enabled=True, panel_enabled=True,
+        panel_healthy=True, allow_test=True, capacity=10, active_on_destination=0, active_on_panel=0,
     )  # fmt: skip
     return Candidate(**{**base, **kw})
 
 
 def test_unsellable_destination_leaves_selection_with_its_reason_and_others_still_sell():
-    bad = _cand(server_name="bad", destination_sellable=False, destination_reason="گروه روی پنل غیرفعال است")
-    good = _cand(server_name="good")
+    bad = _cand(destination_name="bad", destination_sellable=False, destination_reason="گروه روی پنل غیرفعال است")
+    good = _cand(destination_name="good")
     chosen, reasons = select_allocation([bad, good], product_code="P", is_test=False)
     assert chosen is good and any("bad" in r and "قابل فروش نیست" in r and "غیرفعال" in r for r in reasons)
     none, reasons = select_allocation([bad], product_code="P", is_test=False)
@@ -171,10 +171,10 @@ async def _panel_with_servers(s, *targets, capacity=10):
     panel = Panel(name="P", kind="pasarguard", base_url="https://p.example.com", config={}, is_enabled=True, health_status="healthy")
     s.add(panel)
     await s.flush()
-    servers = [Server(name=f"S{i}", panel_id=panel.id, capacity=capacity, target=t) for i, t in enumerate(targets)]
-    s.add_all(servers)
+    destinations = [Destination(name=f"S{i}", panel_id=panel.id, capacity=capacity, target=t) for i, t in enumerate(targets)]
+    s.add_all(destinations)
     await s.commit()
-    return panel, servers
+    return panel, destinations
 
 
 async def test_refresh_blocks_a_server_on_a_dead_group_and_reports_the_flip_once(maker):
@@ -187,12 +187,12 @@ async def test_refresh_blocks_a_server_on_a_dead_group_and_reports_the_flip_once
         assert ok.sellable and not dead.sellable and "غیرفعال" in dead.sellable_reason
         assert dead.destination_health["status"] == cap.BLOCKED and dead.destination_health["check"] == "ok"
         assert cap.panel_users(ok) == 7 and ok.capacity_checked_at is not None
-        assert [(c.server, c.kind, c.new) for c in changes] == [("S1", "sellable", "blocked")]
+        assert [(c.destination, c.kind, c.new) for c in changes] == [("S1", "sellable", "blocked")]
         again = await cap.refresh_panel(s, panel, adapter)
         assert again == []  # a standing condition is announced once, not every 2 minutes
         adapter.groups[1]["is_disabled"] = False
         back = await cap.refresh_panel(s, panel, adapter)
-        assert [(c.server, c.new) for c in back] == [("S1", "sellable")] and dead.sellable
+        assert [(c.destination, c.new) for c in back] == [("S1", "sellable")] and dead.sellable
 
 
 async def test_failed_or_unknown_checks_fail_open_and_keep_the_last_verdict(maker):

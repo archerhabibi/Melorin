@@ -93,7 +93,7 @@ from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct  #
 from melorin.kernel.models.catalog import StoreProduct  # noqa: E402
 from melorin.kernel.models.payments import Payment  # noqa: E402
 from melorin.kernel.models.stores import StorePaymentConfiguration  # noqa: E402
-from melorin.kernel.models.vpn import Panel, Server  # noqa: E402
+from melorin.kernel.models.vpn import Panel, Destination  # noqa: E402
 from melorin.modules.orders import provisioning as vpn  # noqa: E402
 from test_golden_purchase_flow import world  # noqa: E402,F401  (fixture: fake gateway + fake panel)
 
@@ -110,7 +110,7 @@ async def test_the_admin_tops_up_buys_and_gets_an_account_through_the_bot(world)
             s.add_all(
                 [BundleMember(bundle_id=group.id, panel_id=panel.id, sort=0), BundleProduct(bundle_id=group.id, product_id=product.id)]
             )
-            s.add(Server(name="S1", panel_id=panel.id))
+            s.add(Destination(name="S1", panel_id=panel.id))
             s.add(StoreProduct(store_id=main.id, product_id=product.id, is_enabled=True))
             s.add(StorePaymentConfiguration(store_id=main.id, provider="golden_gw", is_enabled=True, public_config={}))
             await s.commit()

@@ -158,7 +158,7 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
     const id = editing ? drawer : (data as { id?: string } | undefined)?.id;
     const notes: Json[] = [];
     if (!editing && server && id) {
-      const { response: sr, error: serr } = await client.post('/api/v1/admin/servers', {
+      const { response: sr, error: serr } = await client.post('/api/v1/admin/destinations', {
         body: {
           name: server.name,
           panel_id: id,
@@ -251,8 +251,8 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
     let ok = false;
     try {
       ok = (
-        await typedClient(api.base).post('/api/v1/admin/servers/{server_id}/state', {
-          params: { path: { server_id: s.id } },
+        await typedClient(api.base).post('/api/v1/admin/destinations/{destination_id}/state', {
+          params: { path: { destination_id: s.id } },
           body: { is_enabled: next },
         })
       ).response.ok;
@@ -293,7 +293,7 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
   };
   const removeServer = async (s: Json) => {
     setSrvBusy((x) => new Set(x).add(s.id));
-    const ok = await removeEntity(infra.call, `/api/v1/admin/servers/${s.id}`, {
+    const ok = await removeEntity(infra.call, `/api/v1/admin/destinations/${s.id}`, {
       toast,
       title: 'حذف سرور',
       help: { slug: 'panels', anchor: 'server-drawer' },

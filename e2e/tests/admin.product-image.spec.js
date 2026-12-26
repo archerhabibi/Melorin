@@ -42,7 +42,7 @@ async function openProducts(page, { image = null } = {}) {
     'GET /api/v1/admin/products': () => [state.product],
     'GET /api/v1/admin/stores': [],
     'GET /api/v1/admin/panels': [],
-    'GET /api/v1/admin/servers': [],
+    'GET /api/v1/admin/destinations': [],
     'GET /api/v1/admin/bundles': [],
     'PUT /api/v1/admin/products/p1/image': (req) => {
       record('image', req);

@@ -159,10 +159,10 @@ groups:
         labels: {severity: warning}
         annotations: {summary: "Panel reconcile is not keeping up: an account has not been compared for over 3 hours", summary_fa: "تطبیق با پنل عقب افتاده: یک اکانت بیش از ۳ ساعت است مقایسه نشده", hint_fa: "وضعیت worker و پنل را بررسی کنید."}
       - alert: MelorinCapacityHigh
-        expr: melorin_server_capacity_ratio >= 0.95
+        expr: melorin_destination_capacity_ratio >= 0.95
         for: 10m
         labels: {severity: warning}
-        annotations: {summary: "A server is 95% full or more", summary_fa: "ظرفیت یک سرور ۹۵٪ یا بیشتر پر شده", hint_fa: "سرور یا ظرفیت جدید اضافه کنید."}
+        annotations: {summary: "A sales destination is 95% full or more", summary_fa: "ظرفیت یک مقصد فروش ۹۵٪ یا بیشتر پر شده", hint_fa: "مقصد یا ظرفیت جدید اضافه کنید."}
       - alert: MelorinPanelSettingsDrift
         expr: melorin_panel_settings_drift > 0
         for: 30m

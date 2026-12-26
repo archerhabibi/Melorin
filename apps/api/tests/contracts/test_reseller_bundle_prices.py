@@ -24,7 +24,7 @@ from melorin.kernel.models.stores import Store
 from melorin.kernel.models.system import AuditEvent
 from melorin.modules.catalog import allocation
 from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct
-from melorin.kernel.models.vpn import Panel, Server
+from melorin.kernel.models.vpn import Panel, Destination
 
 ADMIN = types.SimpleNamespace(id=uuid.uuid4())
 
@@ -62,7 +62,7 @@ async def product(s, code, price=30000, reseller=20000, **kw):
 async def bundle(s, name, **kw):
     g = await add(s, Bundle(name=name, kind_label=name.lower(), **kw))
     panel = await add(s, Panel(name=f"internal-{name}", kind="mock", base_url="http://x", is_enabled=True, health_status="healthy"))
-    await add(s, BundleMember(bundle_id=g.id, panel_id=panel.id, sort=0), Server(name=f"srv-{name}", panel_id=panel.id))
+    await add(s, BundleMember(bundle_id=g.id, panel_id=panel.id, sort=0), Destination(name=f"srv-{name}", panel_id=panel.id))
     return g
 
 

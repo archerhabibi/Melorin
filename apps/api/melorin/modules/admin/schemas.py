@@ -138,7 +138,7 @@ class BundleMemberInput(BaseModel):
     sort: int = 0
 
 
-class CreateServer(BaseModel):
+class CreateDestination(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     panel_id: uuid.UUID
     location: str | None = Field(default=None, max_length=100)
@@ -147,7 +147,7 @@ class CreateServer(BaseModel):
     target: dict | None = None  # destination on the panel (group/template/inbound set); null = inherit the panel config
 
 
-class UpdateServer(BaseModel):
+class UpdateDestination(BaseModel):
     """Partial update: only the fields present in the request body are changed."""
 
     name: str | None = Field(default=None, min_length=1, max_length=100)
@@ -159,7 +159,7 @@ class UpdateServer(BaseModel):
     capacity_source: str | None = Field(default=None, pattern="^(melorin|panel)$")  # PG-08: whose count fills the destination
 
 
-class ServerOut(BaseModel):
+class DestinationOut(BaseModel):
     id: uuid.UUID
     name: str
     panel_id: uuid.UUID
@@ -213,7 +213,7 @@ class OrderAction(BaseModel):
 
 
 class AttachExistingAccount(BaseModel):
-    server_id: uuid.UUID
+    destination_id: uuid.UUID
     username: str
     panel_ref: str | None = None
     subscription_url: str | None = None

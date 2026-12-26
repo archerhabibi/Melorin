@@ -7,8 +7,8 @@ from melorin.modules.catalog.allocation import placement_snapshot
 def _snapshot(health):
     order = types.SimpleNamespace(bundle_id=None, selected_panel_id=None)
     panel = types.SimpleNamespace(id=uuid.uuid4(), name="PG", kind="pasarguard", config={"group_ids": [2], "api_key": "secret"})
-    server = types.SimpleNamespace(id=uuid.uuid4(), name="main", target=None, destination_health=health)
-    return placement_snapshot(order=order, group=None, panel=panel, server=server, remote_ref=None)
+    destination = types.SimpleNamespace(id=uuid.uuid4(), name="main", target=None, destination_health=health)
+    return placement_snapshot(order=order, group=None, panel=panel, destination=destination, remote_ref=None)
 
 
 def test_the_account_snapshot_keeps_the_names_the_capacity_check_read():
@@ -17,5 +17,5 @@ def test_the_account_snapshot_keeps_the_names_the_capacity_check_read():
     assert "sellable" not in snap and "secret" not in str(snap)  # names only, never the rest of the verdict or the config
 
 
-def test_a_server_never_checked_has_no_names():
+def test_a_destination_never_checked_has_no_names():
     assert "group_names" not in _snapshot(None)

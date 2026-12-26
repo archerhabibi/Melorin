@@ -6,7 +6,7 @@ import { errText } from '../../shared/kit.tsx';
 import type { CallFn } from '../../shared/types.ts';
 import { asList, errMessage } from '../../app/adminHubTypes.ts';
 
-interface ServerRow {
+interface DestinationRow {
   id: string;
   name: string;
   panel_name: string;
@@ -23,18 +23,18 @@ export default function AttachAccountForm({
   toast: (m: string) => void;
   onDone: () => void | Promise<void>;
 }) {
-  const [servers, setServers] = useState<ServerRow[]>([]);
-  const [f, setF] = useState({ server_id: '', username: '', panel_ref: '', subscription_url: '', reason: '' });
+  const [destinations, setDestinations] = useState<DestinationRow[]>([]);
+  const [f, setF] = useState({ destination_id: '', username: '', panel_ref: '', subscription_url: '', reason: '' });
   const [busy, setBusy] = useState(false);
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
 
   useEffect(() => {
     (async () => {
       try {
-        const r = await call('/api/v1/admin/servers');
-        if (r.ok) setServers(asList<ServerRow>(await r.json()));
+        const r = await call('/api/v1/admin/destinations');
+        if (r.ok) setDestinations(asList<DestinationRow>(await r.json()));
       } catch {
-        toast('دریافت فهرست سرورها ناموفق بود');
+        toast('دریافت فهرست مقصدها ناموفق بود');
       }
     })();
   }, [call, toast]);
@@ -51,7 +51,7 @@ export default function AttachAccountForm({
     setBusy(true);
     try {
       const body = {
-        server_id: f.server_id,
+        destination_id: f.destination_id,
         username: f.username.trim(),
         panel_ref: f.panel_ref.trim() || null,
         subscription_url: f.subscription_url.trim() || null,
@@ -78,12 +78,12 @@ export default function AttachAccountForm({
       </p>
       <select
         className="inp w-full"
-        value={f.server_id}
-        onChange={(e) => set('server_id', e.target.value)}
-        aria-label="سرور"
+        value={f.destination_id}
+        onChange={(e) => set('destination_id', e.target.value)}
+        aria-label="مقصد"
       >
-        <option value="">سرور</option>
-        {servers.map((s) => (
+        <option value="">مقصد</option>
+        {destinations.map((s) => (
           <option key={s.id} value={s.id}>
             {s.panel_name} · {s.name}
           </option>
@@ -120,7 +120,7 @@ export default function AttachAccountForm({
         aria-label="دلیل"
         placeholder="دلیل (برای ممیزی)"
       />
-      <button className="btn" disabled={busy || !f.server_id || !f.username.trim()} onClick={submit}>
+      <button className="btn" disabled={busy || !f.destination_id || !f.username.trim()} onClick={submit}>
         اتصال اکانت
       </button>
     </section>

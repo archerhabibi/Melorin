@@ -39,7 +39,7 @@ class PanelHealthSnapshot:
 
 @dataclass(frozen=True)
 class PanelCapacitySnapshot:
-    server_id: Any
+    destination_id: Any
     capacity: int
     used: int
     source: str | None
@@ -68,10 +68,10 @@ class PanelOperationalIssue:
         return self.status == "open"
 
 
-def capacity_snapshot_of(server_id: Any, view: dict) -> PanelCapacitySnapshot:
+def capacity_snapshot_of(destination_id: Any, view: dict) -> PanelCapacitySnapshot:
     """Build the capacity model from the dict ``panel_integrations.capacity.capacity_view`` returns."""
     return PanelCapacitySnapshot(
-        server_id=server_id,
+        destination_id=destination_id,
         capacity=int(view.get("capacity") or 0),
         used=int(view.get("used") or 0),
         source=view.get("source"),

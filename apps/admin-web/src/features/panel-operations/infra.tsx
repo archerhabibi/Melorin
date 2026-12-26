@@ -213,7 +213,7 @@ export function useInfra(api: Json, { needs = ['panels', 'servers', 'groups', 'p
   const has = (k: Json) => needs.includes(k);
   const call = useCall(api);
   const panels = useRows(call, '/api/v1/admin/panels', { skip: !has('panels') });
-  const servers = useRows(call, '/api/v1/admin/servers', { skip: !has('servers') });
+  const servers = useRows(call, '/api/v1/admin/destinations', { skip: !has('servers') });
   const groups = useRows(call, '/api/v1/admin/bundles', { skip: !has('groups') });
   const products = useRows(call, '/api/v1/admin/products', { skip: !has('products') });
   // Track loading/failed only for requested endpoints (skip initialises rows to [])

@@ -5,16 +5,16 @@ from melorin.modules.catalog.allocation import Candidate, select_allocation
 
 def cand(name, **kw):
     base = dict(
-        server_id=uuid.uuid4(),
-        server_name=name,
+        destination_id=uuid.uuid4(),
+        destination_name=name,
         panel_id=uuid.uuid4(),
         panel_name=f"P-{name}",
-        server_enabled=True,
+        destination_enabled=True,
         panel_enabled=True,
         panel_healthy=True,
         allow_test=True,
         capacity=10,
-        active_on_server=0,
+        active_on_destination=0,
         active_on_panel=0,
     )
     base.update(kw)
@@ -36,8 +36,8 @@ def test_default_balancing_is_round_robin_not_least_loaded():
     import datetime as dt
 
     now = dt.datetime(2026, 11, 5, tzinfo=dt.UTC)
-    busy_but_waiting = cand("busy", active_on_server=5, last_assigned_at=now - dt.timedelta(hours=2))
-    free_but_recent = cand("free", active_on_server=1, last_assigned_at=now)
+    busy_but_waiting = cand("busy", active_on_destination=5, last_assigned_at=now - dt.timedelta(hours=2))
+    free_but_recent = cand("free", active_on_destination=1, last_assigned_at=now)
     chosen, _ = select_allocation([free_but_recent, busy_but_waiting], product_code="10", is_test=False)
     assert chosen is busy_but_waiting
 
@@ -56,13 +56,13 @@ def test_test_order_needs_allow_test():
 
 
 def test_unhealthy_or_disabled_servers_are_rejected():
-    cands = [cand("sick", panel_healthy=False), cand("off", server_enabled=False), cand("pnl-off", panel_enabled=False)]
+    cands = [cand("sick", panel_healthy=False), cand("off", destination_enabled=False), cand("pnl-off", panel_enabled=False)]
     chosen, reasons = select_allocation(cands, product_code="10", is_test=False)
     assert chosen is None and len(reasons) == 3
 
 
 def test_full_server_is_rejected():
-    c = cand("full", capacity=2, active_on_server=2)
+    c = cand("full", capacity=2, active_on_destination=2)
     chosen, reasons = select_allocation([c], product_code="10", is_test=False)
     assert chosen is None and "ظرفیت" in reasons[0]
 

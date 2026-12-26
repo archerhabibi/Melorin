@@ -17,7 +17,7 @@ from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.payments import Payment
 from melorin.kernel.models.system import AuditEvent, BackupRun, FileObject
-from melorin.kernel.models.vpn import Panel, Server
+from melorin.kernel.models.vpn import Panel, Destination
 from melorin.kernel.models.wallet import Wallet
 from melorin.modules.payments.adapters import registry
 from melorin.modules.payments.adapters.base import RefundResult
@@ -192,13 +192,13 @@ async def test_admin_attach_account_completes_a_failed_order_with_a_manually_cre
             panel = Panel(name="p", kind="mock", base_url="http://panel.invalid")
             s.add(panel)
             await s.flush()
-            server = Server(name="srv", panel_id=panel.id)
-            s.add(server)
+            destination = Destination(name="srv", panel_id=panel.id)
+            s.add(destination)
             failed = await make_order(s, user=user, store=main, product=product, status="provisioning_failed")
             paid = await make_order(s, user=user, store=main, product=product, status="paid")
             await s.commit()
         body = {
-            "server_id": str(server.id),
+            "destination_id": str(destination.id),
             "username": "manual-1",
             "panel_ref": "ref-1",
             "subscription_url": "https://sub/x",
@@ -207,7 +207,7 @@ async def test_admin_attach_account_completes_a_failed_order_with_a_manually_cre
         wrong_state = await c.post(f"{ADMIN}/orders/{paid.id}/attach-account", headers=h, json=body)
         assert wrong_state.status_code == 409 and _err(wrong_state) == "INVALID_ORDER_STATE"
         unknown_server = await c.post(
-            f"{ADMIN}/orders/{failed.id}/attach-account", headers=h, json={**body, "server_id": "00000000-0000-0000-0000-000000000009"}
+            f"{ADMIN}/orders/{failed.id}/attach-account", headers=h, json={**body, "destination_id": "00000000-0000-0000-0000-000000000009"}
         )
         assert unknown_server.status_code == 404
         ok = await c.post(f"{ADMIN}/orders/{failed.id}/attach-account", headers=h, json=body)

@@ -64,7 +64,7 @@ async def panel_health_job(ctx=None):
             previous = health.apply(p, result)
             await panel_notices.notify_panel_health(s, p, previous)
             await panel_notices.notify_panel_nodes(s, p, result.node_changes)
-            await panel_notices.notify_server_capacity(s, p, capacity_changes)
+            await panel_notices.notify_destination_capacity(s, p, capacity_changes)
         await s.commit()
 
 

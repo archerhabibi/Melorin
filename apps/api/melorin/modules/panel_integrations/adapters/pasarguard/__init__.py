@@ -19,7 +19,7 @@ and the current PasarGuard panel API:
 `expire` is sent as ISO-8601 UTC ("...Z"), 0 = never. `data_limit` bytes, 0 = unlimited.
 Redirects are never followed with a Bearer token (credential forwarding / SSRF).
 
-Panel.config (the destination keys below may also come from ``Server.target``, which wins; see vpn.targets):
+Panel.config (the destination keys below may also come from ``Destination.target``, which wins; see vpn.targets):
   {"group_ids": [1, 2],            # REQUIRED by current PasarGuard UserCreate (or "user_template_id" instead)
    "limits_from": "product"|"template",  # template mode only: product (default) re-applies the package volume/time after creation
    "api_style": "current"|"legacy", # legacy = Marzban-style /api/user/{username} (old PasarGuard builds)

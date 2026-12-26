@@ -19,7 +19,7 @@ from melorin.kernel.models.orders import Order
 from melorin.kernel.models.stores import ResellerProfile, StoreMembership
 from melorin.kernel.models.system import OutboxEvent
 from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct
-from melorin.kernel.models.vpn import Panel, Server
+from melorin.kernel.models.vpn import Panel, Destination
 from melorin.modules.wallet import service as wallet
 from melorin.kernel.models.wallet import LedgerTransaction, Wallet
 
@@ -59,7 +59,7 @@ async def _setup(s, *, debt_limit, customer_funds=100_000, credit=0):
     panel = Panel(name="p1", kind="mock", base_url="http://x", is_enabled=True, health_status="healthy")
     s.add(panel)
     await s.flush()
-    s.add_all([BundleMember(bundle_id=bundle.id, panel_id=panel.id, sort=0), Server(name="srv", panel_id=panel.id)])
+    s.add_all([BundleMember(bundle_id=bundle.id, panel_id=panel.id, sort=0), Destination(name="srv", panel_id=panel.id)])
     s.add(BundleProduct(bundle_id=bundle.id, product_id=product.id, is_listed=True, sort=0))
     s.add(StoreProduct(store_id=reseller.id, product_id=product.id, is_enabled=True, is_listed=True, customer_price=25_000))
     membership = StoreMembership(store_id=reseller.id, user_id=customer.id, role="customer", status="active")

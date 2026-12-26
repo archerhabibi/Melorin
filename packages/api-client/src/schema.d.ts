@@ -567,6 +567,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/destinations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Destinations */
+        get: operations["destinations_api_v1_admin_destinations_get"];
+        put?: never;
+        /** Create Destination */
+        post: operations["create_destination_api_v1_admin_destinations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/destinations/{destination_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Destination */
+        delete: operations["delete_destination_api_v1_admin_destinations__destination_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Destination */
+        patch: operations["update_destination_api_v1_admin_destinations__destination_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/destinations/{destination_id}/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set Destination State */
+        post: operations["set_destination_state_api_v1_admin_destinations__destination_id__state_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/event-center": {
         parameters: {
             query?: never;
@@ -1681,6 +1734,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/panels/{panel_id}/destinations/from-targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Servers From Targets */
+        post: operations["create_servers_from_targets_api_v1_admin_panels__panel_id__destinations_from_targets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/panels/{panel_id}/events": {
         parameters: {
             query?: never;
@@ -1971,23 +2041,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/panels/{panel_id}/servers/from-targets": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Create Servers From Targets */
-        post: operations["create_servers_from_targets_api_v1_admin_panels__panel_id__servers_from_targets_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/panels/{panel_id}/service-access": {
         parameters: {
             query?: never;
@@ -2210,7 +2263,7 @@ export interface paths {
         };
         /**
          * Panel Targets
-         * @description The panel's own groups/templates (PasarGuard) or inbounds (Sanaei), each marked with the servers already using it.
+         * @description The panel's own groups/templates (PasarGuard) or inbounds (Sanaei), each marked with the destinations already using it.
          */
         get: operations["panel_targets_api_v1_admin_panels__panel_id__targets_get"];
         put?: never;
@@ -2896,59 +2949,6 @@ export interface paths {
          * @description Ask Telegram whether the stored token still works (it may have been revoked in BotFather).
          */
         post: operations["verify_store_bot_api_v1_admin_resellers__store_id__verify_bot_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/servers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Servers */
-        get: operations["servers_api_v1_admin_servers_get"];
-        put?: never;
-        /** Create Server */
-        post: operations["create_server_api_v1_admin_servers_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/servers/{server_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Server */
-        delete: operations["delete_server_api_v1_admin_servers__server_id__delete"];
-        options?: never;
-        head?: never;
-        /** Update Server */
-        patch: operations["update_server_api_v1_admin_servers__server_id__patch"];
-        trace?: never;
-    };
-    "/api/v1/admin/servers/{server_id}/state": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Set Server State */
-        post: operations["set_server_state_api_v1_admin_servers__server_id__state_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7922,15 +7922,15 @@ export interface components {
         };
         /** AttachExistingAccount */
         AttachExistingAccount: {
+            /**
+             * Destination Id
+             * Format: uuid
+             */
+            destination_id: string;
             /** Panel Ref */
             panel_ref?: string | null;
             /** Reason */
             reason?: string | null;
-            /**
-             * Server Id
-             * Format: uuid
-             */
-            server_id: string;
             /** Subscription Url */
             subscription_url?: string | null;
             /** Username */
@@ -8875,6 +8875,27 @@ export interface components {
              */
             selection_mode: string;
         };
+        /** CreateDestination */
+        CreateDestination: {
+            /**
+             * Allow Test
+             * @default true
+             */
+            allow_test: boolean;
+            /** Capacity */
+            capacity: number;
+            /** Location */
+            location?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Panel Id
+             * Format: uuid
+             */
+            panel_id: string;
+            /** Target */
+            target?: Record<string, never> | null;
+        };
         /** CreateOrder */
         CreateOrder: {
             /** Account Name */
@@ -8966,27 +8987,6 @@ export interface components {
             /** Traffic Gb */
             traffic_gb: number;
         };
-        /** CreateServer */
-        CreateServer: {
-            /**
-             * Allow Test
-             * @default true
-             */
-            allow_test: boolean;
-            /** Capacity */
-            capacity: number;
-            /** Location */
-            location?: string | null;
-            /** Name */
-            name: string;
-            /**
-             * Panel Id
-             * Format: uuid
-             */
-            panel_id: string;
-            /** Target */
-            target?: Record<string, never> | null;
-        };
         /** CreateTicket */
         CreateTicket: {
             /** Attachment Id */
@@ -9047,6 +9047,76 @@ export interface components {
              * @description receipt / transfer reference
              */
             reference?: string | null;
+        };
+        /** DestinationOut */
+        DestinationOut: {
+            /**
+             * Active Accounts
+             * @default 0
+             */
+            active_accounts: number;
+            /** Allow Test */
+            allow_test: boolean;
+            /** Capacity */
+            capacity: number;
+            /** Capacity Checked At */
+            capacity_checked_at?: string | null;
+            /** Capacity Info */
+            capacity_info?: Record<string, never>;
+            /**
+             * Capacity Label
+             * @default ظرفیت مقصد
+             */
+            capacity_label: string;
+            /**
+             * Capacity Source
+             * @default panel
+             */
+            capacity_source: string;
+            /** Created At */
+            created_at?: string | null;
+            /** Destination Health */
+            destination_health?: Record<string, never> | null;
+            /** Effective Target */
+            effective_target?: Record<string, never>;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Enabled */
+            is_enabled: boolean;
+            /** Last Assigned At */
+            last_assigned_at?: string | null;
+            /** Location */
+            location?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Panel Id
+             * Format: uuid
+             */
+            panel_id: string;
+            /** Panel Name */
+            panel_name: string;
+            /**
+             * Sellable
+             * @default true
+             */
+            sellable: boolean;
+            /** Sellable Reason */
+            sellable_reason?: string | null;
+            /** Target */
+            target?: Record<string, never> | null;
+            /**
+             * Total Accounts
+             * @default 0
+             */
+            total_accounts: number;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Warnings */
+            warnings?: string[];
         };
         /** DeviceOut */
         DeviceOut: {
@@ -9690,6 +9760,11 @@ export interface components {
         };
         /** OrphanAssignIn */
         OrphanAssignIn: {
+            /**
+             * Destination Id
+             * @description destination to count it on; default = the panel's only enabled one
+             */
+            destination_id?: string | null;
             /** Note */
             note?: string | null;
             /**
@@ -9698,11 +9773,6 @@ export interface components {
              * @description the package this account is renewed as later; its price is NOT charged now
              */
             product_id: string;
-            /**
-             * Server Id
-             * @description destination to count it on; default = the panel's only enabled one
-             */
-            server_id?: string | null;
             /**
              * Store Id
              * Format: uuid
@@ -9839,6 +9909,8 @@ export interface components {
             customer_name?: string | null;
             /** Days Left */
             days_left?: number | null;
+            /** Destination Id */
+            destination_id: string | null;
             /** Expires At */
             expires_at: string | null;
             /**
@@ -9882,8 +9954,6 @@ export interface components {
             renew_until?: string | null;
             /** Return Note */
             return_note?: string | null;
-            /** Server Id */
-            server_id: string | null;
             /** State Note */
             state_note?: string | null;
             /** Status */
@@ -10733,6 +10803,8 @@ export interface components {
         };
         /** SelectionIn */
         SelectionIn: {
+            /** Destination Id */
+            destination_id?: string | null;
             /** Expiring Within Days */
             expiring_within_days?: number | null;
             /**
@@ -10740,8 +10812,6 @@ export interface components {
              * Format: uuid
              */
             panel_id: string;
-            /** Server Id */
-            server_id?: string | null;
             /** Statuses */
             statuses?: string[];
             /** Store Id */
@@ -10749,79 +10819,9 @@ export interface components {
             /** Usernames */
             usernames?: string[];
         };
-        /** ServerOut */
-        ServerOut: {
-            /**
-             * Active Accounts
-             * @default 0
-             */
-            active_accounts: number;
-            /** Allow Test */
-            allow_test: boolean;
-            /** Capacity */
-            capacity: number;
-            /** Capacity Checked At */
-            capacity_checked_at?: string | null;
-            /** Capacity Info */
-            capacity_info?: Record<string, never>;
-            /**
-             * Capacity Label
-             * @default ظرفیت مقصد
-             */
-            capacity_label: string;
-            /**
-             * Capacity Source
-             * @default panel
-             */
-            capacity_source: string;
-            /** Created At */
-            created_at?: string | null;
-            /** Destination Health */
-            destination_health?: Record<string, never> | null;
-            /** Effective Target */
-            effective_target?: Record<string, never>;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Is Enabled */
-            is_enabled: boolean;
-            /** Last Assigned At */
-            last_assigned_at?: string | null;
-            /** Location */
-            location?: string | null;
-            /** Name */
-            name: string;
-            /**
-             * Panel Id
-             * Format: uuid
-             */
-            panel_id: string;
-            /** Panel Name */
-            panel_name: string;
-            /**
-             * Sellable
-             * @default true
-             */
-            sellable: boolean;
-            /** Sellable Reason */
-            sellable_reason?: string | null;
-            /** Target */
-            target?: Record<string, never> | null;
-            /**
-             * Total Accounts
-             * @default 0
-             */
-            total_accounts: number;
-            /** Updated At */
-            updated_at?: string | null;
-            /** Warnings */
-            warnings?: string[];
-        };
         /**
          * ServersFromTargets
-         * @description Wizard / sync: one server slot per chosen group, template or inbound (or per ``set`` of inbounds).
+         * @description Wizard / sync: one destination slot per chosen group, template or inbound (or per ``set`` of inbounds).
          */
         ServersFromTargets: {
             /**
@@ -11613,10 +11613,10 @@ export interface components {
             selection_mode?: string | null;
         };
         /**
-         * UpdateServer
+         * UpdateDestination
          * @description Partial update: only the fields present in the request body are changed.
          */
-        UpdateServer: {
+        UpdateDestination: {
             /** Allow Test */
             allow_test?: boolean | null;
             /** Capacity */
@@ -11712,6 +11712,8 @@ export interface components {
             created_at: string;
             /** Days Left */
             days_left?: number | null;
+            /** Destination Id */
+            destination_id: string | null;
             /** Expires At */
             expires_at: string | null;
             /**
@@ -11748,8 +11750,6 @@ export interface components {
             renew_until?: string | null;
             /** Return Note */
             return_note?: string | null;
-            /** Server Id */
-            server_id: string | null;
             /** State Note */
             state_note?: string | null;
             /** Status */
@@ -13041,6 +13041,160 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    destinations_api_v1_admin_destinations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DestinationOut"][];
+                };
+            };
+        };
+    };
+    create_destination_api_v1_admin_destinations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDestination"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_destination_api_v1_admin_destinations__destination_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                destination_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_destination_api_v1_admin_destinations__destination_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                destination_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDestination"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DestinationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_destination_state_api_v1_admin_destinations__destination_id__state_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                destination_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PanelState"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -15002,6 +15156,41 @@ export interface operations {
             };
         };
     };
+    create_servers_from_targets_api_v1_admin_panels__panel_id__destinations_from_targets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                panel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServersFromTargets"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     panel_events_list_api_v1_admin_panels__panel_id__events_get: {
         parameters: {
             query?: {
@@ -15514,41 +15703,6 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_servers_from_targets_api_v1_admin_panels__panel_id__servers_from_targets_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                panel_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ServersFromTargets"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -17433,160 +17587,6 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    servers_api_v1_admin_servers_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ServerOut"][];
-                };
-            };
-        };
-    };
-    create_server_api_v1_admin_servers_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateServer"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": Record<string, never>;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_server_api_v1_admin_servers__server_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                server_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_server_api_v1_admin_servers__server_id__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                server_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateServer"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ServerOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    set_server_state_api_v1_admin_servers__server_id__state_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                server_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PanelState"];
-            };
-        };
         responses: {
             /** @description Successful Response */
             200: {

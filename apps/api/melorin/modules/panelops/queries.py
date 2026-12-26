@@ -21,7 +21,7 @@ from melorin.kernel.models.vpn import (
     PanelNode,
     PanelOrphan,
     ReconciliationIssue,
-    Server,
+    Destination,
     VpnAccount,
 )
 
@@ -149,11 +149,11 @@ async def pasarguard_panels(session: AsyncSession, panel_id: uuid.UUID | None) -
     return list((await session.scalars(q)).all())
 
 
-async def servers_of_panel(session: AsyncSession, panel_id: uuid.UUID, *, by_name: bool = False) -> list[Server]:
-    """Every server slot of one panel (destinations screen, capacity screen). ``by_name`` orders for display."""
-    stmt = select(Server).where(Server.panel_id == panel_id)
+async def destinations_of_panel(session: AsyncSession, panel_id: uuid.UUID, *, by_name: bool = False) -> list[Destination]:
+    """Every destination slot of one panel (destinations screen, capacity screen). ``by_name`` orders for display."""
+    stmt = select(Destination).where(Destination.panel_id == panel_id)
     if by_name:
-        stmt = stmt.order_by(Server.name)
+        stmt = stmt.order_by(Destination.name)
     return list((await session.scalars(stmt)).all())
 
 

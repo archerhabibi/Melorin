@@ -19,7 +19,7 @@ def test_channels_never_choose_a_server():
     # manual bundle). The core validates every choice; the server is never chosen outside the core.
     for rel in ("apps/telegram-main/runner.py", "apps/store-web/src/App.tsx"):
         src = read(rel)
-        for forbidden in ("server_id", "default_bundle"):
+        for forbidden in ("destination_id", "default_bundle"):
             assert forbidden not in src, f"{rel} must not carry allocation data ({forbidden})"
         assert "/orders" in src
 

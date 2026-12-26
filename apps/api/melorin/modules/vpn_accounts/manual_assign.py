@@ -32,7 +32,7 @@ from melorin.kernel.models.catalog import Product
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order, OrderStateTransition
 from melorin.kernel.models.stores import Store, StoreMembership
-from melorin.kernel.models.vpn import Panel, PanelAdmin, PanelOrphan, Server, VpnAccount
+from melorin.kernel.models.vpn import Panel, PanelAdmin, PanelOrphan, Destination, VpnAccount
 from melorin.modules.vpn_accounts import inquiry, sync
 from melorin.modules.panel_integrations.adapters.base import PanelError
 from melorin.modules.panel_integrations.adapters.lifecycle import close_adapter
@@ -54,14 +54,16 @@ class Assigned:
     expected_owner: str | None
 
 
-async def _server_for(session: AsyncSession, panel_id: uuid.UUID, server_id: uuid.UUID | None) -> uuid.UUID | None:
+async def _destination_for(session: AsyncSession, panel_id: uuid.UUID, destination_id: uuid.UUID | None) -> uuid.UUID | None:
     """The destination the account is counted on. Explicit id must belong to the panel; otherwise the panel's only enabled one."""
-    if server_id is not None:
-        server = await session.get(Server, server_id)
-        if not server or server.panel_id != panel_id:
+    if destination_id is not None:
+        destination = await session.get(Destination, destination_id)
+        if not destination or destination.panel_id != panel_id:
             raise AppError("SERVER_NOT_ON_PANEL", "این مقصد متعلق به پنل این کاربر نیست.", 422)
-        return server.id
-    rows = (await session.scalars(select(Server.id).where(Server.panel_id == panel_id, Server.is_enabled.is_(True)).limit(2))).all()
+        return destination.id
+    rows = (
+        await session.scalars(select(Destination.id).where(Destination.panel_id == panel_id, Destination.is_enabled.is_(True)).limit(2))
+    ).all()
     return rows[0] if len(rows) == 1 else None  # several destinations: the admin did not pick one, so none is guessed
 
 
@@ -73,7 +75,7 @@ async def assign_orphan(
     store_id: uuid.UUID,
     user_id: uuid.UUID,
     product_id: uuid.UUID,
-    server_id: uuid.UUID | None = None,
+    destination_id: uuid.UUID | None = None,
     note: str | None = None,
     now: dt.datetime | None = None,
 ) -> Assigned:
@@ -106,7 +108,7 @@ async def assign_orphan(
     panel = await session.get(Panel, orphan.panel_id)
     if not panel:
         raise NotFound("پنل")
-    server = await _server_for(session, panel.id, server_id)
+    destination = await _destination_for(session, panel.id, destination_id)
 
     # A strict, fresh reading: the entitlement is rebased on what the panel says NOW. No answer = no assignment.
     adapter = None
@@ -173,7 +175,7 @@ async def assign_orphan(
         store_id=store.id,
         order_id=order.id,
         product_id=product.id,
-        server_id=server,
+        destination_id=destination,
         panel_id=panel.id,
         panel_ref=str(remote.ref) if remote.ref is not None else (str(orphan.remote_id) if orphan.remote_id is not None else None),
         status=VpnStatus.ACTIVE,
@@ -182,7 +184,7 @@ async def assign_orphan(
             "manual": True,
             "orphan_id": str(orphan.id),
             "panel_id": str(panel.id),
-            "server_id": str(server) if server else None,
+            "destination_id": str(destination) if destination else None,
             "assigned_at": now.isoformat(),
         },
     )

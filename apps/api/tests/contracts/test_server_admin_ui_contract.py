@@ -14,10 +14,10 @@ def _ui(name: str) -> str:
 def test_servers_ui_uses_only_endpoints_that_exist():
     ui = _ui("PanelsView.tsx") + _ui("ServerForm.tsx")
     for route, decorator in (
-        ("/api/v1/admin/servers", '@router.get("/servers"'),
-        ("/api/v1/admin/servers", '@router.post("/servers"'),
-        ("/api/v1/admin/servers/{server_id}", '@router.patch("/servers/{server_id}"'),
-        ("/api/v1/admin/servers/{server_id}/state", '@router.post("/servers/{server_id}/state"'),
+        ("/api/v1/admin/destinations", '@router.get("/destinations"'),
+        ("/api/v1/admin/destinations", '@router.post("/destinations"'),
+        ("/api/v1/admin/destinations/{destination_id}", '@router.patch("/destinations/{destination_id}"'),
+        ("/api/v1/admin/destinations/{destination_id}/state", '@router.post("/destinations/{destination_id}/state"'),
     ):
         assert route in ui and decorator in ROUTER
     infra = _ui("infra.tsx")
@@ -44,7 +44,7 @@ def test_servers_live_inside_their_panel_screen():
 
 def test_infra_screens_share_one_dependency_model():
     infra = _ui("infra.tsx")
-    for endpoint in ("/api/v1/admin/panels", "/api/v1/admin/servers", "/api/v1/admin/bundles", "/api/v1/admin/products"):
+    for endpoint in ("/api/v1/admin/panels", "/api/v1/admin/destinations", "/api/v1/admin/bundles", "/api/v1/admin/products"):
         assert endpoint in infra
     for page in ("PanelsView.tsx", "BundlesView.tsx", "ProductsView.tsx"):
         ui = _ui(page)
@@ -56,7 +56,7 @@ def test_infra_screens_share_one_dependency_model():
 
 def test_server_edit_never_resends_unchanged_fields():
     form = _ui("ServerForm.tsx")
-    assert 'client.patch("/api/v1/admin/servers/{server_id}"' in form and "JSON.stringify(v) !== JSON.stringify(was[k])" in form
+    assert 'client.patch("/api/v1/admin/destinations/{destination_id}"' in form and "JSON.stringify(v) !== JSON.stringify(was[k])" in form
 
 
 def test_group_membership_is_saved_with_the_field_the_api_reads():

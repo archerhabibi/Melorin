@@ -19,7 +19,8 @@
 
 ### Git و Push
 - شاخه کاری روی `a363864a` ساخته شده است.
-- **Push ممکن نیست:** هیچ اعتبارنامه GitHub روی سرور تنظیم نشده (`git push --dry-run` نام کاربری می‌خواهد). commitها محلی می‌مانند.
+- روی خود سرور اعتبارنامه GitHub تنظیم نشده (`git push --dry-run` نام کاربری می‌خواهد). از Phase 2 به بعد commitها با `git bundle`
+  به نشست عامل منتقل و از آنجا با همان SHA به GitHub ارسال می‌شوند.
 
 ### داده و Backup
 - Backup (خارج از Git): `/root/melorin-redesign-backups/pre-redesign-20261226T063029Z.dump` به همراه `.sha256`.
@@ -66,3 +67,21 @@ virtualenv در `/opt/melorin-venv`، متغیرها در `/root/melorin-work/te
 - خروجی: [طرح مدل داده و migration](sales-destination-migration-plan.md) و تکمیل ADR-001.
 - اثر بر داده: ندارد (فقط سند).
 - تغییر نسبت به ADR اولیه: migration به چهار revision کوچک (0006 تا 0009) تقسیم شد تا هر گام جدا آزموده شود.
+
+## Phase 2 — گام ۱: تغییر نام Server به Destination (2026-12-26)
+
+- **تغییر:** migration `0006_destinations` (فقط نام جدول، ستون، کلید و ایندکس؛ downgrade دقیق). مدل `Destination`،
+  `vpn_accounts.destination_id`، `orders.destination_id`، مسیرهای `/admin/destinations` و
+  `/admin/panels/{id}/destinations/from-targets`، رویدادهای audit (`destination.*`)، metric و alert ظرفیت، admin-web و api-client.
+- **خطای اصلاح‌شده حین بازبینی:** فیلد `CapacityChange` تغییر نام یافته بود ولی `panel_notices.py` هنوز `c.server` می‌خواند؛
+  اعلان تغییر ظرفیت crash می‌کرد.
+- **اثر بر داده:** هیچ ردیفی تغییر نمی‌کند. snapshot تغییرناپذیر `vpn_accounts.placement` اکانت‌های قدیمی کلید `server` دارد و
+  پنل مدیریت هر دو کلید را می‌خواند.
+- **تست:** unit/service/http: 3967 passed، 55 skipped (برابر baseline). admin-web: lint، typecheck، format، 603 test، build سبز.
+  api-client سبز. lint-imports، ruff، mypy، `check_*`، `gen_* --check` سبز. integration: seed تست‌های restore فقط جدول‌های
+  لازم migrationهای قبلی را داشت و برای `0006` کامل شد؛ تست حفظ داده `test_destination_migrations.py` اضافه شد.
+- **نصب آزمایشی:** imageها ساعت 06:51 UTC از همین working tree پیش از commit ساخته شده بودند (دیتابیس روی `0006`)، ولی
+  admin-web قدیمی مانده و مسیر حذف‌شده `/admin/servers` را صدا می‌زد. پس از این commit دوباره build می‌شود.
+- **رخداد:** اجرای pytest با ۴ worker روی این سرور (۳٫۷ گیگ RAM) باعث OOM و restart شدن worker شد. تست‌ها از این پس با
+  `-n 2`، اولویت پایین و در پس‌زمینه اجرا می‌شوند.
+- **بعدی:** `0007_destination_identity`.

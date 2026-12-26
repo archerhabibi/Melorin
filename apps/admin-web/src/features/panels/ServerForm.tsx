@@ -63,7 +63,7 @@ function validate(f: Json) {
 }
 
 /**
- * Add / edit a server of `panel` (POST /admin/servers, PATCH /admin/servers/{id}).
+ * Add / edit a server of `panel` (POST /admin/destinations, PATCH /admin/destinations/{id}).
  * `server` null = add. Edit sends only the fields that changed.
  */
 export function ServerForm({
@@ -139,8 +139,11 @@ export function ServerForm({
     try {
       const client = typedClient(api.base);
       const { response: r, error } = edit
-        ? await client.patch('/api/v1/admin/servers/{server_id}', { params: { path: { server_id: server.id } }, body })
-        : await client.post('/api/v1/admin/servers', { body });
+        ? await client.patch('/api/v1/admin/destinations/{destination_id}', {
+            params: { path: { destination_id: server.id } },
+            body,
+          })
+        : await client.post('/api/v1/admin/destinations', { body });
       if (!r.ok) {
         setSrvErr(
           await errText({ json: async () => error }, edit ? 'ذخیره تغییرات ناموفق بود' : 'ثبت مقصد ناموفق بود'),

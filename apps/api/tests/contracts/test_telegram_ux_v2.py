@@ -277,7 +277,7 @@ def test_command_menu_is_registered_at_startup(bot):
 
 def test_source_never_carries_allocation_data():
     src = read_source(ROOT / "telegram-main/runner.py")
-    for forbidden in ("default_bundle", "server_id"):
+    for forbidden in ("default_bundle", "destination_id"):
         assert forbidden not in src
 
 

@@ -82,9 +82,9 @@ export default function PanelCapacityTab({
         </button>
       </div>
 
-      <h3 className="font-bold">سرورها (مقصدهای فروش)</h3>
-      {data.servers.length === 0 && <p className="card p-4 text-sm">سروری روی این پنل تعریف نشده.</p>}
-      {data.servers.map((s: Json) => {
+      <h3 className="font-bold">مقصدهای فروش</h3>
+      {data.destinations.length === 0 && <p className="card p-4 text-sm">مقصدی روی این پنل تعریف نشده.</p>}
+      {data.destinations.map((s: Json) => {
         const c = s.capacity_info;
         return (
           <article key={s.id} className="card space-y-2 p-4">

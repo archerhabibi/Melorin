@@ -18,7 +18,7 @@ from melorin.kernel.models.identity import User
 from melorin.kernel.models.payments import Payment
 from melorin.kernel.models.stores import ApiCredential, ResellerProfile, StoreMembership, StorePaymentConfiguration
 from melorin.kernel.models.system import AuditEvent
-from melorin.kernel.models.vpn import Panel, Server
+from melorin.kernel.models.vpn import Panel, Destination
 from melorin.kernel.models.wallet import LedgerEntry, Wallet
 from melorin.modules.reseller import api_keys
 from melorin.modules.webhooks import service as webhook_svc
@@ -554,7 +554,7 @@ async def _catalog(maker, store, *, cost=20000, main_price=30000):
         s.add_all(
             [
                 BundleMember(bundle_id=bundle.id, panel_id=panel.id, sort=0),
-                Server(name="srv", panel_id=panel.id),
+                Destination(name="srv", panel_id=panel.id),
                 BundleProduct(bundle_id=bundle.id, product_id=product.id, reseller_price=cost, is_listed=True),
                 StoreProduct(store_id=store.id, product_id=product.id, is_enabled=True, is_listed=True),
             ]

@@ -1,4 +1,4 @@
-"""WHERE a new VPN account is created: the pure selection rules plus the loaders that apply them (bundle -> panel -> server)."""
+"""WHERE a new VPN account is created: the pure selection rules plus the loaders that apply them (bundle -> panel -> destination)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from melorin.core.errors import AppError
 from melorin.domain.order_state import VpnStatus
 from melorin.kernel.models.stores import Store
 from melorin.modules.panel_integrations.adapters.base import ErrorKind, PanelError
-from melorin.kernel.models.vpn import Panel, ProvisioningAttempt, Server, VpnAccount
+from melorin.kernel.models.vpn import Panel, ProvisioningAttempt, Destination, VpnAccount
 from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct, StoreBundle
 from melorin.domain.account_name import clean_custom_name
 from melorin.modules.catalog.allocation.offers import sellable_bundles
@@ -27,25 +27,25 @@ _MIN_DT = dt.datetime.min.replace(tzinfo=dt.UTC)
 
 @dataclasses.dataclass(frozen=True)
 class Candidate:
-    """A server seen through its panel and (optionally) its group membership. Plain data, no ORM."""
+    """A destination seen through its panel and (optionally) its group membership. Plain data, no ORM."""
 
-    server_id: uuid.UUID
-    server_name: str
+    destination_id: uuid.UUID
+    destination_name: str
     panel_id: uuid.UUID
     panel_name: str
-    server_enabled: bool
+    destination_enabled: bool
     panel_enabled: bool
     panel_healthy: bool
     allow_test: bool
     capacity: int
-    active_on_server: int
+    active_on_destination: int
     active_on_panel: int
     member_enabled: bool = True
     member_sort: int = 0
     member_sales_limit: int | None = None
     member_sold: int = 0
     last_assigned_at: dt.datetime | None = None  # round_robin key: written once per NEW order, never by a renewal
-    server_created_at: dt.datetime | None = None  # fill_first tie-break (oldest destination first)
+    destination_created_at: dt.datetime | None = None  # fill_first tie-break (oldest destination first)
     target_error: str | None = None  # why the stored target is unusable for its panel kind (None = valid or inherited)
     destination_sellable: bool = True  # PG-08 sell-guard: the destination's group/host/node state on the panel (fail-open default)
     destination_reason: str | None = None
@@ -54,7 +54,7 @@ class Candidate:
 def _reject_reason(
     c: Candidate, *, product_code: str, is_test: bool, group_mode: str | None, selected_panel_id: uuid.UUID | None
 ) -> str | None:
-    if not c.server_enabled:
+    if not c.destination_enabled:
         return "مقصد غیرفعال است"
     if not c.panel_enabled:
         return "پنل غیرفعال است"
@@ -65,7 +65,7 @@ def _reject_reason(
     if not c.destination_sellable:
         return f"مقصد روی پنل قابل فروش نیست: {c.destination_reason or 'سلامت مقصد تأیید نشده'}"
     if is_test and not c.allow_test:
-        return "اکانت تست برای این سرور مجاز نیست"
+        return "اکانت تست برای این مقصد مجاز نیست"
     if group_mode is not None:
         if not c.member_enabled:
             return "عضویت پنل در بسته غیرفعال است"
@@ -73,7 +73,7 @@ def _reject_reason(
             return "سقف فروش پنل در بسته تکمیل شده است"
         if selected_panel_id is not None and c.panel_id != selected_panel_id:
             return "پنل انتخاب‌شده نیست"
-    if c.active_on_server >= c.capacity:
+    if c.active_on_destination >= c.capacity:
         return "ظرفیت مقصد پر است"
     return None
 
@@ -81,11 +81,11 @@ def _reject_reason(
 def _rr_key(c: Candidate):
     """Oldest ``last_assigned_at`` first (never assigned = first). Ties: bundle order, then id."""
     at = _aware(c.last_assigned_at)
-    return (at is not None, at or _MIN_DT, c.member_sort, str(c.server_id))
+    return (at is not None, at or _MIN_DT, c.member_sort, str(c.destination_id))
 
 
 def _fill_ratio(c: Candidate) -> float:
-    return c.active_on_server / c.capacity if c.capacity > 0 else 1.0
+    return c.active_on_destination / c.capacity if c.capacity > 0 else 1.0
 
 
 def _least_fill_key(c: Candidate):
@@ -95,7 +95,7 @@ def _least_fill_key(c: Candidate):
 
 def _fill_first_key(c: Candidate):
     """Lowest bundle ``sort`` until it is full, then the next one; ties: oldest destination, then id."""
-    return (c.member_sort, _aware(c.server_created_at) or _MIN_DT, str(c.server_id))
+    return (c.member_sort, _aware(c.destination_created_at) or _MIN_DT, str(c.destination_id))
 
 
 _BALANCING_KEYS = {"round_robin": _rr_key, "least_fill": _least_fill_key, "fill_first": _fill_first_key}
@@ -110,7 +110,7 @@ def select_allocation(
     selected_panel_id: uuid.UUID | None = None,
     balancing: str = DEFAULT_BALANCING,
 ) -> tuple[Candidate | None, list[str]]:
-    """Return (best candidate or None, human-readable reason for every rejected server).
+    """Return (best candidate or None, human-readable reason for every rejected destination).
 
     Eligibility is applied first (same for every method), then ``balancing`` orders the survivors.
     """
@@ -119,7 +119,7 @@ def select_allocation(
     for c in candidates:
         why = _reject_reason(c, product_code=product_code, is_test=is_test, group_mode=group_mode, selected_panel_id=selected_panel_id)
         if why:
-            reasons.append(f"{c.server_name}: {why}")
+            reasons.append(f"{c.destination_name}: {why}")
         else:
             eligible.append(c)
     if not eligible:
@@ -234,20 +234,20 @@ def requested_account_name(group, account_name: str | None) -> str | None:
     return name
 
 
-_LOAD_STATUSES = (VpnStatus.ACTIVE, VpnStatus.PROVISIONING)  # one definition of "load" for panel AND server counts
+_LOAD_STATUSES = (VpnStatus.ACTIVE, VpnStatus.PROVISIONING)  # one definition of "load" for panel AND destination counts
 
 
-async def _active_counts(session: AsyncSession, server_ids: list[uuid.UUID], panel_ids: list[uuid.UUID] | None) -> tuple[dict, dict]:
-    """Load every load figure in at most two grouped queries, whatever the number of servers."""
-    by_server: dict[uuid.UUID, int] = {}
+async def _active_counts(session: AsyncSession, destination_ids: list[uuid.UUID], panel_ids: list[uuid.UUID] | None) -> tuple[dict, dict]:
+    """Load every load figure in at most two grouped queries, whatever the number of destinations."""
+    by_destination: dict[uuid.UUID, int] = {}
     by_panel: dict[uuid.UUID, int] = {}
-    if server_ids:
+    if destination_ids:
         rows = await session.execute(
-            select(VpnAccount.server_id, func.count())
-            .where(VpnAccount.server_id.in_(server_ids), VpnAccount.status.in_(_LOAD_STATUSES))
-            .group_by(VpnAccount.server_id)
+            select(VpnAccount.destination_id, func.count())
+            .where(VpnAccount.destination_id.in_(destination_ids), VpnAccount.status.in_(_LOAD_STATUSES))
+            .group_by(VpnAccount.destination_id)
         )
-        by_server = {sid: int(n) for sid, n in rows.all()}
+        by_destination = {sid: int(n) for sid, n in rows.all()}
     if panel_ids:
         rows = await session.execute(
             select(VpnAccount.panel_id, func.count())
@@ -255,51 +255,53 @@ async def _active_counts(session: AsyncSession, server_ids: list[uuid.UUID], pan
             .group_by(VpnAccount.panel_id)
         )
         by_panel = {pid: int(n) for pid, n in rows.all()}
-    return by_server, by_panel
+    return by_destination, by_panel
 
 
-def _candidate(server: Server, panel: Panel, member: BundleMember | None, active_server: int, active_panel: int) -> Candidate:
+def _candidate(
+    destination: Destination, panel: Panel, member: BundleMember | None, active_destination: int, active_panel: int
+) -> Candidate:
     from melorin.modules.panel_integrations.capacity import (
         effective_load,
     )  # PG-08: capacity_source=panel also counts users created outside Melorin
 
-    active_server = effective_load(server, active_server)
+    active_destination = effective_load(destination, active_destination)
     return Candidate(
-        server_id=server.id,
-        server_name=server.name,
+        destination_id=destination.id,
+        destination_name=destination.name,
         panel_id=panel.id,
         panel_name=panel.name,
-        server_enabled=bool(server.is_enabled),
+        destination_enabled=bool(destination.is_enabled),
         panel_enabled=bool(panel.is_enabled),
         panel_healthy=panel.health_status in SELLABLE_STATES,
-        allow_test=bool(server.allow_test),
-        capacity=int(server.capacity or 0),
-        active_on_server=active_server,
+        allow_test=bool(destination.allow_test),
+        capacity=int(destination.capacity or 0),
+        active_on_destination=active_destination,
         active_on_panel=active_panel,
         member_enabled=bool(member.is_enabled) if member else True,
         member_sort=int(member.sort or 0) if member else 0,
         member_sales_limit=member.sales_limit if member else None,
         member_sold=int(member.sold_count or 0) if member else 0,
-        last_assigned_at=server.last_assigned_at,
-        server_created_at=server.created_at,
-        destination_sellable=bool(server.sellable) if server.sellable is not None else True,
-        destination_reason=server.sellable_reason,
+        last_assigned_at=destination.last_assigned_at,
+        destination_created_at=destination.created_at,
+        destination_sellable=bool(destination.sellable) if destination.sellable is not None else True,
+        destination_reason=destination.sellable_reason,
         target_error="؛ ".join(
-            validate_target(panel.kind, normalize_target(server.target), api_style=(panel.config or {}).get("api_style"))
+            validate_target(panel.kind, normalize_target(destination.target), api_style=(panel.config or {}).get("api_style"))
         )
         or None,
     )
 
 
 async def _load_destination(
-    session: AsyncSession, server_id: uuid.UUID, panel_id: uuid.UUID, group: Bundle
-) -> tuple[Server, Panel, Bundle]:
-    """Load the chosen server and panel rows; a row that vanished mid-transaction is a retryable failure, not an AttributeError."""
-    server = await session.get(Server, server_id)
+    session: AsyncSession, destination_id: uuid.UUID, panel_id: uuid.UUID, group: Bundle
+) -> tuple[Destination, Panel, Bundle]:
+    """Load the chosen destination and panel rows; a row that vanished mid-transaction is a retryable failure, not an AttributeError."""
+    destination = await session.get(Destination, destination_id)
     panel = await session.get(Panel, panel_id)
-    if server is None or panel is None:
-        raise PanelError(ErrorKind.TRANSIENT, "سرور یا پنل انتخاب‌شده دیگر در دسترس نیست؛ تخصیص دوباره تلاش می‌شود.")
-    return server, panel, group
+    if destination is None or panel is None:
+        raise PanelError(ErrorKind.TRANSIENT, "مقصد یا پنل انتخاب‌شده دیگر در دسترس نیست؛ تخصیص دوباره تلاش می‌شود.")
+    return destination, panel, group
 
 
 async def _pin_must_stay(session: AsyncSession, order) -> bool:
@@ -321,14 +323,14 @@ async def _pin_must_stay(session: AsyncSession, order) -> bool:
     return unknown is not None
 
 
-async def resolve_allocation(session: AsyncSession, order, product) -> tuple[Server, Panel, Bundle | None]:
-    """Decide (server, panel, group) for a NEW account. Raises PanelError(PERMANENT) with a reason when impossible.
+async def resolve_allocation(session: AsyncSession, order, product) -> tuple[Destination, Panel, Bundle | None]:
+    """Decide (destination, panel, group) for a NEW account. Raises PanelError(PERMANENT) with a reason when impossible.
 
-    Only NEW orders come here: a renewal keeps the account's own server and never allocates (see provisioning).
+    Only NEW orders come here: a renewal keeps the account's own destination and never allocates (see provisioning).
 
     * The bundle row is locked for the whole transaction, so two orders of one bundle are allocated one after the other
       (PostgreSQL ``FOR UPDATE``; a no-op on SQLite where there is only one writer).
-    * The first allocation PINS the server on the order (``allocated_server_id``) and moves ``last_assigned_at`` once.
+    * The first allocation PINS the destination on the order (``destination_id``) and moves ``last_assigned_at`` once.
       Every retry reuses the pin: no turn is wasted and no duplicate account appears on another panel.
     """
     group: Bundle | None = None
@@ -349,7 +351,7 @@ async def resolve_allocation(session: AsyncSession, order, product) -> tuple[Ser
     balancing = group.balancing if group.balancing in BALANCING_MODES else DEFAULT_BALANCING
 
     members: dict[uuid.UUID, BundleMember] = {}
-    query = select(Server, Panel).join(Panel, Panel.id == Server.panel_id)
+    query = select(Destination, Panel).join(Panel, Panel.id == Destination.panel_id)
     selected = order.selected_panel_id if group_mode else None
     if group is not None:
         rows = (await session.scalars(select(BundleMember).where(BundleMember.bundle_id == group.id))).all()
@@ -358,25 +360,25 @@ async def resolve_allocation(session: AsyncSession, order, product) -> tuple[Ser
             raise PanelError(ErrorKind.PERMANENT, "هیچ پنل قابل فروشی در این بسته وجود ندارد.")
         if selected is not None and selected not in members:
             raise PanelError(ErrorKind.PERMANENT, "پنل انتخاب‌شده عضو این بسته نیست.")
-        query = query.where(Server.panel_id.in_(list(members)))
+        query = query.where(Destination.panel_id.in_(list(members)))
 
     pairs = (await session.execute(query)).all()
-    by_server, by_panel = await _active_counts(
+    by_destination, by_panel = await _active_counts(
         session, [s.id for s, _ in pairs], list({p.id for _, p in pairs}) if group is not None else None
     )
-    candidates = [_candidate(s, p, members.get(p.id), by_server.get(s.id, 0), by_panel.get(p.id, 0)) for s, p in pairs]
+    candidates = [_candidate(s, p, members.get(p.id), by_destination.get(s.id, 0), by_panel.get(p.id, 0)) for s, p in pairs]
     is_test = order.kind == "test"
 
-    pinned_id = getattr(order, "allocated_server_id", None)
+    pinned_id = getattr(order, "destination_id", None)
     if pinned_id is not None:
-        pinned = next((c for c in candidates if c.server_id == pinned_id), None)
+        pinned = next((c for c in candidates if c.destination_id == pinned_id), None)
         if pinned is not None:
             still_ok = (
                 _reject_reason(pinned, product_code=product.code, is_test=is_test, group_mode=group_mode, selected_panel_id=selected)
                 is None
             )
             if still_ok or await _pin_must_stay(session, order):
-                return await _load_destination(session, pinned.server_id, pinned.panel_id, group)
+                return await _load_destination(session, pinned.destination_id, pinned.panel_id, group)
         elif await _pin_must_stay(session, order):
             raise PanelError(ErrorKind.TRANSIENT, "مقصد ثابت‌شده‌ی سفارش دیگر در بسته نیست و نباید جابه‌جا شود.")
         # the pinned destination is unusable and provably unused: allocate again below (a fresh turn)
@@ -386,16 +388,16 @@ async def resolve_allocation(session: AsyncSession, order, product) -> tuple[Ser
     )
     if chosen is None:
         detail = "؛ ".join(reasons) if reasons else "هیچ مقصدی تعریف نشده است"
-        raise PanelError(ErrorKind.PERMANENT, f"no healthy compatible server | {detail}")
-    server, panel, group = await _load_destination(session, chosen.server_id, chosen.panel_id, group)
-    order.allocated_server_id = server.id
-    server.last_assigned_at = utcnow()
-    return server, panel, group
+        raise PanelError(ErrorKind.PERMANENT, f"no healthy compatible destination | {detail}")
+    destination, panel, group = await _load_destination(session, chosen.destination_id, chosen.panel_id, group)
+    order.destination_id = destination.id
+    destination.last_assigned_at = utcnow()
+    return destination, panel, group
 
 
-def placement_snapshot(*, order, group: Bundle | None, panel: Panel, server: Server, remote_ref: str | None) -> dict:
+def placement_snapshot(*, order, group: Bundle | None, panel: Panel, destination: Destination, remote_ref: str | None) -> dict:
     """Immutable audit snapshot stored on the account at creation. Destination keys only: never credentials, tokens or other config."""
-    checked = server.destination_health or {}
+    checked = destination.destination_health or {}
     return {
         "v": 1,
         "allocated_at": utcnow().replace(microsecond=0).isoformat().replace("+00:00", "Z"),
@@ -403,8 +405,8 @@ def placement_snapshot(*, order, group: Bundle | None, panel: Panel, server: Ser
         "balancing": (group.balancing if group is not None else None) or DEFAULT_BALANCING,
         "selected_by": "manual" if order.selected_panel_id else "automatic",
         "panel": {"id": str(panel.id), "name": panel.name, "kind": panel.kind},
-        "server": {"id": str(server.id), "name": server.name},
-        "target": effective_destination(panel.kind, panel.config, server.target),
+        "destination": {"id": str(destination.id), "name": destination.name},
+        "target": effective_destination(panel.kind, panel.config, destination.target),
         # What the last capacity check called them, so support reads names instead of ids.
         **{key: checked[key] for key in ("group_names", "template_names") if key in checked},
         "remote_ref": remote_ref,

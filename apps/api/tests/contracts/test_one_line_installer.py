@@ -153,10 +153,20 @@ def test_menu_without_a_terminal_explains_and_exits_2_not_0():
     assert "needs a terminal" in out.stderr and "melorin install" in out.stderr
 
 
+@pytest.fixture
+def uninstalled(tmp_path) -> Path:
+    """melorin.sh from a throw-away checkout with no ``.env``. ``install --yes`` on an installed checkout re-applies the live
+    stack and ignores the other flags, so these tests must never run the checkout that pytest itself runs from."""
+    shutil.copy(MELORIN, tmp_path / "melorin.sh")
+    shutil.copy(ROOT / "docker-compose.yml", tmp_path / "docker-compose.yml")
+    shutil.copytree(ROOT / "scripts", tmp_path / "scripts")
+    return tmp_path / "melorin.sh"
+
+
 @needs_root
-def test_unattended_install_validates_everything_before_starting():
+def test_unattended_install_validates_everything_before_starting(uninstalled):
     out = sh(
-        f"bash {MELORIN} install --domain 'not a domain' --admin-domain a.example.com --email me@x.test --admin-tg @name --yes",
+        f"bash {uninstalled} install --domain 'not a domain' --admin-domain a.example.com --email me@x.test --admin-tg @name --yes",
         env={"MELORIN_FORCE": "1"},
     )
     assert out.returncode == 2
@@ -166,8 +176,8 @@ def test_unattended_install_validates_everything_before_starting():
 
 
 @needs_root
-def test_bot_token_is_refused_on_the_command_line():
-    out = sh(f"bash {MELORIN} install --bot-token 123456789:AAexample --yes", env={"MELORIN_FORCE": "1"})
+def test_bot_token_is_refused_on_the_command_line(uninstalled):
+    out = sh(f"bash {uninstalled} install --bot-token 123456789:AAexample --yes", env={"MELORIN_FORCE": "1"})
     assert out.returncode == 2 and "MAIN_BOT_TOKEN" in out.stderr
 
 

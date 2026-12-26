@@ -1,10 +1,10 @@
 """Real capacity and sellability of a destination (PG-08): layer 3 of panel health.
 
-A server (destination) points at PasarGuard groups or a user template. A destination is only worth selling when customers created
+A destination points at PasarGuard groups or a user template. A destination is only worth selling when customers created
 there can actually connect:  group enabled -> at least one enabled host it gives (by inbound tag or by name, see
 ``adapters/reach.py``) -> at least one connected node that runs those inbounds.  Layers 1-2 (panel answers, nodes) live in :mod:`melorin.modules.panel_integrations.health`.
 
-Pure functions first (``assess_group``, ``assess_server``, ``fill_state``), then one loader (:func:`refresh_panel`) that the health job
+Pure functions first (``assess_group``, ``assess_destination``, ``fill_state``), then one loader (:func:`refresh_panel`) that the health job
 calls with a live adapter. Rules that matter:
 
 * **Fail open.** A check that cannot run (no permission, panel error, unknown target) never removes a destination from sale: the last
@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from melorin.core.db import utcnow
 from melorin.domain.order_state import VpnStatus
-from melorin.kernel.models.vpn import Panel, Server, VpnAccount
+from melorin.kernel.models.vpn import Panel, Destination, VpnAccount
 from melorin.modules.panel_integrations import capabilities as panel_caps
 from melorin.modules.panel_integrations.adapters.base import PanelError, supports
 from melorin.modules.panel_integrations.adapters.reach import group_hosts, group_inbound_tags, named_host_ids
@@ -165,13 +165,15 @@ def combine(parts: list[Assessment | None], *, missing_reason: str = "گروه �
     return a
 
 
-def target_of(panel: Panel, server: Server) -> dict:
-    return effective_destination(panel.kind, panel.config, server.target)
+def target_of(panel: Panel, destination: Destination) -> dict:
+    return effective_destination(panel.kind, panel.config, destination.target)
 
 
-def assess_server(panel: Panel, server: Server, groups: dict[int, Assessment], templates: dict[int, dict] | None) -> Assessment | None:
-    """Verdict for one server, or ``None`` when its target is not something this check understands (then nothing changes)."""
-    target = target_of(panel, server)
+def assess_destination(
+    panel: Panel, destination: Destination, groups: dict[int, Assessment], templates: dict[int, dict] | None
+) -> Assessment | None:
+    """Verdict for one destination, or ``None`` when its target is not something this check understands (then nothing changes)."""
+    target = target_of(panel, destination)
     if "user_template_id" in target:
         if templates is None:
             return None
@@ -183,7 +185,7 @@ def assess_server(panel: Panel, server: Server, groups: dict[int, Assessment], t
 
 
 def target_names(target: dict, groups: dict[int, Assessment], templates: dict[int, dict] | None) -> dict:
-    """What the panel calls the groups or template a destination points at, so the server list reads by name, not by id."""
+    """What the panel calls the groups or template a destination points at, so the destination list reads by name, not by id."""
     if "user_template_id" in target:
         tid = int(target["user_template_id"])
         name = str((templates or {}).get(tid, {}).get("name") or "")
@@ -209,45 +211,45 @@ def alert_level(used: int, capacity: int) -> int:
     return FULL_AT if pct >= FULL_AT else CRITICAL_AT if pct >= CRITICAL_AT else WARN_AT if pct >= WARN_AT else 0
 
 
-def panel_users(server: Server) -> int | None:
+def panel_users(destination: Destination) -> int | None:
     """R7: the panel's own count for this destination, from the dated ``destination_health`` snapshot (no separate column)."""
-    value = (server.destination_health or {}).get("total_users")
+    value = (destination.destination_health or {}).get("total_users")
     return int(value) if isinstance(value, int) else None
 
 
-def effective_load(server: Server, melorin_active: int) -> int:
+def effective_load(destination: Destination, melorin_active: int) -> int:
     """What counts against ``capacity``: Melorin's own accounts, or (source=panel) the larger of that and the panel's count."""
-    seen = panel_users(server)
-    if server.capacity_source == "panel" and seen is not None:
+    seen = panel_users(destination)
+    if destination.capacity_source == "panel" and seen is not None:
         return max(melorin_active, seen)
     return melorin_active
 
 
-def capacity_view(server: Server, melorin_active: int) -> dict:
+def capacity_view(destination: Destination, melorin_active: int) -> dict:
     """The numbers the admin sees next to a destination, from one place so the list, the picker and alerts agree."""
-    used = effective_load(server, melorin_active)
+    used = effective_load(destination, melorin_active)
     return {
-        "capacity": int(server.capacity or 0),
+        "capacity": int(destination.capacity or 0),
         "melorin_accounts": melorin_active,
-        "panel_users": panel_users(server),
-        "outside_melorin": None if (pu := panel_users(server)) is None else max(0, pu - melorin_active),
-        "source": server.capacity_source,
-        "panel_users_as_of": server.capacity_checked_at,  # R7: a stored panel number is always shown with its age
+        "panel_users": panel_users(destination),
+        "outside_melorin": None if (pu := panel_users(destination)) is None else max(0, pu - melorin_active),
+        "source": destination.capacity_source,
+        "panel_users_as_of": destination.capacity_checked_at,  # R7: a stored panel number is always shown with its age
         "used": used,
-        "free": max(0, int(server.capacity or 0) - used),
-        "percent": fill_percent(used, int(server.capacity or 0)),
-        "state": fill_state(used, int(server.capacity or 0)),
+        "free": max(0, int(destination.capacity or 0) - used),
+        "percent": fill_percent(used, int(destination.capacity or 0)),
+        "state": fill_state(used, int(destination.capacity or 0)),
     }
 
 
 # ---------------------------------------------------------------------------------------------------------------- loader
-async def active_counts(session: AsyncSession, server_ids: list) -> dict:
-    if not server_ids:
+async def active_counts(session: AsyncSession, destination_ids: list) -> dict:
+    if not destination_ids:
         return {}
     rows = await session.execute(
-        select(VpnAccount.server_id, func.count())
-        .where(VpnAccount.server_id.in_(server_ids), VpnAccount.status.in_(_LOAD_STATUSES))
-        .group_by(VpnAccount.server_id)
+        select(VpnAccount.destination_id, func.count())
+        .where(VpnAccount.destination_id.in_(destination_ids), VpnAccount.status.in_(_LOAD_STATUSES))
+        .group_by(VpnAccount.destination_id)
     )
     return {sid: int(n) for sid, n in rows.all()}
 
@@ -278,7 +280,7 @@ async def fetch_assessments(adapter) -> tuple[dict[int, Assessment], dict[int, d
 
 @dataclass
 class Change:
-    server: str
+    destination: str
     kind: str  # sellable | capacity
     old: str | None
     new: str
@@ -286,13 +288,13 @@ class Change:
 
 
 async def refresh_panel(session: AsyncSession, panel: Panel, adapter, *, now: dt.datetime | None = None) -> list[Change]:
-    """Update every server of ``panel`` from the live panel and return the transitions worth telling an admin. Never raises."""
+    """Update every destination of ``panel`` from the live panel and return the transitions worth telling an admin. Never raises."""
     now = now or utcnow()
-    servers = (await session.scalars(select(Server).where(Server.panel_id == panel.id))).all()
-    if not servers:
+    destinations = (await session.scalars(select(Destination).where(Destination.panel_id == panel.id))).all()
+    if not destinations:
         return []
     allowed = panel_caps.capabilities_of(panel).has("capacity_ops")
-    counts = await active_counts(session, [s.id for s in servers])
+    counts = await active_counts(session, [s.id for s in destinations])
     assessed: dict[int, Assessment] = {}
     templates: dict[int, dict] | None = None
     check = "skipped"
@@ -308,9 +310,9 @@ async def refresh_panel(session: AsyncSession, panel: Panel, adapter, *, now: dt
             log.warning("capacity check crashed panel=%s", panel.id, exc_info=True)
 
     changes: list[Change] = []
-    for s in servers:
+    for s in destinations:
         s.capacity_checked_at = now
-        verdict = assess_server(panel, s, assessed, templates) if check == "ok" else None
+        verdict = assess_destination(panel, s, assessed, templates) if check == "ok" else None
         if verdict is not None:
             was = bool(s.sellable)
             s.sellable, s.sellable_reason = verdict.sellable, ("؛ ".join(verdict.reasons)[:300] or None) if not verdict.sellable else None

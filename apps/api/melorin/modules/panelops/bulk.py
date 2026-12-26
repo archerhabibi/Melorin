@@ -80,7 +80,7 @@ class Selection:
 
     panel_id: uuid.UUID
     store_id: uuid.UUID | None = None
-    server_id: uuid.UUID | None = None
+    destination_id: uuid.UUID | None = None
     statuses: list[str] = field(default_factory=list)  # narrows ELIGIBLE (never widens it)
     expiring_within_days: int | None = None
     usernames: list[str] = field(default_factory=list)
@@ -89,7 +89,7 @@ class Selection:
         return {
             "panel_id": str(self.panel_id),
             "store_id": str(self.store_id) if self.store_id else None,
-            "server_id": str(self.server_id) if self.server_id else None,
+            "destination_id": str(self.destination_id) if self.destination_id else None,
             "statuses": list(self.statuses),
             "expiring_within_days": self.expiring_within_days,
             "usernames": list(self.usernames)[:50],
@@ -153,8 +153,8 @@ async def _candidates(session: AsyncSession, kind: str, sel: Selection, now: dt.
     )
     if sel.store_id:
         q = q.where(VpnAccount.store_id == sel.store_id)
-    if sel.server_id:
-        q = q.where(VpnAccount.server_id == sel.server_id)
+    if sel.destination_id:
+        q = q.where(VpnAccount.destination_id == sel.destination_id)
     if sel.usernames:
         q = q.where(VpnAccount.username.in_(sel.usernames[:MAX_ITEMS]))
     if sel.expiring_within_days is not None:

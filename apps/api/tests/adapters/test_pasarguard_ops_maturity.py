@@ -23,7 +23,7 @@ from melorin.core import metrics
 from melorin.core.db import utcnow
 from melorin.domain.order_state import VpnStatus
 from melorin.kernel.models.system import AuditEvent, BackupRun
-from melorin.kernel.models.vpn import Panel, PanelNode, ReconciliationIssue, Server, VpnAccount
+from melorin.kernel.models.vpn import Panel, PanelNode, ReconciliationIssue, Destination, VpnAccount
 from melorin.modules.reports import business_metrics
 from melorin.modules.panelops import panel_backup, panel_metrics, settings_drift
 from melorin.modules.panel_integrations.adapters.base import Capabilities, ErrorKind, PanelError
@@ -237,12 +237,15 @@ async def test_reconcile_lag_is_zero_without_accounts():
 async def test_server_capacity_ratio_and_alert():
     async with open_schema_engine() as engine, async_sessionmaker(engine, expire_on_commit=False)() as s:
         p = await _panel(s)
-        full = Server(name="full", panel_id=p.id, capacity=10, capacity_source="panel", destination_health={"total_users": 10})
-        roomy = Server(name="roomy", panel_id=p.id, capacity=100)
+        full = Destination(name="full", panel_id=p.id, capacity=10, capacity_source="panel", destination_health={"total_users": 10})
+        roomy = Destination(name="roomy", panel_id=p.id, capacity=100)
         s.add_all([full, roomy])
         await s.flush()
         seen = await panel_metrics.collect(s, NOW)
-        assert seen['melorin_server_capacity_ratio{server="full"}'] == 1.0 and seen['melorin_server_capacity_ratio{server="roomy"}'] == 0.0
+        assert (
+            seen['melorin_destination_capacity_ratio{destination="full"}'] == 1.0
+            and seen['melorin_destination_capacity_ratio{destination="roomy"}'] == 0.0
+        )
         alert = metrics.alert_snapshot()["MelorinCapacityHigh"]
         assert alert["state"] == "firing" and alert["details"] == "full"
 
@@ -486,7 +489,7 @@ async def test_policy_change_is_audited_validated_and_rechecked(monkeypatch):
         adapter = SettingsAdapter({"cleanup": {"expired_users_retention_days": 30}})
         import melorin.modules.panel_integrations.adapters.registry as registry
 
-        monkeypatch.setattr(registry, "build_adapter", lambda panel, server=None: adapter)
+        monkeypatch.setattr(registry, "build_adapter", lambda panel, destination=None: adapter)
         before = await mod.recheck(s, p.id, actor_id=None)
         assert before["drifting"] == 1 and before["policy"] == "keep"
         after = await mod.set_policy(s, p.id, "aligned", actor_id=admin.id, reason="مهلت تمدید")
@@ -524,7 +527,7 @@ async def test_run_all_announces_a_drift_change_once(monkeypatch):
         adapter = SettingsAdapter({"cleanup": {"expired_users_retention_days": 7}})
         import melorin.modules.panel_integrations.adapters.registry as registry
 
-        monkeypatch.setattr(registry, "build_adapter", lambda panel, server=None: adapter)
+        monkeypatch.setattr(registry, "build_adapter", lambda panel, destination=None: adapter)
 
         async def close(_a):
             return None
@@ -625,7 +628,7 @@ async def test_phase5_http_flow(monkeypatch):
     import melorin.modules.panel_integrations.adapters.registry as registry
 
     adapter = SettingsAdapter({"cleanup": {"expired_users_retention_days": 5}})
-    monkeypatch.setattr(registry, "build_adapter", lambda panel, server=None: adapter)
+    monkeypatch.setattr(registry, "build_adapter", lambda panel, destination=None: adapter)
     async with api_client() as (c, maker, _main):
         h = await _login(c, maker)
         async with maker() as s:
@@ -656,7 +659,7 @@ async def test_phase5_http_flow(monkeypatch):
 
 
 def test_worker_image_can_dump_the_newer_panel_database():
-    """The panel's TimescaleDB is PostgreSQL 17 and Melorin's own is 16: pg_dump refuses a server newer than itself, so both clients ship."""
+    """The panel's TimescaleDB is PostgreSQL 17 and Melorin's own is 16: pg_dump refuses a destination newer than itself, so both clients ship."""
     dockerfile = (ROOT / "apps" / "api" / "Dockerfile").read_text(encoding="utf-8")
     assert "postgresql-client-16" in dockerfile and "postgresql-client-17" in dockerfile
     env_example = (ROOT / ".env.example").read_text(encoding="utf-8")

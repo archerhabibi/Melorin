@@ -12,7 +12,7 @@ from melorin.core.errors import AppError, NotFound
 from melorin.kernel.models.catalog import Product
 from melorin.modules.orders import service as order_service
 from melorin.kernel.models.orders import Order
-from melorin.kernel.models.vpn import Server, VpnAccount
+from melorin.kernel.models.vpn import Destination, VpnAccount
 from melorin.modules.admin.schemas import (
     AttachExistingAccount,
     OrderAction,
@@ -77,9 +77,9 @@ async def refund_order(order_id: uuid.UUID, body: OrderAction, admin: AdminUser,
 @router.post("/orders/{order_id}/attach-account")
 async def attach_account(order_id: uuid.UUID, body: AttachExistingAccount, admin: AdminUser, session: Session):
     o = await session.get(Order, order_id, with_for_update=True)
-    s = await session.get(Server, body.server_id)
+    s = await session.get(Destination, body.destination_id)
     if not o or not s:
-        raise NotFound("سفارش یا سرور")
+        raise NotFound("سفارش یا مقصد")
     if o.status not in ("provisioning_failed", "manual_review"):
         raise AppError("INVALID_ORDER_STATE", "سفارش در وضعیت بررسی دستی نیست.", 409)
     product = await session.get(Product, o.product_id)
@@ -91,7 +91,7 @@ async def attach_account(order_id: uuid.UUID, body: AttachExistingAccount, admin
         store_id=o.store_id,
         order_id=o.id,
         product_id=o.product_id,
-        server_id=s.id,
+        destination_id=s.id,
         panel_id=s.panel_id,
         panel_ref=body.panel_ref,
         delivery_snapshot={"subscription_url": body.subscription_url, "links": None, "taken_at": None},

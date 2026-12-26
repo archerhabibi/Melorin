@@ -6,6 +6,9 @@ release-oriented summary. Until v0.1.0 the project was pre-release and breaking 
 
 ## [Unreleased]
 
+### Breaking
+- The capacity slot "server" is now a **destination** (database revision `0006_destinations`): `/admin/servers` is `/admin/destinations`, `server_id` / `allocated_server_id` are `destination_id`, and the metric `melorin_server_capacity_ratio` is `melorin_destination_capacity_ratio`. Back up the database before upgrading.
+
 ## [0.5.0] - 2026-12-26
 
 The server menu (`melorin`) is new.

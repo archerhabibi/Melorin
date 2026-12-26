@@ -10,10 +10,10 @@ import melorin.models  # noqa: F401  (registers every table)
 from melorin.core import db
 from melorin.core.errors import AppError
 from melorin.kernel.models.system import AuditEvent
-from melorin.kernel.models.vpn import Panel, Server
+from melorin.kernel.models.vpn import Panel, Destination
 from melorin.modules.admin import panels as admin_panels
 from melorin.modules.admin import targets as admin_targets
-from melorin.modules.admin.schemas import CreateServer
+from melorin.modules.admin.schemas import CreateDestination
 from melorin.modules.panel_integrations.targets import (
     capacity_label,
     effective_destination,
@@ -89,7 +89,7 @@ def test_capacity_label_follows_the_target_kind():
 async def session(tmp_path):
     db.configure(f"sqlite+aiosqlite:///{tmp_path}/targets.db")
     async with db.engine().begin() as conn:
-        await conn.run_sync(lambda c: db.Base.metadata.create_all(c, tables=[Panel.__table__, Server.__table__, AuditEvent.__table__]))
+        await conn.run_sync(lambda c: db.Base.metadata.create_all(c, tables=[Panel.__table__, Destination.__table__, AuditEvent.__table__]))
     async with db.session_factory()() as s:
         yield s
     await db.engine().dispose()
@@ -113,19 +113,19 @@ def no_panel_listing(monkeypatch):
 
 async def test_an_invalid_target_is_refused_with_422_and_nothing_is_stored(session, no_panel_listing):
     p = await _panel(session)
-    body = CreateServer(name="DE-1", panel_id=p.id, capacity=50, target={"group_ids": [1], "user_template_id": 2})
+    body = CreateDestination(name="DE-1", panel_id=p.id, capacity=50, target={"group_ids": [1], "user_template_id": 2})
     with pytest.raises(AppError) as exc:
-        await admin_panels.create_server(body, ADMIN, session)
+        await admin_panels.create_destination(body, ADMIN, session)
     assert exc.value.status == 422 and exc.value.code == "INVALID_TARGET"
-    assert (await session.scalars(select(Server))).all() == []
+    assert (await session.scalars(select(Destination))).all() == []
 
 
 async def test_a_valid_target_is_stored_normalised(session, no_panel_listing):
     p = await _panel(session)
-    await admin_panels.create_server(
-        CreateServer(name="DE-1", panel_id=p.id, capacity=50, target={"group_ids": ["3", 3, 4]}), ADMIN, session
+    await admin_panels.create_destination(
+        CreateDestination(name="DE-1", panel_id=p.id, capacity=50, target={"group_ids": ["3", 3, 4]}), ADMIN, session
     )
-    s = (await session.scalars(select(Server))).one()
+    s = (await session.scalars(select(Destination))).one()
     assert s.target == {"group_ids": [3, 4]} and s.last_assigned_at is None
 
 
@@ -139,7 +139,7 @@ async def test_wizard_creates_one_destination_per_group_skips_existing_and_uses_
     body = admin_targets.ServersFromTargets(kind="group", ids=[1, 2, 3])
     out = await admin_targets.create_servers_from_targets(p.id, body, ADMIN, session)
     assert [c["target"] for c in out["created"]] == [{"group_ids": [1]}, {"group_ids": [2]}, {"group_ids": [3]}]
-    rows = (await session.scalars(select(Server))).all()
+    rows = (await session.scalars(select(Destination))).all()
     assert {s.capacity for s in rows} == {admin_targets.DEFAULT_CAPACITY}
     again = await admin_targets.create_servers_from_targets(
         p.id, admin_targets.ServersFromTargets(kind="group", ids=[3, 4]), ADMIN, session
@@ -169,7 +169,10 @@ async def test_sanaei_inbounds_can_be_one_set_or_one_each(session, no_panel_list
 async def test_panel_targets_endpoint_reports_the_default_destination_apart_from_used_by(session, monkeypatch):
     p = await _panel(session, config={"group_ids": [2, 3]})
     session.add_all(
-        [Server(name="default", panel_id=p.id, capacity=10), Server(name="own", panel_id=p.id, capacity=10, target={"group_ids": [3]})]
+        [
+            Destination(name="default", panel_id=p.id, capacity=10),
+            Destination(name="own", panel_id=p.id, capacity=10, target={"group_ids": [3]}),
+        ]
     )
     await session.commit()
 
@@ -185,7 +188,7 @@ async def test_panel_targets_endpoint_reports_the_default_destination_apart_from
 
 async def test_panel_targets_endpoint_marks_groups_already_used_and_reports_an_unreachable_panel(session, monkeypatch):
     p = await _panel(session)
-    session.add(Server(name="S", panel_id=p.id, capacity=10, target={"group_ids": [2]}))
+    session.add(Destination(name="S", panel_id=p.id, capacity=10, target={"group_ids": [2]}))
     await session.commit()
 
     async def listing(_panel):

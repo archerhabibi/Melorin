@@ -7,7 +7,7 @@ Two halves, because a Prometheus scrape must never wait for a remote panel:
 * ``collect`` (the API, on every ``/metrics`` scrape) renders gauges from the database only: that snapshot, the node rows, reconcile
   issues, capacity, webhook silence and panel-backup age. It also feeds ``set_alert`` so the admin UI and Prometheus rules agree.
 
-Series are labelled by panel *name* (and server name). A gauge with no data (e.g. a credential that cannot read nodes) is simply not
+Series are labelled by panel *name* (and destination name). A gauge with no data (e.g. a credential that cannot read nodes) is simply not
 emitted: absence means "unknown", never a fake zero. Nothing here writes to a panel."""
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from melorin.core.db import utcnow
 from melorin.core.metrics import clear_gauges, set_alert, set_gauge
 from melorin.kernel.models.system import BackupRun
-from melorin.kernel.models.vpn import Panel, PanelNode, ReconciliationIssue, Server, VpnAccount
+from melorin.kernel.models.vpn import Panel, PanelNode, ReconciliationIssue, Destination, VpnAccount
 from melorin.modules.panel_integrations import capabilities as panel_caps
 from melorin.modules.panel_integrations import capacity
 from melorin.modules.panel_integrations.adapters.base import PanelError, supports
@@ -54,7 +54,7 @@ GAUGES = (
     "melorin_panel_settings_drift",
     "melorin_reconcile_open_issues",
     "melorin_reconcile_lag_seconds",
-    "melorin_server_capacity_ratio",
+    "melorin_destination_capacity_ratio",
 )
 
 
@@ -256,16 +256,16 @@ async def collect(session: AsyncSession, now: dt.datetime | None = None) -> dict
     lag = max((now - _aware(oldest)).total_seconds(), 0.0) if oldest is not None else 0.0
     put("melorin_reconcile_lag_seconds", lag)
 
-    # Capacity per destination (the same numbers the admin sees: Melorin's count, or the panel's when the server is panel-sourced).
-    servers = (await session.scalars(select(Server).where(Server.is_enabled.is_(True)).order_by(Server.name))).all()
-    counts_by_server = await capacity.active_counts(session, [s.id for s in servers])
+    # Capacity per destination (the same numbers the admin sees: Melorin's count, or the panel's when the destination is panel-sourced).
+    destinations = (await session.scalars(select(Destination).where(Destination.is_enabled.is_(True)).order_by(Destination.name))).all()
+    counts_by_destination = await capacity.active_counts(session, [s.id for s in destinations])
     full: list[str] = []
-    for s in servers:
+    for s in destinations:
         if not s.capacity:
             continue
-        view = capacity.capacity_view(s, counts_by_server.get(s.id, 0))
+        view = capacity.capacity_view(s, counts_by_destination.get(s.id, 0))
         ratio = round(view["used"] / int(s.capacity), 4)
-        put("melorin_server_capacity_ratio", ratio, server=s.name)
+        put("melorin_destination_capacity_ratio", ratio, destination=s.name)
         if ratio >= CAPACITY_ALERT_RATIO:
             full.append(s.name)
 
@@ -284,7 +284,7 @@ async def collect(session: AsyncSession, now: dt.datetime | None = None) -> dict
     alert("MelorinPanelNodeDown", node_down, "A panel has failing nodes and none connected: nobody can be served", "critical")
     alert("MelorinPanelDegraded", degraded, "A panel has failing nodes but still serves customers")
     alert("MelorinReconcileLagHigh", lag > RECONCILE_LAG_MAX.total_seconds(), "Panel reconcile is not keeping up with the accounts")
-    alert("MelorinCapacityHigh", full, "A server is 95% full or more")
+    alert("MelorinCapacityHigh", full, "A destination is 95% full or more")
     alert("MelorinPanelMetricsStale", stale, "Panel readings are older than 15 minutes (panel down or metrics job stopped)")
     alert("MelorinPanelSettingsDrift", drifting, "A panel's settings differ from what Melorin needs")
     alert(

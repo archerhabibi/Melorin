@@ -107,8 +107,8 @@ def sell_blocked_text(panel_name: str, changes: list) -> str | None:
     if blocked:
         lines.append(f"🔴 مقصدهای پنل «{panel_name}» از فروش خارج شدند (اکانت‌های موجود تغییری نمی‌کنند):")
         for c in blocked[:8]:
-            lines.append(f"• {c.server}" + (f" — {str(c.detail)[:140]}" if c.detail else ""))
-    lines.extend(f"🔴 ظرفیت پر شد: {c.server} (پنل «{panel_name}»)" for c in full)
+            lines.append(f"• {c.destination}" + (f" — {str(c.detail)[:140]}" if c.detail else ""))
+    lines.extend(f"🔴 ظرفیت پر شد: {c.destination} (پنل «{panel_name}»)" for c in full)
     return "\n".join(lines) or None
 
 
@@ -117,13 +117,13 @@ def capacity_text(panel_name: str, changes: list) -> str | None:
     back = [c for c in changes if c.kind == "sellable" and c.new == "sellable"]
     lines: list[str] = []
     if back:
-        lines.append(f"🟢 مقصدهای پنل «{panel_name}» دوباره قابل فروش شدند: " + "، ".join(c.server for c in back[:8]))
+        lines.append(f"🟢 مقصدهای پنل «{panel_name}» دوباره قابل فروش شدند: " + "، ".join(c.destination for c in back[:8]))
     labels = {"80": "🟡 بیش از ۸۰٪ پر شد", "95": "🟠 بیش از ۹۵٪ پر شد"}
-    lines.extend(f"{labels[c.new]}: {c.server} (پنل «{panel_name}»)" for c in changes if c.kind == "capacity" and c.new in labels)
+    lines.extend(f"{labels[c.new]}: {c.destination} (پنل «{panel_name}»)" for c in changes if c.kind == "capacity" and c.new in labels)
     return "\n".join(lines) or None
 
 
-async def notify_server_capacity(session, panel, changes: list) -> None:
+async def notify_destination_capacity(session, panel, changes: list) -> None:
     """Admin notices for sell-guard flips and capacity thresholds (PG-08): sales stopped / full is a bot DM + panels topic
     (``panel_sell_blocked``), the softer warnings and recoveries stay in the panels topic (``panel_capacity``). Best-effort."""
     for kind, text in (

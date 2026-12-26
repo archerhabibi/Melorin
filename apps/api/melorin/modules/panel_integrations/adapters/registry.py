@@ -49,9 +49,9 @@ def _public_panel_url(url: str) -> bool:
     return verdict
 
 
-def build_adapter(panel, server=None, *, credentials: dict | None = None) -> PanelAdapter:
-    """Adapter for ``panel``. Pass ``server`` ONLY when creating a NEW account: its ``target`` (group/inbound set) is merged over
-    the panel config. Renewals, suspends, deletes and health checks call it without a server and never touch the target."""
+def build_adapter(panel, destination=None, *, credentials: dict | None = None) -> PanelAdapter:
+    """Adapter for ``panel``. Pass ``destination`` ONLY when creating a NEW account: its ``target`` (group/inbound set) is merged over
+    the panel config. Renewals, suspends, deletes and health checks call it without a destination and never touch the target."""
     if panel.kind == "mock" and not get_settings().allow_mock_providers:
         raise AppError("MOCK_PROVIDER_DISABLED", "Mock provisioning is disabled in this environment.", 503)
     if providers.enforces_egress_policy(panel.kind) and get_settings().env in {
@@ -68,7 +68,7 @@ def build_adapter(panel, server=None, *, credentials: dict | None = None) -> Pan
         creds = dict(credentials)
     else:
         creds = json.loads(decrypt(panel.credentials_enc) or "{}") if panel.credentials_enc else {}
-    config = merge_config(panel.config, getattr(server, "target", None) if server is not None else None)
+    config = merge_config(panel.config, getattr(destination, "target", None) if destination is not None else None)
     return cls(base_url=panel.base_url, credentials=creds, config=config)
 
 

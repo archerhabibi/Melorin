@@ -15,7 +15,7 @@ class VpnAccountOut(BaseModel):
     traffic_used_bytes: int | None  # None = the panel did not answer / not read (Melorin does not store usage)
     subscription_url: str | None
     links: list | None
-    server_id: uuid.UUID | None
+    destination_id: uuid.UUID | None
     created_at: dt.datetime
     updated_at: dt.datetime
     can_renew: bool = False  # inside the renewal window (up to 10 days after expiry) and not a test/revoked account

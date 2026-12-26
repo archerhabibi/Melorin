@@ -20,7 +20,7 @@ from melorin.kernel.models.catalog import StoreProduct
 from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct
 from melorin.kernel.models.payments import Payment
 from melorin.kernel.models.stores import StorePaymentConfiguration
-from melorin.kernel.models.vpn import Panel, Server
+from melorin.kernel.models.vpn import Panel, Destination
 from melorin.modules.orders import provisioning as vpn
 from melorin.modules.payments.adapters import registry
 from melorin.modules.payments.adapters.base import CallbackResult, IntentResult
@@ -101,7 +101,7 @@ async def test_signup_topup_purchase_and_provisioning_end_to_end(world):
             s.add_all(
                 [BundleMember(bundle_id=group.id, panel_id=panel.id, sort=0), BundleProduct(bundle_id=group.id, product_id=product.id)]
             )
-            s.add(Server(name="S1", panel_id=panel.id))
+            s.add(Destination(name="S1", panel_id=panel.id))
             s.add(StoreProduct(store_id=main.id, product_id=product.id, is_enabled=True))
             s.add(StorePaymentConfiguration(store_id=main.id, provider="golden_gw", is_enabled=True, public_config={}))
             await s.commit()

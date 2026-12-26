@@ -47,7 +47,7 @@ export function ServerImport({
       fail: string[] = [];
     for (const r of good) {
       try {
-        const { response: res, error } = await typedClient(api.base).post('/api/v1/admin/servers', {
+        const { response: res, error } = await typedClient(api.base).post('/api/v1/admin/destinations', {
           body: {
             name: r.name,
             location: r.location || null,

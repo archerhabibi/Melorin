@@ -19,7 +19,7 @@ from melorin.kernel.models.system import AuditEvent
 from melorin.modules.panel_integrations.adapters.base import PanelError
 from melorin.modules.catalog.allocation import resolve_allocation, resolve_order_group
 from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct, StoreBundle
-from melorin.kernel.models.vpn import Panel, Server
+from melorin.kernel.models.vpn import Panel, Destination
 
 
 @pytest.fixture
@@ -39,7 +39,7 @@ async def session():
     await engine.dispose()
 
 
-async def make_group(s, *, mode="automatic", enabled=True, panels=(("P1", "healthy"),), servers=(("S1", "P1", {}),), sales_limit=None):
+async def make_group(s, *, mode="automatic", enabled=True, panels=(("P1", "healthy"),), destinations=(("S1", "P1", {}),), sales_limit=None):
     group = Bundle(name="G", selection_mode=mode, is_enabled=enabled, sales_limit=sales_limit)
     s.add(group)
     by_name = {}
@@ -50,8 +50,8 @@ async def make_group(s, *, mode="automatic", enabled=True, panels=(("P1", "healt
     await s.flush()
     for i, (name, _) in enumerate(panels):
         s.add(BundleMember(bundle_id=group.id, panel_id=by_name[name].id, sort=i))
-    for sname, pname, kw in servers:
-        s.add(Server(name=sname, panel_id=by_name[pname].id, **kw))
+    for sname, pname, kw in destinations:
+        s.add(Destination(name=sname, panel_id=by_name[pname].id, **kw))
     await s.flush()
     return group, by_name
 
@@ -93,7 +93,7 @@ async def test_product_default_group_applies_when_order_names_none(session):
 
 async def test_explicit_group_wins_over_product_default(session):
     default, _ = await make_group(session)
-    other, _ = await make_group(session, panels=(("P9", "healthy"),), servers=(("S9", "P9", {}),))
+    other, _ = await make_group(session, panels=(("P9", "healthy"),), destinations=(("S9", "P9", {}),))
     product = await sell(session, make_product(default), default, other)
     assert (await resolve_order_group(session, store_id=None, product=product, bundle_id=other.id))[0] == other.id
 
@@ -107,7 +107,7 @@ async def test_there_is_no_bundle_less_route(session):
 
 async def test_bundle_that_does_not_sell_the_package_is_rejected(session):
     group, _ = await make_group(session)
-    other, _ = await make_group(session, panels=(("P9", "healthy"),), servers=(("S9", "P9", {}),))
+    other, _ = await make_group(session, panels=(("P9", "healthy"),), destinations=(("S9", "P9", {}),))
     product = await sell(session, make_product(group), group)  # sold in `group` only
     with pytest.raises(AppError) as e:
         await resolve_order_group(session, store_id=None, product=product, bundle_id=other.id)
@@ -158,24 +158,24 @@ async def test_manual_group_requires_a_member_panel(session):
 
 
 @pytest.mark.parametrize(
-    "server_kw, kind, fragment",
+    "destination_kw, kind, fragment",
     [
         (dict(capacity=0), "purchase", "ظرفیت"),
         (dict(allow_test=False), "test", "تست"),
         (dict(is_enabled=False), "purchase", "غیرفعال"),
     ],
 )
-async def test_group_routing_applies_the_same_eligibility_as_direct_routing(session, server_kw, kind, fragment):
-    group, _ = await make_group(session, servers=(("S1", "P1", server_kw),))
+async def test_group_routing_applies_the_same_eligibility_as_direct_routing(session, destination_kw, kind, fragment):
+    group, _ = await make_group(session, destinations=(("S1", "P1", destination_kw),))
     with pytest.raises(PanelError) as e:
         await resolve_allocation(session, order_for(group, kind=kind), make_product(group))
     assert fragment in e.value.message and "S1" in e.value.message
 
 
 async def test_group_routing_skips_ineligible_server_and_uses_the_next_one(session):
-    group, _ = await make_group(session, servers=(("S1", "P1", dict(is_enabled=False)), ("S2", "P1", dict())))
-    server, panel, g = await resolve_allocation(session, order_for(group), make_product(group))
-    assert (server.name, panel.name, g.id) == ("S2", "P1", group.id)
+    group, _ = await make_group(session, destinations=(("S1", "P1", dict(is_enabled=False)), ("S2", "P1", dict())))
+    destination, panel, g = await resolve_allocation(session, order_for(group), make_product(group))
+    assert (destination.name, panel.name, g.id) == ("S2", "P1", group.id)
 
 
 async def test_group_with_unhealthy_panel_explains_why(session):
@@ -195,7 +195,7 @@ async def test_provisioning_rechecks_group_state_changed_after_checkout(session)
 
 
 async def test_provisioning_refuses_an_order_without_a_bundle(session):
-    await make_group(session, servers=(("S1", "P1", {}),))
+    await make_group(session, destinations=(("S1", "P1", {}),))
     with pytest.raises(PanelError) as e:
         await resolve_allocation(session, order_for(None), make_product(None))
     assert "بسته" in e.value.message
@@ -206,7 +206,7 @@ async def test_load_figures_cost_a_constant_number_of_queries(session):
     event.listen(session.engine_ref.sync_engine, "before_cursor_execute", lambda *a, **k: counter.__setitem__("n", counter["n"] + 1))
 
     async def cost(n_servers):
-        group, _ = await make_group(session, servers=[(f"S{n_servers}-{i}", "P1", {}) for i in range(n_servers)])
+        group, _ = await make_group(session, destinations=[(f"S{n_servers}-{i}", "P1", {}) for i in range(n_servers)])
         counter["n"] = 0
         await resolve_allocation(session, order_for(group), make_product(group))
         return counter["n"]
@@ -239,7 +239,7 @@ async def test_setting_default_group_writes_a_json_safe_audit_row(session):
 
 async def test_default_group_must_be_automatic_and_enabled(session):
     manual, _ = await make_group(session, mode="manual")
-    off, _ = await make_group(session, enabled=False, panels=(("P2", "healthy"),), servers=(("S2", "P2", {}),))
+    off, _ = await make_group(session, enabled=False, panels=(("P2", "healthy"),), destinations=(("S2", "P2", {}),))
     product = make_product(None)
     await _persist(session, product)
     for bad, code in ((manual, "DEFAULT_GROUP_MANUAL"), (off, "DEFAULT_GROUP_DISABLED")):

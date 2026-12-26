@@ -86,7 +86,8 @@ export function lacksNames(
 export function placementSummary(p: Json) {
   if (!p) return null;
   return {
-    where: `${p.panel?.name || '—'} · ${p.server?.name || '—'}`,
+    // Snapshots are written once and never rewritten: accounts created before the rename carry `server`.
+    where: `${p.panel?.name || '—'} · ${(p.destination || p.server)?.name || '—'}`,
     target: describeTarget(p.target, storedListing(p)),
     how: `${p.selected_by === 'manual' ? 'انتخاب مشتری' : 'خودکار'} · ${balancingText(p.balancing)}`,
   };

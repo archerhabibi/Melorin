@@ -91,7 +91,7 @@ async def subscription_check_run(panel_id: uuid.UUID, admin: AdminUser, session:
 class SelectionIn(BaseModel):
     panel_id: uuid.UUID
     store_id: uuid.UUID | None = None
-    server_id: uuid.UUID | None = None
+    destination_id: uuid.UUID | None = None
     statuses: list[str] = Field(default_factory=list, max_length=6)
     expiring_within_days: int | None = Field(default=None, ge=0, le=3650)
     usernames: list[str] = Field(default_factory=list, max_length=bulk.MAX_ITEMS)

@@ -1,6 +1,6 @@
 """Admin API - real capacity and sellability of destinations (PG-08).
 
-``GET  /admin/panels/{id}/capacity``          live state of every group (health, hosts, nodes, panel users) + every server's fill
+``GET  /admin/panels/{id}/capacity``          live state of every group (health, hosts, nodes, panel users) + every destination's fill
 ``POST /admin/panels/{id}/capacity/refresh``  run the same check the health job runs, now, and store the verdicts
 The destination picker (``/admin/panels/{id}/targets``) shows the same per-group ``health`` so a broken group is never picked blindly.
 """
@@ -33,14 +33,14 @@ async def _panel(session, panel_id: uuid.UUID) -> Panel:
 @router.get("/panels/{panel_id}/capacity")
 async def panel_capacity(panel_id: uuid.UUID, _: AdminUser, session: Session):
     panel = await _panel(session, panel_id)
-    servers = await queries.servers_of_panel(session, panel.id, by_name=True)
-    counts = await capacity.active_counts(session, [s.id for s in servers])
+    destinations = await queries.destinations_of_panel(session, panel.id, by_name=True)
+    counts = await capacity.active_counts(session, [s.id for s in destinations])
     return {
         "panel_id": panel.id,
         "panel_health": panel.health_status,
         "capacity_ops": panel_caps.capabilities_of(panel).has("capacity_ops"),
         "groups": await live_group_health(panel),
-        "servers": [
+        "destinations": [
             {
                 "id": s.id,
                 "name": s.name,
@@ -52,7 +52,7 @@ async def panel_capacity(panel_id: uuid.UUID, _: AdminUser, session: Session):
                 "checked_at": s.capacity_checked_at,
                 "capacity_info": capacity.capacity_view(s, counts.get(s.id, 0)),
             }
-            for s in servers
+            for s in destinations
         ],
     }
 
@@ -68,7 +68,7 @@ async def refresh_capacity(panel_id: uuid.UUID, admin: AdminUser, session: Sessi
         actor_type="admin",
         entity_type="panel",
         entity_id=panel.id,
-        data={"changes": [{"server": c.server, "kind": c.kind, "to": c.new} for c in changes]},
+        data={"changes": [{"destination": c.destination, "kind": c.kind, "to": c.new} for c in changes]},
     )
     await session.commit()
-    return {"changes": [{"server": c.server, "kind": c.kind, "from": c.old, "to": c.new, "detail": c.detail} for c in changes]}
+    return {"changes": [{"destination": c.destination, "kind": c.kind, "from": c.old, "to": c.new, "detail": c.detail} for c in changes]}

@@ -5,10 +5,10 @@ bundle; there is no bundle-less route.
 
 The channels (Telegram bot, store website, reseller panel, admin, API) say *what* is bought and, when the
 customer is allowed to choose, *which bundle* (and in a manual bundle *which panel*). They never choose a
-server. The core validates every choice and decides the rest:
+destination. The core validates every choice and decides the rest:
 
     bundle = the bundle named on the order, else the product's default bundle
-    bundle --enabled members--> panel --enabled server with matching product code--> server
+    bundle --enabled members--> panel --enabled destination with matching product code--> destination
 
 A bundle must sell the package (``BundleProduct``), be enabled, have capacity and be open to the store.
 
@@ -18,7 +18,7 @@ Two entry points share the same rules:
   product default group and rejects an unusable group with a clear error instead of letting a paid
   order fall into manual review.
 * ``resolve_allocation``   - called when the order is PROVISIONED. It re-checks the group (state may
-  have changed since checkout) and picks the (server, panel).
+  have changed since checkout) and picks the (destination, panel).
 
 Everything about the SALE route lives here too, so no channel and no other module decides it:
 
@@ -38,7 +38,7 @@ unit-tested without a database.
 Layout (a one-way stack, lower modules never import higher ones):
 
 * ``offers``          - what a store offers and at what price: sellable bundles/packages, price layers, below-cost rule.
-* ``routing``         - WHERE the account is created: pure selection rules + loaders (bundle -> panel -> server).
+* ``routing``         - WHERE the account is created: pure selection rules + loaders (bundle -> panel -> destination).
 * ``sale``            - ``plan_sale`` / ``renewal_offers``: the single entry point for a purchase, renewal or quote.
 * ``reseller_prices`` - the reseller's price table and the store-wide / per-bundle price setters.
 

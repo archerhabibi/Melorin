@@ -221,7 +221,7 @@ export function TargetPicker({
 
 /**
  * Wizard (and "sync with panel"): tick several groups / templates / inbounds, one server slot is created for each
- * (POST /admin/panels/{id}/servers/from-targets). Targets that already have a server are marked and skipped.
+ * (POST /admin/panels/{id}/destinations/from-targets). Targets that already have a server are marked and skipped.
  */
 export function TargetWizard({
   api,
@@ -270,7 +270,7 @@ export function TargetWizard({
         response: r,
         data,
         error,
-      } = await typedClient(api.base).post('/api/v1/admin/panels/{panel_id}/servers/from-targets', {
+      } = await typedClient(api.base).post('/api/v1/admin/panels/{panel_id}/destinations/from-targets', {
         params: { path: { panel_id: panel.id } },
         body,
       });

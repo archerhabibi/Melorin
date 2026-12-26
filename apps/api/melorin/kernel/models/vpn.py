@@ -61,8 +61,8 @@ class Panel(IdMixin, TimestampMixin, Base):
     settings_drift_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class Server(IdMixin, TimestampMixin, Base):
-    __tablename__ = "servers"
+class Destination(IdMixin, TimestampMixin, Base):
+    __tablename__ = "destinations"
     name: Mapped[str] = mapped_column(String(100))
     panel_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("panels.id"), index=True)
     location: Mapped[str | None] = mapped_column(String(100))
@@ -96,7 +96,7 @@ class VpnAccount(IdMixin, TimestampMixin, Base):
     store_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("stores.id"), index=True)
     order_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("orders.id"), index=True)
     product_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("products.id"))
-    server_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("servers.id"), index=True)
+    destination_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("destinations.id"), index=True)
     panel_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("panels.id"))
     panel_ref: Mapped[str | None] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(20), index=True)
@@ -116,7 +116,7 @@ class VpnAccount(IdMixin, TimestampMixin, Base):
     archived_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     # PG-09: a prepaid package queued on the panel (``next_plan``): {"template_id", "product_id", "order_id", "queued_at"}; None = nothing queued.
     queued_plan: Mapped[dict | None] = mapped_column(JSON)
-    # Immutable snapshot written once at creation (audit/support only, NEVER a routing source: that is server_id/panel_id).
+    # Immutable snapshot written once at creation (audit/support only, NEVER a routing source: that is destination_id/panel_id).
     placement: Mapped[dict | None] = mapped_column(JSON)
 
 

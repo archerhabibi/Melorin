@@ -6,8 +6,8 @@
 
 | Measurement | Value |
 |---|---|
-| Alembic head | `0005_upstream_bot_ops` |
-| Migrations | 5 |
+| Alembic head | `0006_destinations` |
+| Migrations | 6 |
 | ORM tables | 84 |
 | API operations | 471 |
 | API paths | 415 |

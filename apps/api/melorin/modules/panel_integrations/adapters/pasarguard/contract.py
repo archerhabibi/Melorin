@@ -70,5 +70,5 @@ def listing_warnings(target: dict, listing: dict) -> list[str]:
         elif tpl.get("disabled"):
             out.append(f"تمپلیت {target['user_template_id']} روی پنل غیرفعال است.")
         elif target.get("limits_from") == "template":
-            out.append("حجم و مدت از خود تمپلیت می‌آید و با بسته‌ی فروش یکی نیست؛ مطمئن شوید با کدهای محصول همین سرور می‌خواند.")
+            out.append("حجم و مدت از خود تمپلیت می‌آید و با بسته‌ی فروش یکی نیست؛ مطمئن شوید با کدهای محصول همین مقصد می‌خواند.")
     return out

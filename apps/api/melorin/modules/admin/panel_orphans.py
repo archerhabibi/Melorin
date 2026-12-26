@@ -143,7 +143,7 @@ class OrphanAssignIn(BaseModel):
     store_id: uuid.UUID
     user_id: uuid.UUID = Field(description="the customer (an active member of the store) who will own the account")
     product_id: uuid.UUID = Field(description="the package this account is renewed as later; its price is NOT charged now")
-    server_id: uuid.UUID | None = Field(default=None, description="destination to count it on; default = the panel's only enabled one")
+    destination_id: uuid.UUID | None = Field(default=None, description="destination to count it on; default = the panel's only enabled one")
     note: str | None = Field(default=None, max_length=300)
 
 
@@ -175,7 +175,7 @@ async def assign_orphan(orphan_id: uuid.UUID, body: OrphanAssignIn, admin: Admin
         store_id=body.store_id,
         user_id=body.user_id,
         product_id=body.product_id,
-        server_id=body.server_id,
+        destination_id=body.destination_id,
         note=body.note,
     )
     return OrphanAssignOut(
