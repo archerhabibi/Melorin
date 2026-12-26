@@ -11,6 +11,7 @@ import { PanelSection } from './PanelSection.tsx';
 import { PanelsToolbar } from './PanelsToolbar.tsx';
 import type { Json, Toast } from '../../shared/types.ts';
 import { PanelsOverlays } from './PanelsOverlays.tsx';
+import { needsTarget } from './targets.ts';
 
 // Panels and their servers are ONE screen: a server is only a capacity slot of a single panel,
 // so it is created, edited and enabled right under the panel it belongs to. Group membership of a
@@ -34,7 +35,6 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
   const [bulk, setBulk] = useState<Json>(null);
   const [srvDrawer, setSrvDrawer] = useState<Json>(null);
   const [srvBusy, setSrvBusy] = useState(new Set());
-  const [importFor, setImportFor] = useState<Json>(null);
   const [wizardFor, setWizardFor] = useState<Json>(null);
   const [detailFor, setDetailFor] = useState<Json>(null); // {id, tab}: panel operations, opened by #/panels?detail=<id>[&tab=]
   const [page, setPage] = useState(0);
@@ -142,7 +142,7 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
     await infra.reload();
   };
 
-  // One save = panel (+ first server on create). Every step reports its own failure.
+  // One save = panel (+ its first destination where the provider has no targets). Every step reports its own failure.
   // Which bundle sells a destination is decided on the bundle screen only.
   const save = async (payload: Json, withCheck: Json, { server }: Json) => {
     const editing = drawer !== 'add';
@@ -170,22 +170,26 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
       });
       if (!sr.ok)
         notes.push(
-          `ساخت سرور ناموفق بود (${await errText({ json: async () => serr }, 'خطا')}) — از «سرور جدید» اضافه کنید`,
+          `ساخت مقصد ناموفق بود (${await errText({ json: async () => serr }, 'خطا')}) — از «مقصد جدید» اضافه کنید`,
         );
     }
     setDrawer(null);
+    const pick = !editing && !!id && needsTarget(payload.kind); // next step: choose what to sell on the new panel
     toast(
       notes.length
         ? notes.join(' · ')
         : editing
           ? 'تغییرات ذخیره شد'
           : server
-            ? 'پنل و سرور ثبت شد'
-            : 'پنل ثبت شد — مرحله بعد: افزودن سرور',
+            ? 'پنل و مقصد ثبت شد'
+            : pick
+              ? 'پنل ثبت شد — حالا مقصدهای فروش آن را انتخاب کنید'
+              : 'پنل ثبت شد — مرحله بعد: افزودن مقصد',
     );
     // Health probe runs BEFORE the single reload so the reloaded list already shows the fresh status.
     if (withCheck && id) healthToast({ id, name: payload.name }, await probe({ id, name: payload.name }));
     await infra.reload();
+    if (pick) setWizardFor({ id, name: payload.name, kind: payload.kind });
     return '';
   };
 
@@ -418,7 +422,6 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
                 onSrvAdd={(x: Json) => setSrvDrawer({ panelId: x.id, serverId: null })}
                 onSrvEdit={(s: Json) => setSrvDrawer({ panelId: s.panel_id, serverId: s.id })}
                 onSrvToggle={srvToggle}
-                onImport={setImportFor}
                 onWizard={setWizardFor}
               />
             ))}
@@ -451,8 +454,6 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
         removeServer={removeServer}
         wizardFor={wizardFor}
         setWizardFor={setWizardFor}
-        importFor={importFor}
-        setImportFor={setImportFor}
       />
     </div>
   );

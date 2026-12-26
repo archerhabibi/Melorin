@@ -9,7 +9,6 @@ import {
   AlertTriangle,
   ChevronDown,
   ExternalLink,
-  FolderInput,
   Layers,
   MapPin,
   Pencil,
@@ -125,7 +124,6 @@ export function PanelSection({
   onSrvEdit,
   onSrvToggle,
   onSrvDelete,
-  onImport,
   onWizard,
 }: {
   api: Api;
@@ -145,7 +143,6 @@ export function PanelSection({
   onSrvEdit?: Json;
   onSrvToggle?: Json;
   onSrvDelete?: Json;
-  onImport?: Json;
   onWizard?: Json;
 }) {
   const h = health(p),
@@ -362,10 +359,6 @@ export function PanelSection({
               <button className="btn btn-g" onClick={() => onWizard(p)}>
                 <Layers size={13} />
                 ساخت از روی گروه/اینباندها
-              </button>
-              <button className="btn btn-g" onClick={() => onImport(p)}>
-                <FolderInput size={13} />
-                ورود دسته‌جمعی
               </button>
             </footer>
           )}

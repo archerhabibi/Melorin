@@ -3,7 +3,7 @@ import { AlertTriangle, Layers, RefreshCw, Wand2 } from 'lucide-react';
 import { typedClient } from '../../api/api.ts';
 import { Drawer, Field, NumInput, Section, Segmented, Toggle, errText, num, tint } from '../../shared/kit.tsx';
 import { digits } from '../../shared/kitFormat.ts';
-import { capacityLabel, describeTarget, inheritedTarget, targetKind } from './targets.ts';
+import { capacityLabel } from './targets.ts';
 import { GroupList, ManualEntry, TemplateList } from './GroupList.tsx';
 import { Chips } from './panelUi.tsx';
 import type { Json, Toast } from '../../shared/types.ts';
@@ -76,8 +76,8 @@ const Chip = ({
 );
 
 /**
- * Choose a server's destination. `value` is the target object or null (= inherit the panel config).
- * Pasarguard: one or more groups, or one template. Sanaei: one or more inbounds (legacy panels: exactly one).
+ * Choose the ONE panel object a destination creates accounts on: a group or a user template (PasarGuard), or an inbound
+ * (Sanaei). `value` is the target object, null while nothing is chosen.
  */
 export function TargetPicker({
   api,
@@ -94,40 +94,37 @@ export function TargetPicker({
   note?: (listing: Json) => React.ReactNode;
 }) {
   const { loading, data, error, reload } = usePanelTargets(api, panel?.id);
-  const kind = panel?.kind;
-  const mode = value == null ? 'inherit' : targetKind(kind, value) === 'template' ? 'template' : 'set';
-  const legacy = kind === 'sanaei' && data?.api_style === 'legacy';
-  const ids = value?.group_ids || value?.inbound_ids || [];
-  const inherited = inheritedTarget(panel?.config);
-  const setIds = (next: Json) => onChange(kind === 'sanaei' ? { inbound_ids: next } : { group_ids: next });
-  const pickInbound = (id: Json) =>
-    setIds(legacy ? [id] : ids.includes(id) ? ids.filter((x: Json) => x !== id) : [...ids, id]);
-  const pickTemplate = (id: number) => onChange({ ...value, user_template_id: id });
-  const modes = [
-    ['inherit', 'ارث‌بری از پنل'],
-    ['set', kind === 'sanaei' ? 'اینباند' : 'گروه'],
-    ...(kind === 'pasarguard' ? [['template', 'تمپلیت']] : []),
-  ];
+  const sanaei = panel?.kind === 'sanaei';
+  const [mode, setTab] = useState(() => (value?.user_template_id != null ? 'template' : 'set'));
+  const ids: number[] = value?.group_ids || value?.inbound_ids || [];
+  const setIds = (next: number[]) => {
+    // the newest choice wins: a destination is one object, never a set
+    const added = next.filter((x) => !ids.includes(x));
+    const one = (added.length ? added : next).slice(-1);
+    onChange(one.length ? (sanaei ? { inbound_ids: one } : { group_ids: one }) : null);
+  };
+  const pickTemplate = (id: number) =>
+    onChange(id ? { user_template_id: id, ...(value?.limits_from ? { limits_from: value.limits_from } : {}) } : null);
   const setMode = (m: Json) => {
     if (m === mode) return; // clicking the tab that is already open must not empty what was chosen in it
-    if (m === 'inherit') onChange(null);
-    else if (m === 'template') onChange({ user_template_id: data?.templates?.[0]?.id ?? 0 });
-    else onChange(kind === 'sanaei' ? { inbound_ids: [] } : { group_ids: [] });
+    setTab(m);
+    onChange(null);
   };
   return (
     <div className="space-y-3">
-      <Segmented label="نوع مقصد" value={mode} onChange={setMode} options={modes} />
-      {mode === 'inherit' && (
-        <p className="text-[11px] leading-5 text-[var(--mu)]">
-          بدون مقصد اختصاصی: اکانت‌های جدید روی همان گروه/اینباندی ساخته می‌شوند که در تنظیمات خود پنل ثبت شده است.
-          {/* By name, so inheriting is not a guess; ids only if the panel cannot be read. */}
-          {inherited && !loading && (
-            <b className="mt-1 block text-[var(--tx)]">اکنون: {describeTarget(inherited, data, 8)}</b>
-          )}
-        </p>
+      {!sanaei && (
+        <Segmented
+          label="نوع مقصد"
+          value={mode}
+          onChange={setMode}
+          options={[
+            ['set', 'گروه'],
+            ['template', 'تمپلیت'],
+          ]}
+        />
       )}
-      {mode !== 'inherit' && loading && <div className="skel h-16" />}
-      {mode !== 'inherit' && error && (
+      {loading && <div className="skel h-16" />}
+      {error && (
         <p className="flex items-start gap-2 rounded-lg bg-[var(--wnb)] p-3 text-xs leading-6 text-[var(--wn)]">
           <AlertTriangle size={15} className="mt-1 shrink-0" />
           <span>
@@ -138,22 +135,23 @@ export function TargetPicker({
           </span>
         </p>
       )}
-      {mode === 'set' && data && kind === 'pasarguard' && (
+      {mode === 'set' && data && !sanaei && (
         <GroupList
           groups={data.groups || []}
           detailsAvailable={data.details_available}
           values={ids}
           onChange={setIds}
+          single
         />
       )}
-      {mode === 'set' && data && kind !== 'pasarguard' && (
+      {mode === 'set' && data && sanaei && (
         <div className="flex flex-wrap gap-2">
           {(data.inbounds || []).map((r: Json) => (
             <Chip
               key={r.id}
               on={ids.includes(r.id)}
               dim={r.enabled === false}
-              onClick={() => pickInbound(r.id)}
+              onClick={() => setIds([r.id])}
               title={r.name || r.remark || `#${r.id}`}
               sub={r.protocol ? `${r.protocol}:${r.port}` : `#${r.id}`}
               usedBy={r.used_by}
@@ -162,43 +160,42 @@ export function TargetPicker({
           {!data.inbounds?.length && <p className="text-xs text-[var(--mu)]">پنل موردی برای انتخاب برنگرداند.</p>}
         </div>
       )}
-      {mode === 'set' && legacy && (
-        <p className="text-[11px] text-[var(--wn)]">این پنل سنایی قدیمی است و فقط یک اینباند می‌پذیرد.</p>
-      )}
       {mode === 'template' && data && (
         <>
           <TemplateList
             templates={data.templates || []}
             groups={data.groups || []}
             available={data.templates_available}
-            values={value.user_template_id ? [value.user_template_id] : []}
+            values={value?.user_template_id ? [value.user_template_id] : []}
             onChange={(picked) => pickTemplate(picked[0])}
           />
-          <Segmented
-            label="حجم و مدت از"
-            value={value?.limits_from || 'product'}
-            onChange={(v: Json) =>
-              onChange({ user_template_id: value.user_template_id, ...(v === 'template' ? { limits_from: v } : {}) })
-            }
-            options={[
-              ['product', 'پکیج فروش (پیشنهادی)'],
-              ['template', 'خود تمپلیت'],
-            ]}
-          />
-          <p className="text-[11px] leading-5 text-[var(--mu)]">
-            با «پکیج فروش» یک تمپلیت برای همه‌ی پلن‌ها کافی است؛ حجم و مدت پکیج بلافاصله بعد از ساخت اعمال می‌شود. برای
-            ۲۴ گروه یا بیشتر، گروه مسیر اصلی است.
-          </p>
+          {value?.user_template_id != null && (
+            <>
+              <Segmented
+                label="حجم و مدت از"
+                value={value?.limits_from || 'product'}
+                onChange={(v: Json) =>
+                  onChange({
+                    user_template_id: value.user_template_id,
+                    ...(v === 'template' ? { limits_from: v } : {}),
+                  })
+                }
+                options={[
+                  ['product', 'پکیج فروش (پیشنهادی)'],
+                  ['template', 'خود تمپلیت'],
+                ]}
+              />
+              <p className="text-[11px] leading-5 text-[var(--mu)]">
+                با «پکیج فروش» یک تمپلیت برای همه‌ی پلن‌ها کافی است؛ حجم و مدت پکیج بلافاصله بعد از ساخت اعمال می‌شود.
+              </p>
+            </>
+          )}
         </>
       )}
       {mode === 'set' && (
         <ManualEntry>
-          <div role="group" aria-label={kind === 'sanaei' ? 'شناسه اینباندها' : 'شناسه گروه‌ها'}>
-            <Chips
-              values={ids}
-              onChange={legacy ? (next: number[]) => setIds(next.slice(-1)) : setIds}
-              placeholder="شناسه را بنویسید و Enter بزنید"
-            />
+          <div role="group" aria-label={sanaei ? 'شناسه اینباند' : 'شناسه گروه'}>
+            <Chips values={ids} onChange={setIds} placeholder="شناسه را بنویسید و Enter بزنید" />
           </div>
         </ManualEntry>
       )}
@@ -209,7 +206,7 @@ export function TargetPicker({
             inputMode="numeric"
             className="inp"
             aria-label="شناسه قالب کاربر"
-            value={value.user_template_id || ''}
+            value={value?.user_template_id || ''}
             onChange={(e) => pickTemplate(Number(digits(e.target.value)))}
           />
         </ManualEntry>
@@ -242,7 +239,6 @@ export function TargetWizard({
   const [picked, setPicked] = useState<number[]>([]);
   const [cap, setCap] = useState('');
   const [allowTest, setAllowTest] = useState(true);
-  const [asOne, setAsOne] = useState(false);
   const [limitsFrom, setLimitsFrom] = useState('product');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -263,7 +259,6 @@ export function TargetWizard({
         ids: picked,
         capacity,
         allow_test: allowTest,
-        group_as_one: kind === 'inbound' ? asOne : false, // false is the server default; the generated type marks it required
         ...(kind === 'template' ? { limits_from: limitsFrom } : {}),
       };
       const {
@@ -397,14 +392,6 @@ export function TargetWizard({
           <NumInput value={cap} onChange={setCap} suffix="اکانت" placeholder={String(data?.capacity_default || 500)} />
         </Field>
         <Toggle checked={allowTest} onChange={setAllowTest} label="اکانت تست روی این مقصدها مجاز باشد" />
-        {kind === 'inbound' && (
-          <Toggle
-            checked={asOne}
-            onChange={setAsOne}
-            label="همه‌ی اینباندهای انتخابی در «یک» مقصد باشند (ست)"
-            hint="روشن: یک کلاینت روی همه‌ی آن‌ها ساخته می‌شود. خاموش: برای هر اینباند یک مقصد."
-          />
-        )}
         {kind === 'template' && (
           <Segmented
             label="حجم و مدت از"

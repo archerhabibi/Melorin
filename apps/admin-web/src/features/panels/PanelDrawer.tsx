@@ -11,6 +11,7 @@ import type { Json } from '../../shared/types.ts';
 import { EMPTY, EMPTY_SRV, fromPanel, buildPayload, validate } from './panelForm';
 import { PanelCredentialsSection } from './PanelCredentialsSection.tsx';
 import { PanelConnectionSection } from './PanelConnectionSection.tsx';
+import { needsTarget } from './targets.ts';
 
 export function PanelDrawer({
   api,
@@ -76,7 +77,7 @@ export function PanelDrawer({
     setSrvErr('');
     const msg = await onSubmit(buildPayload(f, withCreds), check, {
       server:
-        !edit && srv.on
+        !edit && srv.on && !needsTarget(f.kind)
           ? { name: srv.name.trim() || f.name.trim(), location: srv.location.trim(), capacity: Number(srv.capacity) }
           : null,
     });
@@ -89,7 +90,7 @@ export function PanelDrawer({
     <Drawer
       help={{ slug: 'panels', anchor: 'panel-drawer' }}
       title={edit ? `ویرایش «${panel.name}»` : 'افزودن پنل جدید'}
-      subtitle={edit ? `${k.title} · شناسه ${sid(panel.id)}` : 'اتصال یک پنل VPN و تعریف ظرفیت آن در یک مرحله'}
+      subtitle={edit ? `${k.title} · شناسه ${sid(panel.id)}` : 'اتصال یک پنل VPN؛ مقصدهای فروش جدا تعریف می‌شوند'}
       icon={
         edit ? (
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl" style={tint(k.tone)}>
@@ -252,21 +253,28 @@ export function PanelDrawer({
       />
       {isUb && <UpstreamFlowSection ub={f.ub} />}
 
-      {!edit && (
+      {!edit && needsTarget(f.kind) && (
+        <p className="rounded-lg bg-[var(--inb)] p-3 text-xs leading-6 text-[var(--in)]">
+          پس از ثبت پنل، گروه‌ها یا اینباندهایی را که می‌خواهید بفروشید انتخاب می‌کنید؛ هرکدام یک مقصد فروش با ظرفیت
+          خودش می‌شود.
+        </p>
+      )}
+
+      {!edit && !needsTarget(f.kind) && (
         <Section
-          title="۵ · ظرفیت (اولین سرور)"
-          hint="سرور یعنی سقف اکانت‌های فعال روی این پنل. بعداً می‌توانید سرور بیشتری اضافه کنید."
+          title="۵ · ظرفیت (اولین مقصد)"
+          hint="مقصد یعنی سقف اکانت‌های فعال روی این پنل. بعداً می‌توانید آن را تغییر دهید."
         >
           <Toggle
             checked={srv.on}
             onChange={setS('on')}
-            label="همین حالا یک سرور برای این پنل بساز"
-            hint="خاموش = پنل بدون سرور ثبت می‌شود و تا اضافه‌کردن سرور اکانتی روی آن ساخته نمی‌شود."
+            label="همین حالا یک مقصد برای این پنل بساز"
+            hint="خاموش = پنل بدون مقصد ثبت می‌شود و تا اضافه‌کردن مقصد اکانتی روی آن ساخته نمی‌شود."
           />
           {srv.on && (
             <>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="نام سرور" hint="خالی = همان نام پنل">
+                <Field label="نام مقصد" hint="خالی = همان نام پنل">
                   <input
                     className="inp"
                     value={srv.name}

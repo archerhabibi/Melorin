@@ -1,3 +1,4 @@
+import { needsTarget } from './targets.ts';
 import {
   UB_KEYS,
   botUrl,
@@ -129,7 +130,7 @@ export function validate(f: Json, withCreds: Json, srv: Json, edit: Json) {
     if (f.scope === 'groups' && !f.groups.length) e.scope = 'حداقل یک گروه انتخاب کنید';
     if (f.scope === 'template' && !(parseInt(f.tpl, 10) > 0)) e.scope = 'شناسه قالب باید عدد مثبت باشد';
   }
-  if (!edit && srv.on && !(Number(srv.capacity) >= 1 && Number(srv.capacity) <= 100000))
+  if (!edit && srv.on && !needsTarget(f.kind) && !(Number(srv.capacity) >= 1 && Number(srv.capacity) <= 100000))
     e.capacity = 'ظرفیت باید بین ۱ تا ۱۰۰٬۰۰۰ باشد';
   return e;
 }

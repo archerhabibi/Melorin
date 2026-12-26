@@ -3,13 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { PanelSection } from '../src/features/panels/PanelSection.tsx';
 import { GroupList } from '../src/features/panels/GroupList.tsx';
 import { TargetPicker } from '../src/features/panels/TargetPicker.tsx';
-import {
-  describeTarget,
-  inheritedTarget,
-  lacksNames,
-  placementSummary,
-  storedListing,
-} from '../src/features/panels/targets.ts';
+import { describeTarget, lacksNames, placementSummary, storedListing } from '../src/features/panels/targets.ts';
 
 const plain = (s) => s.replace(/[\u2068\u2069]/g, '');
 
@@ -135,17 +129,17 @@ describe('names beyond the server card', () => {
     expect(placementSummary({ target: { group_ids: [2] } }).target).toBe('گروه ۲');
   });
 
-  it('marks a group the default destination sells on without withholding it from the wizard', () => {
+  it('marks a group an old destination covers without withholding it from the wizard', () => {
     const onChange = vi.fn();
     render(
       <GroupList
-        groups={[{ id: 2, name: 'VIP1', used_by: [], default_of: [{ id: 's1', name: 'main' }] }]}
+        groups={[{ id: 2, name: 'VIP1', used_by: [], legacy_of: [{ id: 's1', name: 'main' }] }]}
         values={[]}
         onChange={onChange}
         eligible={(g) => !g.used_by?.length}
       />,
     );
-    expect(screen.getByText('در مقصد پیش‌فرض «main»')).toBeTruthy();
+    expect(screen.getByText('زیر پوشش مقصد قدیمیِ فروخته‌نشدنی «main»')).toBeTruthy();
     screen.getByRole('button', { name: 'انتخاب همه' }).click();
     expect(onChange).toHaveBeenCalledWith([2]);
   });
@@ -153,9 +147,9 @@ describe('names beyond the server card', () => {
 
 describe('destination type tabs', () => {
   it.each([
-    ['گروه', { group_ids: [2, 3] }],
-    ['تمپلیت', { user_template_id: 7, limits_from: 'template' }],
-  ])('keeps the choice when the open tab «%s» is clicked again', (tab, value) => {
+    ['گروه', 'تمپلیت', { group_ids: [2] }],
+    ['تمپلیت', 'گروه', { user_template_id: 7, limits_from: 'template' }],
+  ])('keeps the choice when the open tab «%s» is clicked again', (tab, other, value) => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => {}));
     const onChange = vi.fn();
     render(
@@ -169,29 +163,55 @@ describe('destination type tabs', () => {
 
     screen.getByRole('radio', { name: tab }).click();
     expect(onChange).not.toHaveBeenCalled();
-    screen.getByRole('radio', { name: 'ارث‌بری از پنل' }).click();
+    screen.getByRole('radio', { name: other }).click();
     expect(onChange).toHaveBeenCalledWith(null);
+    expect(screen.queryByRole('radio', { name: 'ارث‌بری از پنل' })).toBeNull();
   });
 });
 
-describe('a destination that inherits the panel config', () => {
-  it('follows the precedence the server uses', () => {
-    expect(inheritedTarget({ group_ids: [2], user_template_id: '7' })).toEqual({ user_template_id: 7 });
-    expect(inheritedTarget({ group_ids: [2, 3] })).toEqual({ group_ids: [2, 3] });
-    expect(inheritedTarget({ inbound_id: 4 })).toEqual({ inbound_ids: [4] });
-    expect(inheritedTarget({ group_ids: [] })).toBeNull();
+describe('a destination names exactly one panel object', () => {
+  const answer = (body) =>
+    vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(
+        async () =>
+          new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+      );
+  const groups = [
+    { id: 2, name: 'VIP1' },
+    { id: 3, name: 'VIP2' },
+  ];
+  const pick = (kind, onChange, value = null) =>
+    render(
+      <TargetPicker
+        api={{ base: 'http://core.test' }}
+        panel={{ id: 'p1', kind, config: { group_ids: [2] } }}
+        value={value}
+        onChange={onChange}
+      />,
+    );
+
+  it('replaces the chosen group instead of adding to it, and preselects nothing from the panel', async () => {
+    answer({ groups, templates: [] });
+    const onChange = vi.fn();
+    pick('pasarguard', onChange, { group_ids: [2] });
+    const other = await screen.findByRole('radio', { name: /VIP2/ });
+    other.click();
+    expect(onChange).toHaveBeenLastCalledWith({ group_ids: [3] });
+    expect(screen.queryByRole('button', { name: 'انتخاب همه' })).toBeNull();
+    expect(plain(document.body.textContent)).not.toContain('اکنون:');
   });
 
-  it('names the inherited groups', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(
-      async () =>
-        new Response(JSON.stringify({ groups: [{ id: 2, name: 'VIP1' }], templates: [] }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        }),
-    );
-    const panel = { id: 'p1', kind: 'pasarguard', config: { group_ids: [2] } };
-    render(<TargetPicker api={{ base: 'http://core.test' }} panel={panel} value={null} onChange={() => {}} />);
-    await waitFor(() => expect(plain(document.body.textContent)).toContain('اکنون: گروه VIP1'));
+  it('replaces the chosen inbound of a Sanaei panel', async () => {
+    answer({
+      inbounds: [
+        { id: 4, remark: 'de' },
+        { id: 5, remark: 'nl' },
+      ],
+    });
+    const onChange = vi.fn();
+    pick('sanaei', onChange, { inbound_ids: [4] });
+    (await screen.findByRole('button', { name: /nl/ })).click();
+    expect(onChange).toHaveBeenLastCalledWith({ inbound_ids: [5] });
   });
 });

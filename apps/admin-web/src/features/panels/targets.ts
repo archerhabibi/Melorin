@@ -8,6 +8,9 @@ export const BALANCING: Rec = {
   fill_first: ['پُر کردن به ترتیب', 'اول مقصد اول تا پر شدن، بعد مقصد بعدی.'],
 };
 
+/** Panels whose accounts are created on a chosen group, template or inbound: every destination names exactly one. */
+export const needsTarget = (panelKind: Json) => panelKind === 'pasarguard' || panelKind === 'sanaei';
+
 export const balancingText = (v: Json) => (BALANCING[v] || BALANCING.round_robin)[0];
 
 /** Which kind of destination a target (or a panel kind) is: group | template | inbound | mixed. */
@@ -55,14 +58,6 @@ export function describeTarget(target: Json, listing?: Json, max = Infinity) {
   if (Array.isArray(target.inbound_ids)) return `اینباند ${list(target.inbound_ids, listing?.inbounds, 'remark')}`;
   if (Array.isArray(target.group_ids)) return `گروه ${list(target.group_ids, listing?.groups, 'name')}`;
   return 'ارث‌بری از تنظیمات پنل';
-}
-
-/** The destination a server without its own target gets from the panel's config (a template decides over groups). */
-export function inheritedTarget(config?: Json) {
-  if (config?.user_template_id != null) return { user_template_id: Number(config.user_template_id) };
-  if (config?.group_ids?.length) return { group_ids: config.group_ids };
-  const inbounds = config?.inbound_ids?.length ? config.inbound_ids : config?.inbound_id ? [config.inbound_id] : [];
-  return inbounds.length ? { inbound_ids: inbounds } : null;
 }
 
 /** The names the last health check read for a server's destination, as a listing for `describeTarget`. */

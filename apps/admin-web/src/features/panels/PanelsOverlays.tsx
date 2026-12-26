@@ -1,5 +1,4 @@
 import { ServerForm } from './ServerForm.tsx';
-import { ServerImport } from './ServerImport.tsx';
 import { TargetWizard } from './TargetPicker.tsx';
 import { PanelDrawer } from './PanelDrawer.tsx';
 import { PanelDetailDrawer } from './PanelDetailDrawer.tsx';
@@ -29,8 +28,6 @@ export function PanelsOverlays({
   removeServer,
   wizardFor,
   setWizardFor,
-  importFor,
-  setImportFor,
 }: Record<string, any>) {
   return (
     <>
@@ -84,15 +81,6 @@ export function PanelsOverlays({
           toast={toast}
           panel={wizardFor}
           onClose={() => setWizardFor(null)}
-          onDone={infra.reload}
-        />
-      )}
-      {importFor && (
-        <ServerImport
-          api={api}
-          toast={toast}
-          panel={importFor}
-          onClose={() => setImportFor(null)}
           onDone={infra.reload}
         />
       )}

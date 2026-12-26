@@ -141,3 +141,13 @@ virtualenv در `/opt/melorin-venv`، متغیرها در `/root/melorin-work/te
   assertion) و سپس اجرای دوبارهٔ همان فایل‌ها سبز. PostgreSQL: 124 passed، 1 skipped. lint-imports، ruff، mypy، `check_*`،
   `gen_* --check` سبز. admin-web: lint، typecheck، format، 603 test، build و api-client سبز.
 - **Push:** ناموفق (حساب GitHub به نشست عامل وصل نیست). `c31eaf7f` و این commit هنوز روی GitHub نیستند.
+
+## Phase 3 — مقصد فقط یک شیء پنل را نام می‌برد (2026-12-26)
+
+- **Backend (`ad485719`):** مقصد تازه یا تغییر Target باید دقیقاً یک group، template یا inbound داشته باشد (`TARGET_REQUIRED`،
+  `TARGET_NOT_SINGLE`). Target مقصدی که اکانت یا رزرو دارد به شیء دیگر منتقل نمی‌شود. مقصدهای قدیمی ارث‌بر با `legacy_of`
+  گزارش می‌شوند و مانع ثبت گروه نیستند.
+- **پنل مدیریت:** انتخاب مقصد تک‌گزینه‌ای شد، «ارث‌بری از پنل» و ساخت خودکار مقصد بدون Target (برای پنل دارای گروه/اینباند)
+  حذف شد و پس از ثبت پنل، پنجرهٔ ساخت مقصد از روی انتخاب‌ها باز می‌شود.
+- **تست:** admin-web: format، lint، typecheck، 603 test و build سبز. API: اجرای مقصدهای مدیریت در commit قبلی.
+- **Push:** از این پس با deploy key سرور، مستقیم از `/opt/melorin`.

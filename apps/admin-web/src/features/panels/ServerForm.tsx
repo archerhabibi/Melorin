@@ -17,7 +17,7 @@ import {
 } from '../../shared/kit.tsx';
 import { RelChip, Warn, serverState } from '../panel-operations/infra.tsx';
 import { TargetPicker } from './TargetPicker.tsx';
-import { ago, capacityLabel, describeTarget } from './targets.ts';
+import { ago, capacityLabel, describeTarget, needsTarget } from './targets.ts';
 import type { Json, Rec, Toast } from '../../shared/types.ts';
 
 // A server is only a capacity slot of ONE panel, so this form never asks "which panel":
@@ -49,14 +49,12 @@ const payload = (f: Json) => ({
   target: f.target,
 });
 
-function validate(f: Json) {
+function validate(f: Json, mustPick: boolean) {
   const e: Rec = {};
   if (!f.name.trim()) e.name = 'نام مقصد را وارد کنید';
   const t = f.target;
-  if (t && Array.isArray(t.group_ids) && !t.group_ids.length)
-    e.target = 'حداقل یک گروه انتخاب کنید یا «ارث‌بری از پنل» را بزنید';
-  if (t && Array.isArray(t.inbound_ids) && !t.inbound_ids.length)
-    e.target = 'حداقل یک اینباند انتخاب کنید یا «ارث‌بری از پنل» را بزنید';
+  const one = t && (t.user_template_id > 0 || t.group_ids?.length === 1 || t.inbound_ids?.length === 1);
+  if (mustPick && !one) e.target = 'دقیقاً یک گروه، تمپلیت یا اینباند انتخاب کنید';
   const c = Number(f.capacity);
   if (!(c >= 1 && c <= 100000)) e.capacity = 'ظرفیت باید بین ۱ تا ۱۰۰٬۰۰۰ باشد';
   return e;
@@ -111,9 +109,14 @@ export function ServerForm({
     setSrvErr('');
     setF((x) => ({ ...x, [k]: v }));
   };
-  const err = useMemo(() => validate(f), [f]);
   const dirty = JSON.stringify(f) !== base.current;
   const panel = panels.find((p: Json) => p.id === f.panel_id) || panelProp;
+  const needs = needsTarget(panel?.kind);
+  // An old destination keeps its target until the admin touches it; a new one, or a changed one, names one object.
+  const mustPick =
+    needs &&
+    (!edit || f.panel_id !== server.panel_id || JSON.stringify(f.target) !== JSON.stringify(fromServer(server).target));
+  const err = useMemo(() => validate(f, mustPick), [f, mustPick]);
   const canMove = edit && !(server.total_accounts > 0) && panels.length > 1;
   const showErr = (k: Json) => tried && err[k];
   const active = server?.active_accounts || 0,
@@ -281,35 +284,44 @@ export function ServerForm({
         </div>
       </Section>
 
-      <Section
-        title="مقصد اتصال"
-        hint="اکانت‌های جدید این مقصد روی همین گروه/اینباند ساخته می‌شوند. اکانت‌های موجود هرگز جابه‌جا نمی‌شوند."
-      >
-        <TargetPicker
-          api={api}
-          panel={panel}
-          value={f.target}
-          onChange={set('target')}
-          note={(listing) => (
-            <>
-              {showErr('target') && <p className="text-[11px] text-[var(--bd)]">{err.target}</p>}
-              {edit && (
-                <p className="text-[11px] text-[var(--mu)]">
-                  فعلاً:{' '}
-                  {describeTarget(
-                    server.effective_target && Object.keys(server.effective_target).length
-                      ? server.effective_target
-                      : server.target,
-                    listing,
-                  )}{' '}
-                  · آخرین تخصیص: {ago(server.last_assigned_at)}
-                </p>
-              )}
-            </>
+      {needs && (
+        <Section
+          title="مقصد اتصال"
+          hint="هر مقصد دقیقاً یک گروه، تمپلیت یا اینباند است. اکانت‌های موجود هرگز جابه‌جا نمی‌شوند."
+        >
+          {edit && server.target_type === 'legacy' && (
+            <Warn>
+              این مقصد از قبل مانده و مقصد مشخصی ندارد، پس فروخته نمی‌شود. اگر اکانت ندارد یک مورد انتخاب کنید؛ اگر
+              دارد، مقصد تازه بسازید و این را خاموش کنید.
+            </Warn>
           )}
-        />
-        {edit && (server.warnings || []).map((w: Json) => <Warn key={w}>{w}</Warn>)}
-      </Section>
+          <TargetPicker
+            key={f.panel_id}
+            api={api}
+            panel={panel}
+            value={f.target}
+            onChange={set('target')}
+            note={(listing) => (
+              <>
+                {showErr('target') && <p className="text-[11px] text-[var(--bd)]">{err.target}</p>}
+                {edit && (
+                  <p className="text-[11px] text-[var(--mu)]">
+                    فعلاً:{' '}
+                    {describeTarget(
+                      server.effective_target && Object.keys(server.effective_target).length
+                        ? server.effective_target
+                        : server.target,
+                      listing,
+                    )}{' '}
+                    · آخرین تخصیص: {ago(server.last_assigned_at)}
+                  </p>
+                )}
+              </>
+            )}
+          />
+          {edit && (server.warnings || []).map((w: Json) => <Warn key={w}>{w}</Warn>)}
+        </Section>
+      )}
 
       <Section title={capacityLabel(panel?.kind, f.target)} hint="سقف اکانت‌های فعال روی این مقصد.">
         <Field label="تعداد اکانت فعال" error={showErr('capacity')}>
@@ -355,7 +367,7 @@ export function ServerForm({
                   aria-label="پنل سرور"
                   className="inp"
                   value={f.panel_id}
-                  onChange={(e) => set('panel_id')(e.target.value)}
+                  onChange={(e) => setF((x) => ({ ...x, panel_id: e.target.value, target: null }))}
                 >
                   {panels.map((p: Json) => (
                     <option key={p.id} value={p.id}>
