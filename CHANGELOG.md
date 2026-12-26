@@ -6,6 +6,8 @@ release-oriented summary. Until v0.1.0 the project was pre-release and breaking 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
 The server menu (`melorin`) is new.
 
 ### Breaking
@@ -22,6 +24,7 @@ The server menu (`melorin`) is new.
 - After an update that stopped half way, the menu, `version` and `doctor` say so instead of "up to date", and Update offers to run it again.
 - Ctrl-C at a question now cancels it (before, the next Enter could start an update).
 - Messages no longer advise `melorin restart` to apply `.env` changes: a restart does not re-read it.
+- The backup list, the containers table and the backup key warnings no longer wrap mid-word on a narrow terminal.
 - `melorin restart api` restarted everything; `restart` and `logs` without an installation now say so.
 - Giving up a question under Move server or Backup key (`q` or Enter) no longer reports `OK Finished` or `FAILED`.
 - Services → Containers shows one line per service instead of the raw `docker compose ps` output with image digests.
