@@ -260,11 +260,13 @@ async def collect(session: AsyncSession, now: dt.datetime | None = None) -> dict
     destinations = (await session.scalars(select(Destination).where(Destination.is_enabled.is_(True)).order_by(Destination.name))).all()
     counts_by_destination = await capacity.active_counts(session, [s.id for s in destinations])
     held_by_destination = await capacity.held_counts(session, [s.id for s in destinations])
+    unseen_by_destination = await capacity.unseen_counts(session, [s.id for s in destinations])
     full: list[str] = []
     for s in destinations:
         if not s.capacity:
             continue
-        view = capacity.capacity_view(s, counts_by_destination.get(s.id, 0), held_by_destination.get(s.id, 0))
+        load = (counts_by_destination.get(s.id, 0), held_by_destination.get(s.id, 0), unseen_by_destination.get(s.id, 0))
+        view = capacity.capacity_view(s, *load)
         ratio = round(view["used"] / int(s.capacity), 4)
         put("melorin_destination_capacity_ratio", ratio, destination=s.name)
         if ratio >= CAPACITY_ALERT_RATIO:

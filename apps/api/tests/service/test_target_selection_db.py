@@ -37,6 +37,7 @@ async def _pool(s, *, targets=4, balancing="round_robin", capacity=500):
             target={"group_ids": [10 + i]},
             target_type="group",
             remote_target_id=str(10 + i),
+            capacity_source="melorin",  # these tests are about the rotation over Melorin's own accounts, not the panel's count
         )
         s.add_all([srv, BundleDestination(bundle_id=group.id, destination_id=srv.id, sort=0)])
         destinations.append(srv)

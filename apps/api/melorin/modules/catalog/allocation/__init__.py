@@ -55,6 +55,7 @@ from melorin.modules.catalog.allocation.eligibility import (
     Candidate,
     bundle_candidates,
     eligible,
+    sale_blocker,
 )
 from melorin.modules.catalog.allocation.offers import (
     BundleView,
@@ -126,6 +127,7 @@ __all__ = [
     "renewal_offers",
     "requested_account_name",
     "reservation_of",
+    "sale_blocker",
     "reseller_price_floor",
     "reseller_price_table",
     "resolve_allocation",

@@ -184,6 +184,7 @@ class DestinationOut(BaseModel):
     destination_health: dict | None = None
     capacity_info: dict = Field(default_factory=dict)
     capacity_source: str = "panel"
+    sale_blocker: str | None = None  # why it takes no new sale now, by the same rule checkout uses (None = sellable)
     capacity_checked_at: dt.datetime | None = None
     created_at: dt.datetime | None = None
     updated_at: dt.datetime | None = None

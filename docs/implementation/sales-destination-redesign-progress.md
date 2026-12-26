@@ -124,3 +124,20 @@ virtualenv در `/opt/melorin-venv`، متغیرها در `/root/melorin-work/te
 - **تست:** unit/service/contracts/http/adapters: 4064 passed، 65 skipped. PostgreSQL (integration + concurrency): 124 passed، 1 skipped.
   lint-imports، ruff، mypy، `check_*`، `gen_* --check` سبز.
 
+
+## Phase 4 — گام ۱: مصرف مقصد، نامعلوم یعنی غیرقابل فروش (2026-12-26)
+
+- **تغییر:** شمارش خود پنل از این پس در `destinations.remote_usage` و `remote_usage_at` ثبت می‌شود (health job و ثبت مقصد).
+  نبودن یا کهنه بودن آن (بیش از ۱۰ دقیقه) فروش تازه را متوقف می‌کند و پنل مدیریت آن را «نامعلوم» نشان می‌دهد. مقصد غیرگروهی
+  همیشه با شمارش Melorin سنجیده می‌شود. `sale_blocker` در خروجی مقصد، دلیل عدم فروش را با همان قاعدهٔ checkout می‌دهد.
+- **هماهنگی با پنل:** تغییر نام گروه همان مقصد را نگه می‌دارد؛ حذف آن روی پنل `remote_state=missing` می‌شود و اعلان، اکانت‌ها و
+  سفارش‌های متصل را می‌شمارد. خوانده نشدن فهرست چیزی را تغییر نمی‌دهد.
+- **خطای اصلاح‌شده حین بازبینی:** فروشی که پس از آخرین خواندن پنل تکمیل می‌شد در `max(محلی، پنل)` دیده نمی‌شد و جای آن تا
+  خواندن بعدی دوباره فروخته می‌شد. اکنون طبق ADR-001 به شمارش پنل افزوده می‌شود (`unseen_counts`).
+- **فایل‌ها:** `panel_integrations/capacity.py`، `catalog/allocation/eligibility.py`، `admin/{panels,capacity,targets,schemas}.py`،
+  `panelops/panel_metrics.py`، `PanelCapacityTab.tsx`، api-client.
+- **اثر بر داده:** ندارد (migration تازه‌ای نیست).
+- **تست:** unit/service/contracts/http/adapters: ابتدا ۴۰۶۳ passed و ۱۰ failed (دادهٔ تست بدون آمار پنل؛ اصلاح fixtureها بدون حذف
+  assertion) و سپس اجرای دوبارهٔ همان فایل‌ها سبز. PostgreSQL: 124 passed، 1 skipped. lint-imports، ruff، mypy، `check_*`،
+  `gen_* --check` سبز. admin-web: lint، typecheck، format، 603 test، build و api-client سبز.
+- **Push:** ناموفق (حساب GitHub به نشست عامل وصل نیست). `c31eaf7f` و این commit هنوز روی GitHub نیستند.

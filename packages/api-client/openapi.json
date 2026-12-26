@@ -4235,6 +4235,17 @@
             ],
             "title": "Remote Target Id"
           },
+          "sale_blocker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sale Blocker"
+          },
           "sellable": {
             "default": true,
             "title": "Sellable",

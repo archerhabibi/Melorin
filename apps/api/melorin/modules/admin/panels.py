@@ -21,8 +21,16 @@ from melorin.modules.admin.schemas import (
     UpdateDestination,
 )
 from melorin.modules.admin.targets import check_target, ensure_identity_free, target_warnings
+from melorin.modules.catalog import allocation
 from melorin.modules.panel_integrations import capabilities
-from melorin.modules.panel_integrations.capacity import active_counts, capacity_view, held_counts
+from melorin.modules.panel_integrations.capacity import (
+    active_counts,
+    capacity_source_of,
+    capacity_view,
+    held_counts,
+    reports_usage,
+    unseen_counts,
+)
 from melorin.modules.panel_integrations.targets import capacity_label, effective_destination
 from melorin.modules.admin._common import (
     _commit_or_conflict,
@@ -169,7 +177,7 @@ def _destination_out(
     active: int = 0,
     total: int = 0,
     warnings: list[str] | None = None,
-    load: tuple[int, int] = (0, 0),  # (accounts that occupy a place, places held by paid orders): what routing counts
+    load: tuple[int, int, int] = (0, 0, 0),  # (accounts, held places, sales the panel count misses)
 ) -> DestinationOut:
     return DestinationOut(
         id=s.id,
@@ -193,7 +201,8 @@ def _destination_out(
         sellable_reason=s.sellable_reason,
         destination_health=s.destination_health,
         capacity_info=capacity_view(s, *load),
-        capacity_source=s.capacity_source or "panel",
+        capacity_source=capacity_source_of(s),
+        sale_blocker=allocation.sale_blocker(s, panel, accounts=load[0], held=load[1], unseen=load[2]),
         capacity_checked_at=s.capacity_checked_at,
         created_at=s.created_at,
         updated_at=s.updated_at,
@@ -218,11 +227,12 @@ async def _destination_counts(session, destination_ids: list[uuid.UUID]) -> dict
     return {sid: (int(active), int(total)) for sid, total, active in rows.all()}
 
 
-async def _destination_loads(session, destination_ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple[int, int]]:
-    """destination_id -> (accounts that occupy a place, held places), from the same counts routing uses."""
+async def _destination_loads(session, destination_ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple[int, int, int]]:
+    """destination_id -> (accounts that occupy a place, held places, sales the panel count misses), as routing counts them."""
     accounts = await active_counts(session, destination_ids)
     held = await held_counts(session, destination_ids)
-    return {did: (accounts.get(did, 0), held.get(did, 0)) for did in destination_ids}
+    unseen = await unseen_counts(session, destination_ids)
+    return {did: (accounts.get(did, 0), held.get(did, 0), unseen.get(did, 0)) for did in destination_ids}
 
 
 @router.get("/destinations", response_model=list[DestinationOut])
@@ -232,7 +242,7 @@ async def destinations(_: AdminUser, session: Session):
     ).all()
     counts = await _destination_counts(session, [s.id for s, _ in rows])
     loads = await _destination_loads(session, [s.id for s, _ in rows])
-    return [_destination_out(s, panel, *counts.get(s.id, (0, 0)), load=loads.get(s.id, (0, 0))) for s, panel in rows]
+    return [_destination_out(s, panel, *counts.get(s.id, (0, 0)), load=loads.get(s.id, (0, 0, 0))) for s, panel in rows]
 
 
 @router.post("/destinations", response_model=dict, status_code=201)
@@ -308,11 +318,13 @@ async def update_destination(destination_id: uuid.UUID, body: UpdateDestination,
             entity_id=s.id,
             data={"changed": changed, **({"target": s.target} if "target" in changed else {})},
         )
+    if patch.get("capacity_source") == "panel" and not reports_usage(s):
+        raise AppError("CAPACITY_SOURCE_UNAVAILABLE", "پنل فقط برای مقصدی که یک گروه است تعداد کاربر می‌دهد.", 422)
     warnings = await target_warnings(session, target_panel, s.target, exclude=s.id) if "target" in changed else []
     await session.commit()
     await session.refresh(s)
     counts = (await _destination_counts(session, [s.id])).get(s.id, (0, 0))
-    load = (await _destination_loads(session, [s.id])).get(s.id, (0, 0))
+    load = (await _destination_loads(session, [s.id])).get(s.id, (0, 0, 0))
     return _destination_out(s, target_panel, *counts, warnings, load=load)
 
 

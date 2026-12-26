@@ -9121,6 +9121,8 @@ export interface components {
             panel_name: string;
             /** Remote Target Id */
             remote_target_id?: string | null;
+            /** Sale Blocker */
+            sale_blocker?: string | null;
             /**
              * Sellable
              * @default true

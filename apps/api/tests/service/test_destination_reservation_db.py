@@ -6,13 +6,14 @@ from sqlalchemy import select
 
 from _db import add_destination, make_bundle_on_sale, make_order, make_product, make_store, make_user, open_session
 from melorin.core.errors import AppError
+from melorin.core.db import utcnow
 from melorin.kernel.models.bundles import Bundle, BundleDestination
 from melorin.kernel.models.vpn import Destination, DestinationReservation
 from melorin.modules.admin.orders import attach_account
 from melorin.modules.admin.schemas import AttachExistingAccount
 from melorin.modules.catalog import allocation
 from melorin.modules.orders import service as orders
-from melorin.modules.panel_integrations.capacity import active_counts, held_counts
+from melorin.modules.panel_integrations.capacity import active_counts, held_counts, unseen_counts
 from melorin.modules.wallet import service as wallet
 
 
@@ -149,3 +150,21 @@ async def test_a_test_account_in_a_manual_bundle_is_placed_without_a_picker():
         sale = await _order(s, store, user, product, bundle)
         with pytest.raises(AppError):  # a paid sale in a manual bundle still needs the customer's choice
             await allocation.hold_place(s, sale)
+
+
+async def test_only_sales_completed_after_the_panel_reading_are_missing_from_it():
+    async with open_session() as s:
+        store, product, bundle, destination = await _world(s, capacity=100)
+        destination.remote_usage, destination.remote_usage_at = 40, utcnow()
+        buyer, _ = await _buyer(s, store)
+        order = await _order(s, store, buyer, product, bundle)
+        await orders.pay_with_wallet(s, order, store)
+        assert await unseen_counts(s, [destination.id]) == {}  # still held: counted as a hold, not twice
+
+        await allocation.consume_place(s, order.id)
+        await s.commit()
+        assert await unseen_counts(s, [destination.id]) == {destination.id: 1}
+
+        destination.remote_usage, destination.remote_usage_at = 41, utcnow()  # the next reading includes it
+        await s.commit()
+        assert await unseen_counts(s, [destination.id]) == {}

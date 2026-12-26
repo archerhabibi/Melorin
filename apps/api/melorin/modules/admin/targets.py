@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from melorin.modules.panel_integrations.adapters import providers
 from melorin.core import audit
+from melorin.core.db import utcnow
 from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError, NotFound
 from melorin.core.limits import INT32_MAX
@@ -200,7 +201,9 @@ async def create_servers_from_targets(panel_id: uuid.UUID, body: ServersFromTarg
         raise AppError("INVALID_TARGET", "گروه و تمپلیت فقط برای پنل پاسارگارد است.", 422)
     if body.kind == "inbound" and "inbound" not in providers.target_kinds(panel.kind):
         raise AppError("INVALID_TARGET", "اینباند فقط برای پنل سنایی است.", 422)
+    read_at = utcnow()  # before the call: a sale completing during it is counted twice for one round, never missed
     listing = await fetch_listing(panel) or {}
+    group_users = {g["id"]: g.get("total_users") for g in listing.get("groups", [])}
     names = {
         "group": {g["id"]: g["name"] for g in listing.get("groups", [])},
         "template": {t["id"]: t["name"] for t in listing.get("templates", [])},
@@ -232,6 +235,10 @@ async def create_servers_from_targets(panel_id: uuid.UUID, body: ServersFromTarg
             target_type=identity[0],
             remote_target_id=identity[1],
         )
+        if body.kind == "group" and ids[0] in names:  # the listing just read is the first dated reading of this group
+            destination.remote_name, destination.remote_state = str(names[ids[0]])[:120], "present"
+            if isinstance(users := group_users.get(ids[0]), int):
+                destination.remote_usage, destination.remote_usage_at = users, read_at
         session.add(destination)
         await session.flush()
         existing.append(target)

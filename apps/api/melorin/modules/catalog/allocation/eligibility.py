@@ -19,7 +19,7 @@ from melorin.kernel.models.bundles import BundleDestination
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.vpn import Destination, DestinationReservation, Panel
 from melorin.modules.panel_integrations.adapters import providers
-from melorin.modules.panel_integrations.capacity import active_counts, effective_load, held_counts
+from melorin.modules.panel_integrations.capacity import active_counts, effective_load, held_counts, unseen_counts, usage_unknown
 from melorin.modules.panel_integrations.targets import normalize_target, validate_target
 
 LOAD_STATUSES = (VpnStatus.ACTIVE, VpnStatus.PROVISIONING)  # an account in one of these may exist on its panel
@@ -51,6 +51,7 @@ class Candidate:
     remote_missing: bool = False  # the panel no longer lists this target
     destination_sellable: bool = True  # PG-08 sell-guard: the group/host/node state on the panel
     destination_reason: str | None = None
+    usage_unknown: bool = False
 
 
 def unready_reason(c: Candidate) -> str | None:
@@ -77,6 +78,8 @@ def reject_reason(c: Candidate, *, is_test: bool, selected_destination_id: uuid.
     why = unready_reason(c)
     if why:
         return why
+    if c.usage_unknown:  # unknown is not free; a place that is already paid for is not undone by it
+        return "تعداد کاربران این مقصد از پنل خوانده نشده یا قدیمی است (یا منبع ظرفیت را «ملورین» بگذارید)"
     if is_test and not c.allow_test:
         return "اکانت تست برای این مقصد مجاز نیست"
     if not c.member_enabled:
@@ -112,6 +115,7 @@ def candidate_of(
     *,
     accounts: int = 0,
     held: int = 0,
+    unseen: int = 0,
     bundle_held_here: int = 0,
 ) -> Candidate:
     """``member`` None: the destination on its own, for a place already paid for."""
@@ -125,7 +129,7 @@ def candidate_of(
         panel_healthy=panel.health_status in SELLABLE_STATES,
         allow_test=bool(destination.allow_test),
         capacity=int(destination.capacity or 0),
-        active_on_destination=effective_load(destination, accounts, held),
+        active_on_destination=effective_load(destination, accounts, held, unseen),
         member_enabled=bool(member.is_enabled) if member else True,
         member_sort=int(member.sort or 0) if member else 0,
         member_sales_limit=member.sales_limit if member else None,
@@ -136,12 +140,18 @@ def candidate_of(
         identity_missing=destination.target_type == "legacy" and bool(providers.target_kinds(panel.kind)),
         remote_missing=destination.remote_state == "missing",
         destination_sellable=bool(destination.sellable) if destination.sellable is not None else True,
+        usage_unknown=usage_unknown(destination),
         destination_reason=destination.sellable_reason,
         target_error="؛ ".join(
             validate_target(panel.kind, normalize_target(destination.target), api_style=(panel.config or {}).get("api_style"))
         )
         or None,
     )
+
+
+def sale_blocker(destination: Destination, panel: Panel, *, accounts: int, held: int, unseen: int = 0) -> str | None:
+    """Why the destination itself can take no new sale now (no bundle involved): what the admin is shown beside it."""
+    return reject_reason(candidate_of(destination, panel, accounts=accounts, held=held, unseen=unseen), is_test=False)
 
 
 async def bundle_candidates(session: AsyncSession, bundle_id: uuid.UUID, *, fresh: bool = False) -> list[Candidate]:
@@ -157,9 +167,18 @@ async def bundle_candidates(session: AsyncSession, bundle_id: uuid.UUID, *, fres
     rows = (await session.execute(query.execution_options(populate_existing=fresh))).all()
     ids = [d.id for _, d, _ in rows]
     accounts, held = await active_counts(session, ids), await held_counts(session, ids)
+    unseen = await unseen_counts(session, ids)
     sold_here = await bundle_held(session, bundle_id)
     return [
-        candidate_of(d, p, m, accounts=accounts.get(d.id, 0), held=held.get(d.id, 0), bundle_held_here=sold_here.get(d.id, 0))
+        candidate_of(
+            d,
+            p,
+            m,
+            accounts=accounts.get(d.id, 0),
+            held=held.get(d.id, 0),
+            unseen=unseen.get(d.id, 0),
+            bundle_held_here=sold_here.get(d.id, 0),
+        )
         for m, d, p in rows
     ]
 

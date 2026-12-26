@@ -7,8 +7,14 @@ import type { Json, Rec, Toast } from '../../shared/types.ts';
 
 const GROUP_LABEL: Rec = { healthy: 'سالم', degraded: 'مختل', blocked: 'مسدود' };
 const GROUP_COLOR: Rec = { healthy: 'var(--ok)', degraded: 'var(--wn)', blocked: 'var(--bd)' };
-const FILL_LABEL: Rec = { ok: 'عادی', warning: 'نزدیک پر شدن', critical: 'بحرانی', full: 'پر' };
-const FILL_COLOR: Rec = { ok: 'var(--ok)', warning: 'var(--wn)', critical: 'var(--bd)', full: 'var(--bd)' };
+const FILL_LABEL: Rec = { ok: 'عادی', warning: 'نزدیک پر شدن', critical: 'بحرانی', full: 'پر', unknown: 'نامعلوم' };
+const FILL_COLOR: Rec = {
+  ok: 'var(--ok)',
+  warning: 'var(--wn)',
+  critical: 'var(--bd)',
+  full: 'var(--bd)',
+  unknown: 'var(--wn)',
+};
 const SOURCE_LABEL: Rec = { melorin: 'شمارش Melorin', panel: 'شمارش پنل', max: 'بیشترین مقدار دو شمارش' };
 const fmt = (v: Json) => (v ? new Date(v).toLocaleString('fa-IR') : '—');
 
@@ -106,9 +112,11 @@ export default function PanelCapacityTab({
             {s.sellable_reason && <div className="text-sm">{s.sellable_reason}</div>}
             <div className="flex flex-wrap items-center gap-3 text-xs">
               <span style={{ color: FILL_COLOR[c.state] }}>
-                {c.capacity
-                  ? `${c.used} از ${c.capacity} (${c.percent}٪) — ${FILL_LABEL[c.state]}`
-                  : 'ظرفیت تعریف نشده'}
+                {!c.capacity
+                  ? 'ظرفیت تعریف نشده'
+                  : c.usage_unknown
+                    ? `میزان پر بودن ${FILL_LABEL.unknown} است (سقف ${c.capacity})`
+                    : `${c.used} از ${c.capacity} (${c.percent}٪) — ${FILL_LABEL[c.state]}`}
               </span>
               <span className="text-[var(--mu)]">Melorin: {c.melorin_accounts}</span>
               {c.panel_users != null && <span className="text-[var(--mu)]">کاربران پنل: {c.panel_users}</span>}
