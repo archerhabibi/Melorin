@@ -206,3 +206,11 @@ virtualenv در `/opt/melorin-venv`، متغیرها در `/root/melorin-work/te
 - **تست پذیرش:** پرداخت ناموفق هیچ جایی را رزرو نگه نمی‌دارد (سناریوی ۱۲).
 - **اثر بر داده:** ندارد.
 - **تست:** admin-web: typecheck، lint، prettier، 618 test و build سبز؛ تست رزرو: 8 passed.
+
+## Phase 9 — رفع شکست `postgres-lane` و ثبت گزارش (2026-12-27)
+
+- **خطا:** دادهٔ تست پیوند مقصد را پیش از خود مقصد درج می‌کرد و برای سفارشی که وجود نداشت جا رزرو می‌کرد؛ SQLite کلید خارجی
+  را در این تست‌ها بررسی نمی‌کند. کد محصول تغییر نکرد (`d8a747c9`).
+- **تست:** ۳۱ فایل مرتبط روی PostgreSQL: 536 passed و 8 failed (همه در `test_target_selection_db.py`)؛ آن فایل پس از اصلاح
+  10 passed. دو فایل رزرو دیگر 15 passed؛ فایل‌های تغییرکرده روی SQLite 127 passed. نتیجهٔ CI هنوز تأیید نشده است.
+- **گزارش نهایی:** [sales-destination-redesign-report.md](sales-destination-redesign-report.md).
