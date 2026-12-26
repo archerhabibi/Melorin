@@ -20,7 +20,7 @@ from melorin.modules.admin.schemas import (
     DestinationOut,
     UpdateDestination,
 )
-from melorin.modules.admin.targets import check_target, target_warnings
+from melorin.modules.admin.targets import check_target, ensure_identity_free, target_warnings
 from melorin.modules.panel_integrations import capabilities
 from melorin.modules.panel_integrations.capacity import capacity_view
 from melorin.modules.panel_integrations.targets import capacity_label, effective_destination
@@ -176,6 +176,8 @@ def _destination_out(s: Destination, panel: Panel, active: int = 0, total: int =
         active_accounts=active,
         total_accounts=total,
         target=s.target or None,
+        target_type=s.target_type or "legacy",
+        remote_target_id=s.remote_target_id,
         effective_target=effective_destination(panel.kind, panel.config, s.target),
         capacity_label=capacity_label(panel.kind, s.target),
         last_assigned_at=s.last_assigned_at,
@@ -225,7 +227,7 @@ async def create_destination(body: CreateDestination, admin: AdminUser, session:
         raise NotFound("پنل")
     target = check_target(panel, body.target)  # 422 with every problem; the panel itself is only asked for warnings
     body = body.model_copy(update={"target": target})
-    s = Destination(**body.model_dump())
+    s = Destination(**body.model_dump(), **await ensure_identity_free(session, panel, target))
     session.add(s)
     await session.flush()
     audit.record(
@@ -272,8 +274,15 @@ async def update_destination(destination_id: uuid.UUID, body: UpdateDestination,
         # a new panel needs its target re-checked against that panel's kind even when the target itself was not sent
         patch["target"] = check_target(target_panel, patch["target"] if "target" in patch else s.target)
     changed = [k for k, v in patch.items() if getattr(s, k) != v]
+    # Only a real move re-derives the identity, so renaming an old duplicate never trips over the row that owns the object.
+    identity: dict = {}
+    if "target" in changed or "panel_id" in changed:
+        identity = await ensure_identity_free(session, target_panel, patch["target"], exclude=s.id)
     for k in changed:
         setattr(s, k, patch[k])
+    if identity:  # another object: whatever the panel said about the old one no longer applies
+        for k, v in {**identity, "remote_name": None, "remote_state": "unknown", "remote_usage": None, "remote_usage_at": None}.items():
+            setattr(s, k, v)
     if changed:
         audit.record(
             session,

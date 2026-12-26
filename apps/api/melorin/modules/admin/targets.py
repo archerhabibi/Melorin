@@ -21,7 +21,7 @@ from melorin.core.limits import INT32_MAX
 from melorin.kernel.models.vpn import Panel, Destination
 from melorin.modules.panelops import panel_preview, queries
 from melorin.modules.panelops.panel_probes import fetch_listing, live_group_health
-from melorin.modules.panel_integrations.targets import effective_destination, normalize_target, validate_target
+from melorin.modules.panel_integrations.targets import effective_destination, identity_of, normalize_target, validate_target
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -48,6 +48,21 @@ def listing_warnings(panel: Panel, target: dict | None, listing: dict | None) ->
     if listing is None:
         return ["پنل در دسترس نیست یا فهرست مقصد ندارد؛ وجود مقصد روی پنل بررسی نشد."]
     return providers.target_warnings(panel.kind, target, listing)
+
+
+async def ensure_identity_free(session, panel: Panel, target: dict | None, *, exclude: uuid.UUID | None = None) -> dict:
+    """The identity columns for ``target``; 409 when another destination of the panel already is that object."""
+    target_type, remote_id = identity_of(panel.kind, target)
+    if remote_id is not None:
+        for other in await queries.destinations_of_panel(session, panel.id):
+            if other.id != exclude and (other.target_type, other.remote_target_id) == (target_type, remote_id):
+                raise AppError(
+                    "DESTINATION_EXISTS",
+                    f"این مقصد قبلاً ثبت شده است: {other.name}",
+                    409,
+                    {"destination_id": str(other.id)},
+                )
+    return {"target_type": target_type, "remote_target_id": remote_id}
 
 
 async def duplicate_warning(session, panel: Panel, target: dict | None, *, exclude: uuid.UUID | None = None) -> list[str]:
@@ -196,11 +211,14 @@ async def create_servers_from_targets(panel_id: uuid.UUID, body: ServersFromTarg
     units: list[list[int] | int] = (
         [list(dict.fromkeys(body.ids))] if (body.kind == "inbound" and body.group_as_one) else list(dict.fromkeys(body.ids))
     )
-    existing = [normalize_target(s.target) for s in await queries.destinations_of_panel(session, panel.id)]
+    registered = await queries.destinations_of_panel(session, panel.id)
+    existing = [normalize_target(s.target) for s in registered]
+    taken = {(s.target_type, s.remote_target_id) for s in registered}
     created, skipped = [], []
     for unit in units:
         target = check_target(panel, _target_for(body.kind, unit, body.limits_from))
-        if target in existing:
+        identity = identity_of(panel.kind, target)
+        if target in existing or (identity[1] is not None and identity in taken):
             skipped.append({"target": target, "reason": "این مقصد قبلاً ثبت شده است."})
             continue
         ids = unit if isinstance(unit, list) else [unit]
@@ -211,10 +229,13 @@ async def create_servers_from_targets(panel_id: uuid.UUID, body: ServersFromTarg
             capacity=body.capacity,
             allow_test=body.allow_test,
             target=target,
+            target_type=identity[0],
+            remote_target_id=identity[1],
         )
         session.add(destination)
         await session.flush()
         existing.append(target)
+        taken.add(identity)
         created.append({"id": destination.id, "name": destination.name, "target": target})
         audit.record(
             session,

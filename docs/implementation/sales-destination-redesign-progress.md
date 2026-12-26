@@ -85,3 +85,13 @@ virtualenv در `/opt/melorin-venv`، متغیرها در `/root/melorin-work/te
 - **رخداد:** اجرای pytest با ۴ worker روی این سرور (۳٫۷ گیگ RAM) باعث OOM و restart شدن worker شد. تست‌ها از این پس با
   `-n 2`، اولویت پایین و در پس‌زمینه اجرا می‌شوند.
 - **بعدی:** `0007_destination_identity`.
+
+## Phase 2 — گام ۲: هویت یکتای مقصد (2026-12-26)
+
+- **تغییر:** migration `0007_destination_identity`: ستون‌های `target_type`، `remote_target_id`، `remote_name`، `remote_state`،
+  `remote_usage`، `remote_usage_at` و قید یکتای `(panel_id, target_type, remote_target_id)`. تابع `identity_of`. ثبت دوباره همان
+  گروه/تمپلیت/اینباند اکنون `409 DESTINATION_EXISTS` است (قبلاً فقط هشدار بود).
+- **اثر بر داده:** فقط Target صریحِ تک‌شیء هویت می‌گیرد؛ Target ارثی، چندتایی یا تکراری `legacy` می‌شود. سفارش و اکانت دست نمی‌خورد.
+- **تست:** unit/service/http سبز؛ تست حفظ داده 0007 (upgrade/downgrade/upgrade) سبز؛ seed تست‌های restore کامل شد.
+- **ایراد از پیش موجود (خارج از دامنه):** تست‌های backup زیر بار گاهی با `age ... exit -13` (SIGPIPE در `backup/bundle.py`،
+  کدی که این شاخه تغییر نداده) شکست می‌خورند؛ اجرای جداگانه همان فایل‌ها سبز است.

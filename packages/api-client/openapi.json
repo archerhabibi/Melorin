@@ -4222,6 +4222,17 @@
             "title": "Panel Name",
             "type": "string"
           },
+          "remote_target_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Target Id"
+          },
           "sellable": {
             "default": true,
             "title": "Sellable",
@@ -4248,6 +4259,11 @@
               }
             ],
             "title": "Target"
+          },
+          "target_type": {
+            "default": "legacy",
+            "title": "Target Type",
+            "type": "string"
           },
           "total_accounts": {
             "default": 0,

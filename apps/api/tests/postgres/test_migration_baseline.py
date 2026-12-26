@@ -43,6 +43,7 @@ def test_revisions_form_one_linear_chain_on_top_of_the_baseline():
         "0004_store_logos",
         "0005_upstream_bot_ops",
         "0006_destinations",
+        "0007_destination_identity",
     ]
 
 

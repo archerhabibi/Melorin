@@ -17,6 +17,7 @@ from melorin.modules.admin.schemas import CreateDestination
 from melorin.modules.panel_integrations.targets import (
     capacity_label,
     effective_destination,
+    identity_of,
     merge_config,
     normalize_target,
     validate_target,
@@ -206,3 +207,20 @@ async def test_panel_targets_endpoint_marks_groups_already_used_and_reports_an_u
     with pytest.raises(AppError) as exc:
         await admin_targets.panel_targets(p.id, ADMIN, session)
     assert exc.value.status == 502
+
+
+@pytest.mark.parametrize(
+    ("kind", "target", "identity"),
+    [
+        ("pasarguard", {"group_ids": [5]}, ("group", "5")),
+        ("pasarguard", {"user_template_id": "7"}, ("template", "7")),
+        ("pasarguard", {"group_ids": [5, 6]}, ("legacy", None)),
+        ("pasarguard", None, ("legacy", None)),
+        ("sanaei", {"inbound_ids": [4]}, ("inbound", "4")),
+        ("sanaei", {"inbound_ids": [4, 5]}, ("legacy", None)),
+        ("mock", None, ("none", None)),
+        ("upstream_bot", None, ("none", None)),
+    ],
+)
+def test_identity_exists_only_for_exactly_one_panel_object(kind, target, identity):
+    assert identity_of(kind, target) == identity

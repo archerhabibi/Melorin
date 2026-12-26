@@ -66,6 +66,28 @@ def validate_target(panel_kind: str, target: dict | None, *, api_style: str | No
     return providers.validate_target(panel_kind, target, api_style=api_style)
 
 
+def identity_of(panel_kind: str, target: dict | None) -> tuple[str, str | None]:
+    """``(target_type, remote_target_id)`` of a stored target. Only a target naming exactly ONE panel object has an identity.
+
+    ``none``: this provider offers nothing to pick. ``legacy``: inherited or several objects at once (never sellable where
+    the provider requires a target).
+    """
+    from melorin.modules.panel_integrations.adapters import providers
+
+    kinds = providers.target_kinds(panel_kind)
+    if not kinds:
+        return "none", None
+    target = target or {}
+    if "template" in kinds and "user_template_id" in target:
+        ids = _ids([target["user_template_id"]])
+        return ("template", str(ids[0])) if ids else ("legacy", None)
+    for kind, key in (("group", "group_ids"), ("inbound", "inbound_ids")):
+        ids = _ids(target.get(key))
+        if kind in kinds and ids and len(ids) == 1:
+            return kind, str(ids[0])
+    return "legacy", None
+
+
 def merge_config(panel_config: dict | None, target: dict | None) -> dict:
     """Panel config with the destination target laid over it. The target replaces every destination key, so a panel that
     defaults to a template never overrides a target that names groups (and vice versa)."""

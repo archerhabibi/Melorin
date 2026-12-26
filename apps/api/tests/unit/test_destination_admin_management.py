@@ -160,3 +160,25 @@ async def test_server_enable_disable_is_idempotent_and_reflected_in_list(session
 
     assert len((await session.scalars(select(AuditEvent).where(AuditEvent.action == "destination.disabled"))).all()) == 1
     assert (await session.get(Destination, sid)).is_enabled is False
+
+
+async def test_one_panel_object_can_only_be_registered_once(session):
+    panel = Panel(name="PG", kind="pasarguard", base_url="https://pg.example.com", config={"group_ids": [1]})
+    session.add(panel)
+    await session.flush()
+    first = await _server(session, panel, name="VIP1", target={"group_ids": [1]})
+    with pytest.raises(AppError) as exc:
+        await _server(session, panel, name="VIP1 again", target={"group_ids": ["1"]})
+    assert exc.value.code == "DESTINATION_EXISTS" and exc.value.status == 409
+    other = await _server(session, panel, name="VIP2", target={"group_ids": [2]})
+    with pytest.raises(AppError) as exc:
+        await admin_panels.update_destination(other, UpdateDestination(target={"group_ids": [1]}), ADMIN, session)
+    assert exc.value.code == "DESTINATION_EXISTS"
+    row = await session.get(Destination, first)
+    assert (row.target_type, row.remote_target_id) == ("group", "1")
+    row.remote_name, row.remote_usage = "old name", 7
+    await session.commit()
+    out = await admin_panels.update_destination(first, UpdateDestination(target={"group_ids": [3]}), ADMIN, session)
+    assert (out.target_type, out.remote_target_id) == ("group", "3")
+    row = await session.get(Destination, first)
+    assert row.remote_name is None and row.remote_usage is None

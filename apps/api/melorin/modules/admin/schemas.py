@@ -171,6 +171,8 @@ class DestinationOut(BaseModel):
     active_accounts: int = 0
     total_accounts: int = 0
     target: dict | None = None
+    target_type: str = "legacy"  # group | template | inbound | none | legacy (ADR-001)
+    remote_target_id: str | None = None
     effective_target: dict = Field(default_factory=dict)  # what new accounts really use (target laid over the panel config)
     capacity_label: str = "ظرفیت مقصد"  # گروه / تمپلیت / اینباند / مقصد (D7)
     last_assigned_at: dt.datetime | None = None
