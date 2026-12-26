@@ -98,10 +98,12 @@ async def _fail(
     *,
     account: VpnAccount | None = None,
     hold_for_review: bool = False,
+    permanent: bool = False,
 ) -> str:
     """Handle a provisioning failure for *order*.
 
     - Retries remain  : mark PROCESSING, schedule a delayed re-enqueue.
+    - Permanent error : the panel rejected the request itself, so another attempt cannot succeed; no retry.
     - Retries exhausted: auto-refund, or hold an uncertain paid bot renewal for review.
 
     Returns: 'retry_scheduled' | 'refunded' | 'refund_failed'
@@ -117,7 +119,7 @@ async def _fail(
         # Mangle the username so UNIQUE does not block the next attempt.
         account.username = account.username[:55] + "_r" + str(order.provisioning_attempts)
 
-    if order.provisioning_attempts < max_attempts:
+    if order.provisioning_attempts < max_attempts and not permanent:
         delay_idx = min(order.provisioning_attempts - 1, len(delays) - 1)
         delay = float(delays[delay_idx])
         order.status = OrderStatus.PROCESSING
@@ -425,7 +427,10 @@ async def _provision_with_adapter(
         hold_for_review = paid_bot_renewal or (
             e.kind == ErrorKind.UNKNOWN and await _upstream_bot_purchase_uncertain(session, order, adapter)
         )
-        return await _fail(session, order, e.message, account=account, hold_for_review=hold_for_review)
+        # Only transient and unknown failures are worth another attempt. A purchase from an upstream bot keeps the retry
+        # path: its durable journal, not the error kind, decides whether money already left.
+        permanent = e.kind == ErrorKind.PERMANENT and not hold_for_review and panel.kind != "upstream_bot"
+        return await _fail(session, order, e.message, account=account, hold_for_review=hold_for_review, permanent=permanent)
     except Exception as e:
         log.warning("provisioning failed unexpectedly order=%s", order.id, exc_info=True)
         attempt.status = "failed"

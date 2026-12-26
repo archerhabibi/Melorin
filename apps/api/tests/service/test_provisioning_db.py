@@ -357,6 +357,16 @@ async def test_unresolved_upstream_bot_purchase_goes_to_review_instead_of_auto_r
         assert panel.created == []
 
 
+async def test_permanent_panel_error_is_refunded_at_once_instead_of_retried(panel_factory):
+    async with open_session() as s:
+        w = await _world(s)
+        panel = panel_factory(ScriptedPanel([PanelError(ErrorKind.PERMANENT, "422 rejected")] * 4))
+        assert await vpn.provision_order(s, w["order"].id) == "refunded"
+        order = await s.get(Order, w["order"].id, populate_existing=True)
+        assert order.status == "refunded" and order.provisioning_attempts == 1
+        assert len(panel.script) == 3  # the panel was asked exactly once
+
+
 async def test_exhausted_retries_trigger_an_automatic_refund_and_an_admin_notification(panel_factory):
     async with open_session() as s:
         w = await _world(s)

@@ -151,3 +151,10 @@ virtualenv در `/opt/melorin-venv`، متغیرها در `/root/melorin-work/te
   حذف شد و پس از ثبت پنل، پنجرهٔ ساخت مقصد از روی انتخاب‌ها باز می‌شود.
 - **تست:** admin-web: format، lint، typecheck، 603 test و build سبز. API: اجرای مقصدهای مدیریت در commit قبلی.
 - **Push:** از این پس با deploy key سرور، مستقیم از `/opt/melorin`.
+
+## Phase 6 — خطای دائمی پنل دوباره تلاش نمی‌شود (2026-12-26)
+
+- **تغییر:** `orders/provisioning.py`؛ وقتی پنل خود درخواست را رد می‌کند (`PERMANENT`) سفارش بلافاصله برگشت وجه می‌گیرد.
+  تمدید پولی ربات واسط و خرید از پنل `upstream_bot` مسیر قبلی را دارند، چون ممکن است پول پیش‌تر خرج شده باشد.
+- **اثر بر داده:** ندارد.
+- **تست:** تست تازه در `test_provisioning_db.py`؛ provisioning، تمدید، worker، golden purchase و adapterها: 192 passed.
