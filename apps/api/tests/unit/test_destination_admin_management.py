@@ -182,3 +182,37 @@ async def test_one_panel_object_can_only_be_registered_once(session):
     assert (out.target_type, out.remote_target_id) == ("group", "3")
     row = await session.get(Destination, first)
     assert row.remote_name is None and row.remote_usage is None
+
+
+@pytest.mark.parametrize("occupant", ["account", "held"])
+async def test_the_panel_object_cannot_change_under_accounts_or_held_places(session, occupant):
+    panel = Panel(name="PG", kind="pasarguard", base_url="https://pg.example.com", config={"group_ids": [1]})
+    session.add(panel)
+    await session.flush()
+    sid = await _server(session, panel, name="VIP1", target={"group_ids": [1]})
+    if occupant == "account":
+        await _account(session, sid, panel.id, "expired")
+    else:
+        session.add(DestinationReservation(order_id=uuid.uuid4(), destination_id=sid, bundle_id=uuid.uuid4()))
+    await session.commit()
+    with pytest.raises(AppError) as exc:
+        await admin_panels.update_destination(sid, UpdateDestination(target={"group_ids": [2]}), ADMIN, session)
+    assert (exc.value.status, exc.value.code) == (409, "DESTINATION_HAS_ACCOUNTS")
+    await session.rollback()
+    out = await admin_panels.update_destination(sid, UpdateDestination(capacity=20), ADMIN, session)  # the rest stays editable
+    assert out.capacity == 20 and out.target == {"group_ids": [1]}
+
+
+async def test_an_old_destination_stays_editable_but_cannot_be_set_to_inherit_again(session):
+    panel = Panel(name="PG", kind="pasarguard", base_url="https://pg.example.com", config={"group_ids": [1]})
+    session.add(panel)
+    await session.flush()
+    old = Destination(name="old", panel_id=panel.id, capacity=10)
+    session.add(old)
+    await session.commit()
+    assert (await admin_panels.update_destination(old.id, UpdateDestination(name="old DE"), ADMIN, session)).name == "old DE"
+    out = await admin_panels.update_destination(old.id, UpdateDestination(target={"group_ids": [5]}), ADMIN, session)
+    assert (out.target_type, out.remote_target_id) == ("group", "5")
+    with pytest.raises(AppError) as exc:
+        await admin_panels.update_destination(old.id, UpdateDestination(target=None), ADMIN, session)
+    assert exc.value.code == "TARGET_REQUIRED"

@@ -9088,7 +9088,7 @@
         "type": "object"
       },
       "ServersFromTargets": {
-        "description": "Wizard / sync: one destination slot per chosen group, template or inbound (or per ``set`` of inbounds).",
+        "description": "Wizard / sync: one destination per chosen group, template or inbound.",
         "properties": {
           "allow_test": {
             "default": true,
@@ -9101,11 +9101,6 @@
             "maximum": 100000,
             "title": "Capacity",
             "type": "integer"
-          },
-          "group_as_one": {
-            "default": false,
-            "title": "Group As One",
-            "type": "boolean"
           },
           "ids": {
             "items": {

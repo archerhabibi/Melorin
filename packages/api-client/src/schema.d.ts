@@ -10850,7 +10850,7 @@ export interface components {
         };
         /**
          * ServersFromTargets
-         * @description Wizard / sync: one destination slot per chosen group, template or inbound (or per ``set`` of inbounds).
+         * @description Wizard / sync: one destination per chosen group, template or inbound.
          */
         ServersFromTargets: {
             /**
@@ -10863,11 +10863,6 @@ export interface components {
              * @default 500
              */
             capacity: number;
-            /**
-             * Group As One
-             * @default false
-             */
-            group_as_one: boolean;
             /** Ids */
             ids: number[];
             /** Kind */

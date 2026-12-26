@@ -10,7 +10,14 @@ from melorin.core.crypto import encrypt
 from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError, NotFound
 from melorin.kernel.models.orders import Order
-from melorin.kernel.models.vpn import Panel, PanelNode, PanelOrphan, Destination, VpnAccount
+from melorin.kernel.models.vpn import (
+    Panel,
+    PanelNode,
+    PanelOrphan,
+    Destination,
+    DestinationReservation,
+    VpnAccount,
+)
 from melorin.kernel.models.bundles import Bundle, BundleDestination
 from melorin.modules.admin.schemas import (
     CreatePanel,
@@ -20,7 +27,12 @@ from melorin.modules.admin.schemas import (
     DestinationOut,
     UpdateDestination,
 )
-from melorin.modules.admin.targets import check_target, ensure_identity_free, target_warnings
+from melorin.modules.admin.targets import (
+    check_target,
+    ensure_identity_free,
+    require_single_target,
+    target_warnings,
+)
 from melorin.modules.catalog import allocation
 from melorin.modules.panel_integrations import capabilities
 from melorin.modules.panel_integrations.capacity import (
@@ -251,6 +263,7 @@ async def create_destination(body: CreateDestination, admin: AdminUser, session:
     if not panel:
         raise NotFound("پنل")
     target = check_target(panel, body.target)  # 422 with every problem; the panel itself is only asked for warnings
+    require_single_target(panel, target)
     body = body.model_copy(update={"target": target})
     s = Destination(**body.model_dump(), **await ensure_identity_free(session, panel, target))
     session.add(s)
@@ -267,6 +280,16 @@ async def create_destination(body: CreateDestination, admin: AdminUser, session:
     warnings = await target_warnings(session, panel, target, exclude=s.id)
     await session.commit()
     return {"id": s.id, "warnings": warnings}
+
+
+async def _in_use(session, destination_id: uuid.UUID) -> bool:
+    """An account lives on this destination, or a paid order is still waiting for its place here."""
+    if await session.scalar(select(VpnAccount.id).where(VpnAccount.destination_id == destination_id).limit(1)):
+        return True
+    held = select(DestinationReservation.id).where(
+        DestinationReservation.destination_id == destination_id, DestinationReservation.status == "held"
+    )
+    return await session.scalar(held.limit(1)) is not None
 
 
 @router.patch("/destinations/{destination_id}", response_model=DestinationOut)
@@ -288,7 +311,7 @@ async def update_destination(destination_id: uuid.UUID, body: UpdateDestination,
         if not await session.get(Panel, patch["panel_id"]):
             raise NotFound("پنل")
         # Accounts keep the panel they were created on; moving the destination would orphan them.
-        if await session.scalar(select(func.count()).select_from(VpnAccount).where(VpnAccount.destination_id == s.id)):
+        if await _in_use(session, s.id):
             raise AppError(
                 "DESTINATION_HAS_ACCOUNTS", "این مقصد اکانت دارد و پنل آن قابل تغییر نیست. مقصد جدید بسازید و این را غیرفعال کنید.", 409
             )
@@ -302,7 +325,16 @@ async def update_destination(destination_id: uuid.UUID, body: UpdateDestination,
     # Only a real move re-derives the identity, so renaming an old duplicate never trips over the row that owns the object.
     identity: dict = {}
     if "target" in changed or "panel_id" in changed:
+        require_single_target(target_panel, patch["target"])
         identity = await ensure_identity_free(session, target_panel, patch["target"], exclude=s.id)
+        # Another object under the same accounts or held places would silently re-map them: make a new destination instead.
+        if (identity["target_type"], identity["remote_target_id"]) != (s.target_type, s.remote_target_id):
+            if await _in_use(session, s.id):
+                raise AppError(
+                    "DESTINATION_HAS_ACCOUNTS",
+                    "این مقصد اکانت یا سفارش در انتظار دارد و گروه/اینباند آن قابل تغییر نیست. مقصد جدید بسازید و این را غیرفعال کنید.",
+                    409,
+                )
     for k in changed:
         setattr(s, k, patch[k])
     if identity:  # another object: whatever the panel said about the old one no longer applies

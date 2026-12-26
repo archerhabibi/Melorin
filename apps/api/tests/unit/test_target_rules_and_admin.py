@@ -124,10 +124,31 @@ async def test_an_invalid_target_is_refused_with_422_and_nothing_is_stored(sessi
 async def test_a_valid_target_is_stored_normalised(session, no_panel_listing):
     p = await _panel(session)
     await admin_panels.create_destination(
-        CreateDestination(name="DE-1", panel_id=p.id, capacity=50, target={"group_ids": ["3", 3, 4]}), ADMIN, session
+        CreateDestination(name="DE-1", panel_id=p.id, capacity=50, target={"group_ids": ["3", 3]}), ADMIN, session
     )
     s = (await session.scalars(select(Destination))).one()
-    assert s.target == {"group_ids": [3, 4]} and s.last_assigned_at is None
+    assert s.target == {"group_ids": [3]} and s.last_assigned_at is None
+    assert (s.target_type, s.remote_target_id) == ("group", "3")
+
+
+@pytest.mark.parametrize(
+    "kind,target,code",
+    [
+        ("pasarguard", None, "TARGET_REQUIRED"),  # inheriting the panel's groups is no longer a destination
+        ("pasarguard", {}, "TARGET_REQUIRED"),
+        ("pasarguard", {"group_ids": [3, 4]}, "TARGET_NOT_SINGLE"),
+        ("sanaei", None, "TARGET_REQUIRED"),
+        ("sanaei", {"inbound_ids": [4, 5]}, "TARGET_NOT_SINGLE"),
+    ],
+)
+async def test_a_new_destination_names_exactly_one_panel_object(session, no_panel_listing, kind, target, code):
+    p = await _panel(session, kind=kind)
+    with pytest.raises(AppError) as exc:
+        await admin_panels.create_destination(
+            CreateDestination(name="DE-1", panel_id=p.id, capacity=50, target=target), ADMIN, session
+        )
+    assert (exc.value.status, exc.value.code) == (422, code)
+    assert (await session.scalars(select(Destination))).all() == []
 
 
 async def test_wizard_creates_one_destination_per_group_skips_existing_and_uses_default_capacity(session, monkeypatch):
@@ -155,24 +176,23 @@ async def test_wizard_refuses_a_kind_the_panel_does_not_have(session, no_panel_l
     assert exc.value.status == 422
 
 
-async def test_sanaei_inbounds_can_be_one_set_or_one_each(session, no_panel_listing):
+async def test_sanaei_wizard_makes_one_destination_per_inbound(session, no_panel_listing):
     p = await _panel(session, kind="sanaei", config={"inbound_ids": [1]})
-    one = await admin_targets.create_servers_from_targets(
-        p.id, admin_targets.ServersFromTargets(kind="inbound", ids=[4, 5], group_as_one=True), ADMIN, session
+    out = await admin_targets.create_servers_from_targets(
+        p.id, admin_targets.ServersFromTargets(kind="inbound", ids=[4, 5, 4]), ADMIN, session
     )
-    assert [c["target"] for c in one["created"]] == [{"inbound_ids": [4, 5]}]
-    each = await admin_targets.create_servers_from_targets(
-        p.id, admin_targets.ServersFromTargets(kind="inbound", ids=[6, 7]), ADMIN, session
-    )
-    assert [c["target"] for c in each["created"]] == [{"inbound_ids": [6]}, {"inbound_ids": [7]}]
+    assert [c["target"] for c in out["created"]] == [{"inbound_ids": [4]}, {"inbound_ids": [5]}]
 
 
-async def test_panel_targets_endpoint_reports_the_default_destination_apart_from_used_by(session, monkeypatch):
+async def test_a_legacy_destination_covers_a_group_without_owning_it(session, monkeypatch):
     p = await _panel(session, config={"group_ids": [2, 3]})
     session.add_all(
         [
-            Destination(name="default", panel_id=p.id, capacity=10),
-            Destination(name="own", panel_id=p.id, capacity=10, target={"group_ids": [3]}),
+            Destination(name="inherits", panel_id=p.id, capacity=10),
+            Destination(name="several", panel_id=p.id, capacity=10, target={"group_ids": [3, 4]}),
+            Destination(
+                name="own", panel_id=p.id, capacity=10, target={"group_ids": [3]}, target_type="group", remote_target_id="3"
+            ),
         ]
     )
     await session.commit()
@@ -182,14 +202,21 @@ async def test_panel_targets_endpoint_reports_the_default_destination_apart_from
 
     monkeypatch.setattr(admin_targets, "fetch_listing", listing)
     out = await admin_targets.panel_targets(p.id, ADMIN, session)
-    seen = {g["id"]: ([u["name"] for u in g["used_by"]], [u["name"] for u in g["default_of"]]) for g in out["groups"]}
-    assert seen == {2: ([], ["default"]), 3: (["own"], ["default"]), 4: ([], [])}
-    assert out["templates"][0]["default_of"] == []  # template 2 is not group 2
+    seen = {g["id"]: ([u["name"] for u in g["used_by"]], sorted(u["name"] for u in g["legacy_of"])) for g in out["groups"]}
+    assert seen == {2: ([], ["inherits"]), 3: (["own"], ["inherits", "several"]), 4: ([], ["several"])}
+    assert out["templates"][0]["legacy_of"] == []  # template 2 is not group 2
+    # a covered but unowned group can still be registered on its own
+    made = await admin_targets.create_servers_from_targets(
+        p.id, admin_targets.ServersFromTargets(kind="group", ids=[2, 3, 4]), ADMIN, session
+    )
+    assert [c["target"] for c in made["created"]] == [{"group_ids": [2]}, {"group_ids": [4]}]
 
 
 async def test_panel_targets_endpoint_marks_groups_already_used_and_reports_an_unreachable_panel(session, monkeypatch):
     p = await _panel(session)
-    session.add(Destination(name="S", panel_id=p.id, capacity=10, target={"group_ids": [2]}))
+    session.add(
+        Destination(name="S", panel_id=p.id, capacity=10, target={"group_ids": [2]}, target_type="group", remote_target_id="2")
+    )
     await session.commit()
 
     async def listing(_panel):
