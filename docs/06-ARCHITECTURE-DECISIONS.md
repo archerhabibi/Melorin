@@ -503,6 +503,199 @@ Never write secrets (tokens, passwords, keys, `.env` values) in this file.
 
 <!-- AUTO-ENTRIES-BELOW (newest first) -->
 
+### 2026-12-26 04:26 UTC - melorin-dev-bot - infra  _(auto)_
+- **Before:** version 0.4.0
+- **Problem:** the new terminal menu was not part of a release
+- **Action:** bump the canonical version to 0.5.0 and close the changelog section
+- **After:** check_release_version.py v0.5.0 passes
+- **Files (5):** `CHANGELOG.md`, `README.fa.md`, `README.md`, `apps/api/pyproject.toml`, `packages/api-client/openapi.json`
+- **Ref:** `303c9dd`
+
+### 2026-12-26 04:03 UTC - melorin-dev-bot - other  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** docs(menu): record what the real server drill proved and the live checkout - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `.claude/skills/melorin-terminal-menu/PROGRESS.md`
+- **Ref:** `d408078`
+
+### 2026-12-26 03:31 UTC - melorin-dev-bot - scripts  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** test(e2e): do not carry the runner's file ownership into the test copy - The first run of the drill in CI failed in secrets_init: rsync -a kept the runner user as owner of secrets/, and that container runs without DAC_OVERRIDE. A real install creates the three files before compose does, so it is no…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `scripts/e2e_backup_restore.sh`
+- **Ref:** `1d77492`
+
+### 2026-12-26 03:19 UTC - melorin-dev-bot - ci-deploy, scripts  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** test(menu): drill the menu against a real docker on a throw-away runner - The screen tests use a fake docker, so install, update, restore, move and uninstall had never been run through the menu for real. The new workflow runs them on disposable GitHub runners, plus the existing backup, restore and …
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `.github/workflows/e2e-server.yml`, `scripts/e2e_menu.py`
+- **Ref:** `538ec26`
+
+### 2026-12-26 02:50 UTC - melorin-dev-bot - other, scripts  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(menu): keep reports readable on a narrow terminal - Seen on a real stack at 80 and 50 columns: the backup list, the containers table and the backup key warnings wrapped in the middle of words. - backup list: below 100 columns the details go under the name; a pipe still gets one line per backup …
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `melorin.sh`, `scripts/lib/backup_cli.sh`, `scripts/menu_driver.py`
+- **Ref:** `b3a171e`
+
+### 2026-12-26 01:31 UTC - melorin-dev-bot - terminal menu  _(auto)_
+- **Before:** after an update that failed past its checkout, the header and `version` reported the new release as up to date
+- **Problem:** the version is read from git, but the containers may still run the previous code
+- **Action:** note the unfinished update until an update, repair or deploy succeeds; show it and offer Update again
+- **After:** scripts/menu_driver.py and scripts/test_version.sh cover failure, retry, rollback and success
+- **Files (9):** `.claude/skills/melorin-terminal-menu/PROGRESS.md`, `CHANGELOG.md`, `melorin.sh`, `scripts/deploy.sh`, `scripts/install_server.sh`, `scripts/lib/menu.sh`, `scripts/lib/version.sh`, `scripts/menu_driver.py` (+1 more)
+- **Ref:** `0aeb818`
+
+### 2026-12-26 00:13 UTC - melorin-dev-bot - terminal menu  _(auto)_
+- **Before:** every failed update said the pre-update backup was in Backups
+- **Problem:** do_update takes that backup after the build, so an early failure left no fresh restore point
+- **Action:** do_update records that the backup completed; the menu words the next step from it
+- **After:** scripts/menu_driver.py covers failures before and after the backup
+- **Files (5):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `.claude/skills/melorin-terminal-menu/PROGRESS.md`, `melorin.sh`, `scripts/lib/menu.sh`, `scripts/menu_driver.py`
+- **Ref:** `cf7b4ae`
+
+### 2026-12-25 23:06 UTC - melorin-dev-bot - scripts  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(menu): say that updating past a release follows the branch
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `scripts/lib/menu.sh`, `scripts/menu_driver.py`
+- **Ref:** `977b873`
+
+### 2026-12-25 22:29 UTC - melorin-dev-bot - scripts  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(menu): after a failed install, point at the entry that tries again
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `scripts/lib/menu.sh`, `scripts/menu_driver.py`
+- **Ref:** `984835a`
+
+### 2026-12-25 21:46 UTC - melorin-dev-bot - docs  _(auto)_
+- **Before:** the ledger showed step 7 open
+- **Problem:** what was tested, how, and what is still only stubbed was not written down
+- **Action:** record the last two fixes, the read-only live run, the known limitation and the untested real actions
+- **After:** the ledger and the coverage matrix match the branch
+- **Files (2):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `.claude/skills/melorin-terminal-menu/PROGRESS.md`
+- **Ref:** `7b4bc52`
+
+### 2026-12-25 21:46 UTC - melorin-dev-bot - deploy  _(auto)_
+- **Before:** Services -> Containers ran plain `docker compose ps`
+- **Problem:** on a real server it prints image digests and commands, which wrap into an unreadable block at 80 columns (seen in a
+- **Action:** use the same three-column table as `melorin status`
+- **After:** one line per service on the same stack; test_menu.sh passes; shellcheck clean
+- **Files (4):** `CHANGELOG.md`, `melorin.sh`, `scripts/lib/menu.sh`, `scripts/menu_driver.py`
+- **Ref:** `d774dfc`
+
+### 2026-12-25 21:43 UTC - melorin-dev-bot - deploy  _(auto)_
+- **Before:** `q` under "Move here" printed "OK Finished." although nothing was moved; Enter at "I saved a copy" and `q` at the old-key
+- **Problem:** the menu reported a result for an action the operator gave up
+- **Action:** mark those answers as cancelled; drive from the menu what was only declined or not exercised so far (update and the restart
+- **After:** test_menu.sh, test_backup_cli.sh, test_move.sh, test_version.sh and test_deploy.sh pass in a sandbox with a fake docker;
+- **Files (5):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `CHANGELOG.md`, `scripts/lib/backup_cli.sh`, `scripts/lib/backup_move.sh`, `scripts/menu_driver.py`
+- **Ref:** `7b3862d`
+
+### 2026-12-25 21:35 UTC - melorin-dev-bot - docs  _(auto)_
+- **Before:** the ledger still listed step 6 as open after it had been committed and pushed
+- **Problem:** the next session would redo finished work
+- **Action:** mark step 6 done, set step 7 as next; fix a test comment that named the old menu number
+- **After:** ledger matches git history
+- **Files (2):** `.claude/skills/melorin-terminal-menu/PROGRESS.md`, `apps/api/tests/service/test_admin_telegram_id.py`
+- **Ref:** `7eb1348`
+
+### 2026-12-25 21:10 UTC - melorin-dev-bot - deploy  _(auto)_
+- **Before:** `melorin restart api` restarted the whole stack; `restart` and `logs` on an empty server exited 1 without a word; messages told the operator to run `melorin restart` to apply .env changes
+- **Problem:** a restart keeps the old .env (checked with Docker Compose on a throw-away project), so the advice left the change unapplied
+- **Action:** add `melorin apply` (up -d, paused jobs stay down), pass the service to restart, say "Not installed yet.", group the help by task in 80 columns, point every message at `apply` or at the new menu screens, test the commands
+- **After:** test_menu.sh and test_backup_cli.sh pass with a fake docker; the three pytest files that read melorin.sh pass
+- **Files (7):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `melorin.sh`, `scripts/lib/backup_move.sh`, `scripts/lib/backup_pause.sh`, `scripts/lib/domain_cmd.sh`, `scripts/menu_driver.py`, `scripts/test_backup_cli.sh`
+- **Ref:** `bd41c55`
+
+### 2026-12-25 20:36 UTC - melorin-dev-bot - other, scripts  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(menu): rebuild the backup screens and let every backup prompt be cancelled
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (8):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `.claude/skills/melorin-terminal-menu/PROGRESS.md`, `scripts/lib/backup_cli.sh`, `scripts/lib/backup_domains.sh`, `scripts/lib/backup_move.sh`, `scripts/lib/menu.sh`, `scripts/menu_driver.py`, `scripts/test_backup_cli.sh`
+- **Ref:** `5fc8c11`
+
+### 2026-12-25 20:29 UTC - melorin-dev-bot - other  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(menu): keep melorin.sh shellcheck-clean after the screens moved to lib
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `melorin.sh`
+- **Ref:** `3884137`
+
+### 2026-12-25 20:10 UTC - melorin-dev-bot - other, scripts  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(menu): rebuild the settings and web panel screens
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (5):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `.claude/skills/melorin-terminal-menu/PROGRESS.md`, `melorin.sh`, `scripts/lib/menu.sh`, `scripts/menu_driver.py`
+- **Ref:** `2ab7fa6`
+
+### 2026-12-25 19:29 UTC - melorin-dev-bot - deploy  _(auto)_
+- **Before:** a typed list; stop was one y/N away, and a failed start printed nothing about how it ended
+- **Problem:** an easy way to take the store offline by mistake, and two restart entries for one job
+- **Action:** services screen with a typed STOP, one restart picker, repair for an existing install and a result line
+- **After:** covered by pty tests with a fake docker; "Start / apply" is named as the way to apply .env changes
+- **Files (5):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `.claude/skills/melorin-terminal-menu/PROGRESS.md`, `melorin.sh`, `scripts/lib/menu.sh`, `scripts/menu_driver.py`
+- **Ref:** `86882f2`
+
+### 2026-12-25 19:28 UTC - melorin-dev-bot - deploy  _(auto)_
+- **Before:** a numbered list under an ASCII banner; uninstall sat in the main list and an empty line left the program
+- **Problem:** no state at a glance, and Ctrl-C did not cancel a [Y/n] question, so the next Enter started an update
+- **Action:** add scripts/lib/menu.sh (header, main menu, logs, update, move, danger zone) and interrupt questions on Ctrl-C
+- **After:** the menu runs on ui.sh; services, settings, web panel and backups screens are still the old ones
+- **Files (8):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `.claude/skills/melorin-terminal-menu/PROGRESS.md`, `melorin.sh`, `scripts/lib/backup_move.sh`, `scripts/lib/menu.sh`, `scripts/lib/move_kit.sh`, `scripts/lib/ui.sh`, `scripts/menu_driver.py`
+- **Ref:** `3a25940`
+
+### 2026-12-25 18:55 UTC - melorin-dev-bot - deploy  _(auto)_
+- **Before:** every menu read a typed number with its own loop and its own look
+- **Problem:** no arrow keys, Persian digits refused, errors wiped by the next clear
+- **Action:** add scripts/lib/ui.sh (list menu, plain/ASCII modes, typed confirm, result line) with pty tests
+- **After:** the helpers pass 14 pty tests; the menu itself is not switched over yet
+- **Files (3):** `.claude/skills/melorin-terminal-menu/PROGRESS.md`, `scripts/lib/ui.sh`, `scripts/menu_driver.py`
+- **Ref:** `687d18f`
+
+### 2026-12-25 17:17 UTC - melorin-dev-bot - tooling  _(auto)_
+- **Before:** the ledger said no code had changed and the menu test did not exist
+- **Problem:** two finished steps would have been redone by the next contributor
+- **Action:** mark the test harness and the version fix as done and name the next step
+- **After:** the ledger matches git
+- **Files (1):** `.claude/skills/melorin-terminal-menu/PROGRESS.md`
+- **Ref:** `5bf255f`
+
+### 2026-12-25 16:59 UTC - melorin-dev-bot - deploy  _(auto)_
+- **Before:** a clone on the release commit without its tag showed UPDATE AVAILABLE
+- **Problem:** the latest tag came from the remote but the installed one only from local tags
+- **Action:** cache the release commit and count it when HEAD contains it
+- **After:** such a clone shows the release as current
+- **Files (2):** `scripts/lib/version.sh`, `scripts/test_version.sh`
+- **Ref:** `850647e`
+
+### 2026-12-25 16:59 UTC - melorin-dev-bot - tooling  _(auto)_
+- **Before:** the interactive menu had no automated test
+- **Problem:** a redesign could not be verified without touching a live stack
+- **Action:** add scripts/test_menu.sh (no network, no docker socket, fake docker) and run it in CI
+- **After:** menu behaviour is checked on every push
+- **Files (3):** `.github/workflows/ci.yml`, `scripts/menu_driver.py`, `scripts/test_menu.sh`
+- **Ref:** `a5a13c8`
+
+### 2026-12-25 16:58 UTC - melorin-dev-bot - tooling  _(auto)_
+- **Before:** the work brief existed only outside the repository
+- **Problem:** the next contributor could not resume the redesign
+- **Action:** add the public brief, progress ledger and coverage matrix
+- **After:** work can resume from the branch
+- **Files (3):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `.claude/skills/melorin-terminal-menu/PROGRESS.md`, `.claude/skills/melorin-terminal-menu/SKILL.md`
+- **Ref:** `d7678d1`
+
+
 ###### 2026-12-25 - Claude (with owner) - Terminal management menu v2
 - **Before:** a numbered list under an ASCII banner, different looks and back keys per submenu, uninstall in the main list.
 - **Problem:** no state at a glance, unreadable "Invalid choice", Ctrl-C did not cancel questions, a false update notice, and advice to `restart` after `.env` changes although a restart does not re-read `.env`.
