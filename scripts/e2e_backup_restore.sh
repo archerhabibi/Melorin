@@ -49,7 +49,9 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 step() { echo ">> $*"; }
 
 step "copying the checkout to $WORK"
-rsync -a --exclude .git --exclude node_modules --exclude .hypothesis --exclude .env --exclude var "$ROOT/" "$WORK/"
+# --no-owner/--no-group: a CI checkout belongs to the runner user, and secrets_init (root without DAC_OVERRIDE) must be able to
+# write into secrets/, as it can in an installation cloned by root
+rsync -a --no-owner --no-group --exclude .git --exclude node_modules --exclude .hypothesis --exclude .env --exclude var "$ROOT/" "$WORK/"
 # a restrictive umask on the host would make infra files unreadable for the non-root users inside the images (alertmanager runs as nobody)
 chmod -R go+rX "$WORK"
 cd "$WORK"
