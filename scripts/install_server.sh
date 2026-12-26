@@ -331,6 +331,7 @@ build_images() {
 build_images || exit 1
 compose run -T --rm api alembic upgrade head
 compose up -d
+rm -f var/update-unfinished   # the containers now run this checkout (lib/version.sh)
 # Migrations do not create the first operator account. Bootstrap is explicit,
 # idempotent, and runs only after the database and application image exist.
 # The one-time password is deleted from .env after the first success, so a repair re-run of an installed server has nothing to

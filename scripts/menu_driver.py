@@ -742,10 +742,8 @@ def update_ahead_of_the_release_says_it_follows_the_branch():
     quit_menu(t)
 
 
-@test
-def update_from_the_menu_starts_the_menu_of_the_new_release():
-    reset()
-    copy, origin, rel = throwaway_copy("upgrading"), "/tmp/newer.git", "/tmp/release"
+def copy_with_a_newer_release(name):  # a throw-away checkout whose remote has published v0.4.1
+    copy, origin, rel = throwaway_copy(name), "/tmp/newer.git", "/tmp/release"
     for path in (origin, rel):
         shutil.rmtree(path, ignore_errors=True)
     shutil.copytree("/tmp/origin.git", origin)
@@ -757,6 +755,13 @@ def update_from_the_menu_starts_the_menu_of_the_new_release():
     git("tag", "v0.4.1", cwd=rel)
     git("push", "-q", "origin", "HEAD", "v0.4.1", cwd=rel)
     git("remote", "set-url", "origin", origin, cwd=copy)
+    return copy
+
+
+@test
+def update_from_the_menu_starts_the_menu_of_the_new_release():
+    reset()
+    copy = copy_with_a_newer_release("upgrading")
     t = Term(script=f"{copy}/melorin.sh", env={"MELORIN_SKIP_PRE_UPDATE_BACKUP": "1"})
     t.expect(FRAME)
     s = pick(t, "6", r"\[Y/n\]")
@@ -784,6 +789,36 @@ def a_failed_update_claims_a_backup_only_when_one_was_taken():
         assert ("No pre-update backup was taken" in s) != taken, (fail, skip, s)
         pick(t, "\r", HOME)
         quit_menu(t)
+
+
+@test
+def a_failed_update_is_not_called_up_to_date_and_is_offered_again():
+    reset()
+    copy = copy_with_a_newer_release("unfinished")
+    old = subprocess.check_output(["git", "-C", copy, "rev-parse", "HEAD"], text=True).strip()[:9]
+    note = f"{copy}/var/update-unfinished"
+    put("/tmp/fail", "alembic")
+    t = Term(script=f"{copy}/melorin.sh", env={"MELORIN_SKIP_PRE_UPDATE_BACKUP": "1"}, cols=50)
+    t.expect(FRAME)
+    pick(t, "6", r"\[Y/n\]")
+    s = pick(t, "\n", r"Press Enter")
+    assert "FAILED" in s and old in s and os.path.exists(note), s
+    s = pick(t, "\r", HOME)
+    assert "UPDATE UNFINISHED" in s and "up to date" not in s, s
+    # a second failure must still name the code the containers run, not the commit of the first attempt
+    s = pick(t, "6", r"did not finish[\s\S]*\[Y/n\]")
+    s = pick(t, "\n", r"Press Enter")
+    assert f"checkout --detach {old}" in s, s
+    pick(t, "\r", HOME)
+    status, out = run("version", script=f"{copy}/melorin.sh", fresh=False)
+    assert status == 0 and "did not finish" in out, out
+    os.remove("/tmp/fail")
+    pick(t, "6", r"did not finish[\s\S]*\[Y/n\]")
+    s = pick(t, "\n", r"Press Enter")
+    assert "Updated to v0.4.1" in s and not os.path.exists(note), s
+    s = pick(t, "\r", r"Melorin v0\.4\.1[\s\S]*q quit")
+    assert "up to date" in s and "UNFINISHED" not in s, s
+    quit_menu(t)
 
 
 @test

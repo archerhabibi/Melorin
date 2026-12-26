@@ -68,6 +68,7 @@ ver_line() { # one line: what runs here and whether something newer exists
   elif [ "$cur" = "$latest" ]; then note="latest release"
   else note="newer than the latest release $latest"
   fi
+  if ver_unfinished >/dev/null; then note="the last update did not finish (melorin update)"; fi
   [ "${PINNED:-0}" != 1 ] || note="$note; pinned to $REPO_REF"
   echo "$cur  -  $note"
 }
@@ -98,3 +99,24 @@ ver_remember() { # ver_remember TARGET : record the ref in var/install-mode so t
   mkdir -p "$APP_DIR/var" || return 1
   { grep -vE '^(REPO_REF|PINNED)=' "$f" 2>/dev/null || true; printf 'REPO_REF=%s\nPINNED=%s\n' "$ref" "${PINNED:-0}"; } >"$f.tmp" && mv "$f.tmp" "$f"
 }
+
+# An update that stops after its checkout leaves the new code on disk while the containers may still run the old one, and git
+# alone would call that "up to date". var/update-unfinished holds "<from> <to>" (full commits) until an update, a repair or a
+# deploy ends well. A checkout moved by hand since then (a rollback) makes the note stale, so it is ignored.
+ver_unfinished() { # prints the commit the unfinished update started from; fails when there is none
+  local from="" to=""
+  [ -f "$APP_DIR/var/update-unfinished" ] || return 1
+  read -r from to <"$APP_DIR/var/update-unfinished" || true
+  [ -n "$from" ] && [ "$to" = "$(ver_git rev-parse HEAD 2>/dev/null)" ] || return 1
+  echo "$from"
+}
+
+ver_mark_unfinished() { # ver_mark_unfinished BEFORE AFTER (full commits) : call right after the checkout
+  local f="$APP_DIR/var/update-unfinished" from="" to=""
+  if [ -f "$f" ]; then read -r from to <"$f" || true; fi
+  if [ -z "$from" ] || [ "$to" != "$1" ]; then from="$1"; fi   # a retry keeps the commit the first attempt started from
+  if [ "$from" = "$2" ]; then rm -f "$f"; return 0; fi          # the code did not change: nothing can be half done
+  mkdir -p "$APP_DIR/var" && printf '%s %s\n' "$from" "$2" >"$f"
+}
+
+ver_finished() { rm -f "$APP_DIR/var/update-unfinished"; }

@@ -63,7 +63,7 @@ menu_header() {
   read -r tag _ <<<"$(ver_cached_release)"   # what the last check saw: never asks the network here
   if [ -n "$tag" ]; then
     if [ -z "$base" ] || ver_newer "$tag" "$base"; then note="update: $tag" note_colour="$CY"
-    elif [ "$cur" = "$tag" ]; then note="up to date"; fi
+    elif [ "$cur" = "$tag" ] && ! ver_unfinished >/dev/null; then note="up to date"; fi
   fi
   ui_head_clear
   if ! installed; then
@@ -83,6 +83,7 @@ menu_header() {
     [ -z "$age" ] || ui_head "$CD" "$age"
   fi
   ! bk_paused || ui_head "$CY" "PAUSED: bots and background jobs are not running."
+  ! ver_unfinished >/dev/null || ui_head "$CY" "UPDATE UNFINISHED: run Update again."
 }
 
 menu_title() { # menu_title TITLE [SUBTITLE] : the header of a sub-screen
@@ -282,7 +283,10 @@ menu_update() {
   [ "$PINNED" != 1 ] || echo "  Pinned to : $REPO_REF  (to follow releases again: melorin update --latest)"
   echo "  An update takes an encrypted backup, rebuilds, migrates the database and restarts. .env is kept."
   echo
-  if [ "$PINNED" != 1 ] && [ -n "$latest" ] && [ -n "$base" ] && ! ver_newer "$latest" "$base"; then
+  if ver_unfinished >/dev/null; then
+    confirm "The last update did not finish. Run it again now (a backup is taken first)?" y \
+      || { UI_CANCELLED=1; info "Nothing was changed."; return 0; }
+  elif [ "$PINNED" != 1 ] && [ -n "$latest" ] && [ -n "$base" ] && ! ver_newer "$latest" "$base"; then
     local ask="Nothing newer to install. Rebuild the current version anyway?"
     # past the release, do_update follows the branch: that can bring in newer commits, so do not call it a rebuild
     if [ "$cur" != "$latest" ] && ver_git rev-parse --verify --quiet "origin/${REPO_REF}^{commit}" >/dev/null; then

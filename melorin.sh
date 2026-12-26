@@ -433,8 +433,9 @@ do_install() {
 do_update() {
   installed || { err "Not installed yet."; return 1; }
   if install_lock_held; then err "An installation is running right now; wait for it (tail -f $MELORIN_LOG_FILE)."; return 1; fi
-  local before after target
+  local before after target head_before back
   before="$(git rev-parse --short HEAD 2>/dev/null)"
+  head_before="$(git rev-parse HEAD 2>/dev/null)"
   git config core.fileMode false   # heals installs made before get.sh set it: chmod +x must not make the tree "dirty"
   info "Fetching..."
   retry 3 5 git fetch --quiet --tags --prune origin || { err "git fetch failed (network?)"; return 1; }
@@ -452,6 +453,8 @@ do_update() {
   git -c advice.detachedHead=false checkout --quiet --detach "$target" \
     || { err "Checkout failed - there are local edits to tracked files in $APP_DIR."; return 1; }
   after="$(git rev-parse --short HEAD)"
+  ver_mark_unfinished "$head_before" "$(git rev-parse HEAD)" || warn "Could not write var/update-unfinished."
+  back="$(ver_unfinished)" || back="$head_before"   # the code the containers ran before the first attempt
   chmod +x melorin.sh scripts/*.sh 2>/dev/null || true
   if [ "$before" = "$after" ]; then info "Already at $after; rebuilding anyway."; else info "Updating $before -> $after"; fi
   ( umask 077; mkdir -p var; cp -p .env var/env.before-update )
@@ -481,9 +484,10 @@ do_update() {
     # shellcheck disable=SC2034  # read by the menu: may it tell the operator there is a fresh restore point?
     UPDATE_BACKUP_TAKEN=1
   fi
-  compose run -T --rm api alembic upgrade head </dev/null || { err "Migration failed - services were NOT restarted. Roll back the code with: git checkout --detach $before"; return 1; }
+  compose run -T --rm api alembic upgrade head </dev/null || { err "Migration failed - services were NOT restarted. Roll back the code with: git checkout --detach ${back:0:9}"; return 1; }
   bk_up_all --remove-orphans             || { err "Could not start the services."; return 1; }
   ver_remember "$target" || warn "Could not record the new version in var/install-mode."
+  ver_finished
   ok "Updated to $(ver_current). Your .env was kept (copy: var/env.before-update)."
   return 0
 }
@@ -656,7 +660,8 @@ do_doctor() {
   echo; echo "${CB}Network${C0}"; preflight_network
   if installed; then
     echo; echo "${CB}This installation${C0}"
-    pf_ok "Version $(ver_line)"
+    if ver_unfinished >/dev/null; then pf_warn "Version $(ver_line): the containers may still run the previous code"
+    else pf_ok "Version $(ver_line)"; fi
     local k mode dom adm
     for k in MELORIN_DOMAIN MELORIN_ADMIN_DOMAIN MELORIN_JWT_SECRET MELORIN_ENCRYPTION_KEY POSTGRES_PASSWORD MELORIN_DATABASE_URL \
              MELORIN_BOT_SERVICE_SECRET MELORIN_MAIN_BOT_SECRET MELORIN_RESELLER_BOT_SECRET MELORIN_METRICS_TOKEN MELORIN_HEALTH_TOKEN; do

@@ -19,6 +19,7 @@ The server menu (`melorin`) is new.
 
 ### Fixed
 - A checkout without the release tag no longer announces the installed release as an update.
+- After an update that stopped half way, the menu, `version` and `doctor` say so instead of "up to date", and Update offers to run it again.
 - Ctrl-C at a question now cancels it (before, the next Enter could start an update).
 - Messages no longer advise `melorin restart` to apply `.env` changes: a restart does not re-read it.
 - `melorin restart api` restarted everything; `restart` and `logs` without an installation now say so.
