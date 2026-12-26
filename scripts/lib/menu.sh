@@ -6,6 +6,7 @@
 MENU_BG=""       # pid of the release check running behind the menu
 MENU_RELOAD=0    # 1: an update replaced the files on disk, start the new menu
 MENU_SERVICE=""  # the service picked last ("" = all of them)
+UPDATE_BACKUP_TAKEN=0  # set by do_update once its backup is complete
 
 # ---------------------------------------------------------------- status header
 menu_refresh_version() { # the release check runs behind the menu: drawing a screen never waits for the network
@@ -295,6 +296,16 @@ menu_update() {
   bk_locked do_update && MENU_RELOAD=1
 }
 
+menu_run_update() { # like menu_run, but a failed update may have stopped before its backup was taken
+  local rc=0 next="No pre-update backup was taken."
+  UI_CANCELLED=0
+  UPDATE_BACKUP_TAKEN=0
+  menu_update || rc=$?
+  [ "$UPDATE_BACKUP_TAKEN" != 1 ] || next="The pre-update backup is in Backups."
+  ui_result "$rc" "$next Fix the reason above, then choose Update again."
+  pause
+}
+
 # ---------------------------------------------------------------- move server
 move_menu() {
   while true; do
@@ -356,7 +367,7 @@ main_menu() {
       4) settings_menu ;;
       5) web_panel ;;
       6)
-        menu_run "Nothing is lost: the pre-update backup is in Backups. Read the messages above." menu_update
+        menu_run_update
         # the files on disk changed: start the new menu
         if [ "$MENU_RELOAD" = 1 ]; then menu_wait_bg; unset MELORIN_REPO_REF; exec bash "$SELF"; fi ;;
       7) backup_menu ;;

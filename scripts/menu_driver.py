@@ -769,6 +769,24 @@ def update_from_the_menu_starts_the_menu_of_the_new_release():
 
 
 @test
+def a_failed_update_claims_a_backup_only_when_one_was_taken():
+    # do_update builds first and takes the backup after: a failed build leaves no fresh restore point
+    for fail, skip, taken in (("build", "0", False), ("backup_run", "0", False), ("alembic", "0", True), ("alembic", "1", False)):
+        reset()
+        copy = throwaway_copy("failing-update")
+        put("/tmp/fail", fail)
+        t = Term(script=f"{copy}/melorin.sh", env={"MELORIN_SKIP_PRE_UPDATE_BACKUP": skip})
+        t.expect(FRAME)
+        pick(t, "6", r"\[y/N\]")
+        s = pick(t, "y\n", r"Press Enter")
+        assert "FAILED" in s and "choose Update again" in s, s
+        assert ("pre-update backup is in Backups" in s) == taken, (fail, skip, s)
+        assert ("No pre-update backup was taken" in s) != taken, (fail, skip, s)
+        pick(t, "\r", HOME)
+        quit_menu(t)
+
+
+@test
 def repair_runs_the_installer_again_on_yes():
     reset()
     copy = throwaway_copy("repairing")

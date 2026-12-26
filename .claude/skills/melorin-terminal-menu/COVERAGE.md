@@ -11,7 +11,7 @@
 | Resume | r | فقط در حالت paused، اجرای resume و برداشتن pause | stub | `real` |
 | Status & health | 1 | گزارش و بازگشت | stub | - |
 | Logs | 2 | همه، یک سرویس، Ctrl-C وسط دنبال‌کردن | stub | - |
-| Update | 6 | رد با Ctrl-C / Ctrl-D، پذیرش و اجرای دوباره‌ی منوی نسخهٔ تازه | stub | `real` |
+| Update | 6 | رد با Ctrl-C / Ctrl-D، پذیرش و اجرای دوباره‌ی منوی نسخهٔ تازه، پیام شکست پیش و پس از پشتیبان | stub | `real` |
 | Move server | 8 | Move away، Move here، لغو همهٔ پرسش‌ها | stub | export/move کامل از منو (`test_move.sh` تابع‌ها را می‌آزماید)، `real` |
 | Doctor | 9 | گزارش و بازگشت | stub | - |
 | Danger zone → Uninstall | d | تأیید تایپی، لغو، حذف کامل | stub | `real` |

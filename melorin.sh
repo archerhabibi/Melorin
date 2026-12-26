@@ -478,6 +478,8 @@ do_update() {
     bk_backup_now pre-update || brc=$?   # 3 = the local backup is complete, only the off-site copy failed
     [ "$brc" = 0 ] || [ "$brc" = 3 ] \
       || { err "Pre-update backup failed - nothing was migrated. Fix the backup (melorin status) or set MELORIN_SKIP_PRE_UPDATE_BACKUP=1."; return 1; }
+    # shellcheck disable=SC2034  # read by the menu: may it tell the operator there is a fresh restore point?
+    UPDATE_BACKUP_TAKEN=1
   fi
   compose run -T --rm api alembic upgrade head </dev/null || { err "Migration failed - services were NOT restarted. Roll back the code with: git checkout --detach $before"; return 1; }
   bk_up_all --remove-orphans             || { err "Could not start the services."; return 1; }
