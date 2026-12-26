@@ -223,6 +223,7 @@ compose up -d --remove-orphans || rollback "could not start services"
 say "waiting for health (timeout ${HEALTH_TIMEOUT}s)"
 wait_healthy || rollback "post-deploy health check failed"
 
+rm -f var/update-unfinished   # the containers now run this checkout (lib/version.sh)
 docker image prune -f >/dev/null 2>&1 || true
 ops_log "success" "$TARGET_SHORT" "git checkout, backup, build, migrate, up -d, health ok"
 say "deploy OK: $TARGET_SHORT (previous $PREV_SHORT, backup $BACKUP_PATH)"

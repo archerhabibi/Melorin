@@ -1,0 +1,36 @@
+name: Real server drill
+# The parts of the server tooling that a fake docker cannot prove: a real install, every menu action, update and uninstall
+# (scripts/e2e_menu.py), and backup -> restore -> move on the real stack (scripts/e2e_backup_restore.sh). Each job gets its own
+# throw-away runner. Nothing here needs a secret, and nothing here touches a real server.
+on:
+  push:
+    paths:
+      - melorin.sh
+      - get.sh
+      - 'scripts/**'
+      - 'docker-compose*.yml'
+      - .github/workflows/e2e-server.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: e2e-server-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  menu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {fetch-depth: 0}   # the menu compares the checkout with the release tags
+      - name: Install, use and uninstall through the menu
+        run: sudo MELORIN_E2E_DISPOSABLE=1 python3 -I scripts/e2e_menu.py
+  backup-restore-move:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq age rsync python3-cryptography
+      - name: Backup, restore and move on the real stack
+        run: sudo E2E_FULL=1 bash scripts/e2e_backup_restore.sh

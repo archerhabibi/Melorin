@@ -141,6 +141,7 @@ do_export() {
       echo "Is this the FINAL move? 'y' stops this server's store, panel and bots first, so that nothing is written after the backup."
       echo "Just Enter is a rehearsal: this server keeps running."
       if confirm "Stop this server now?" n; then stop=1; else stop=0; fi
+      [ "${UI_CANCELLED:-0}" != 1 ] || return 0
     fi
   fi
   if [ "$stop" = 1 ]; then

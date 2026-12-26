@@ -8,7 +8,7 @@
 # server off. `melorin restore --start-paused` leaves them down; `melorin resume` starts them.
 #
 # The state is one file, var/paused (a time and a reason, no secret). Every place that would bring ALL services up (update, apply .env,
-# the Service menu, a rollback) goes through bk_up_all / bk_restart so that a paused system stays paused until `melorin resume`.
+# the Services screen, a rollback) goes through bk_up_all / bk_restart so that a paused system stays paused until `melorin resume`.
 #
 # Sourced by melorin.sh after lib/backup_cli.sh (BK_JOBS, bk_jobs_start, bk_wait_ready, bk_engine, bk_pending_phase, bk_locked). compose, info,
 # ok, warn, err, confirm, installed and APP_DIR are melorin.sh's.

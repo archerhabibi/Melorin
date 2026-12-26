@@ -47,6 +47,29 @@ g -C "$APP_DIR" remote set-url origin "$T/missing"
 eq "$(ver_latest refresh)" v0.2.0 "offline: the last known release is kept"
 rm "$APP_DIR/var/latest-release"
 case "$(ver_line)" in *"could not check for updates") ok "offline without a cache says so" ;; *) fail "offline: $(ver_line)" ;; esac
+# a clone sitting on a release commit whose tag it never fetched must not announce that very release as an update
+g -C "$APP_DIR" remote set-url origin "$T/origin"
+g -C "$T/origin" tag -a -m four v0.4.0
+g -C "$APP_DIR" fetch -q origin main; g -C "$APP_DIR" checkout -q --detach origin/main
+g -C "$APP_DIR" tag -d v0.4.0 >/dev/null 2>&1 || true
+ver_latest refresh >/dev/null
+eq "$(ver_current)" v0.4.0 "an annotated release without a local tag is recognised"
+eq "$(ver_line)" "v0.4.0  -  latest release" "no false update warning"
+printf '%s v0.4.0\n' "$(date +%s)" >"$APP_DIR/var/latest-release"
+eq "$(ver_line)" "v0.4.0  -  latest release" "a cache without the commit is refreshed"
+commit five; g -C "$APP_DIR" fetch -q origin main; g -C "$APP_DIR" checkout -q --detach origin/main
+case "$(ver_current)" in "v0.4.0+1 "*) ok "commits past an untagged-here release are counted from it" ;; *) fail "past: $(ver_current)" ;; esac
+
+# an update that stopped half way is remembered until one ends well
+head="$(g -C "$APP_DIR" rev-parse HEAD)"; prev="$(g -C "$APP_DIR" rev-parse HEAD~1)"
+ver_unfinished >/dev/null && fail "nothing was marked yet"; ok "no note on a normal install"
+ver_mark_unfinished "$prev" "$head"; eq "$(ver_unfinished)" "$prev" "the note names the code the update started from"
+case "$(ver_line)" in *"did not finish"*) ok "the version line says so" ;; *) fail "unfinished: $(ver_line)" ;; esac
+ver_mark_unfinished "$head" "$head"; eq "$(ver_unfinished)" "$prev" "a retry keeps the first starting point"
+g -C "$APP_DIR" checkout -q --detach "$prev"; ver_unfinished >/dev/null && fail "stale after a rollback"; ok "a rollback by hand makes the note stale"
+g -C "$APP_DIR" checkout -q --detach "$head"; ver_finished; ver_unfinished >/dev/null && fail "not cleared"; ok "a finished update clears it"
+ver_mark_unfinished "$head" "$head"; [ ! -e "$APP_DIR/var/update-unfinished" ] || fail "noted without a change"; ok "a rebuild of the same code leaves no note"
+
 # get.sh: which installs are pinned
 pins() { ( set +u; REPO_REF="$1"; REPO_COMMIT="$2"; unset MELORIN_PINNED; eval "$(sed -n '/^  # --commit, or a ref that is not a release/,/^  fi$/p' "$SRC/get.sh")"; echo "${MELORIN_PINNED:-0}" ); }
 eq "$(pins '' '')$(pins main '')$(pins v0.2.0 '')$(pins feat/x '')$(pins v0.2.0 0123)" "00011" "only --commit or a non-release ref pins"

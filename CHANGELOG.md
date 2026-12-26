@@ -6,6 +6,29 @@ release-oriented summary. Until v0.1.0 the project was pre-release and breaking 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
+The server menu (`melorin`) is new.
+
+### Breaking
+- Menu numbers changed: Status `1`, Logs `2`, Services `3`, Settings `4`, Web panel `5`, Update `6`, Backups `7`, Move server `8`, Doctor `9`; Uninstall moved to `d` (Danger zone). Automation should use the commands, not menu numbers.
+
+### Added
+- Arrows or j/k and Enter, or the key itself; `q` / Esc goes back on every screen; Persian and Arabic digits work.
+- A header with the state of the stack, the domains, the version and the age of the last backup.
+- `MELORIN_PLAIN=1` (numbered list), `NO_COLOR=1`, `MELORIN_ASCII=1`; readable at 80x24 and on a phone.
+- `melorin apply` (start the services and apply `.env` changes) and `melorin restart SERVICE`.
+
+### Fixed
+- A checkout without the release tag no longer announces the installed release as an update.
+- After an update that stopped half way, the menu, `version` and `doctor` say so instead of "up to date", and Update offers to run it again.
+- Ctrl-C at a question now cancels it (before, the next Enter could start an update).
+- Messages no longer advise `melorin restart` to apply `.env` changes: a restart does not re-read it.
+- The backup list, the containers table and the backup key warnings no longer wrap mid-word on a narrow terminal.
+- `melorin restart api` restarted everything; `restart` and `logs` without an installation now say so.
+- Giving up a question under Move server or Backup key (`q` or Enter) no longer reports `OK Finished` or `FAILED`.
+- Services → Containers shows one line per service instead of the raw `docker compose ps` output with image digests.
+
 ## [0.4.0] - 2026-12-25
 
 PasarGuard groups are chosen by name instead of typing numeric ids.

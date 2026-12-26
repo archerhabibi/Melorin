@@ -124,7 +124,7 @@ bk_move_collect() { # bk_move_collect KIND VALUE WORK IDENTITY
     kit)
       for n in 1 2 3; do
         code="${MELORIN_KIT_CODE:-}"
-        [ -n "$code" ] || { read -r -p "Transfer code (shown by 'melorin export' on the old server): " code || return 1; }
+        [ -n "$code" ] || { bk_ask "Transfer code (shown by 'melorin export' on the old server): " code || return 1; }
         rc=0; bk_kit_open "$value" "$work" "$code" || rc=$?
         [ "$rc" != 0 ] || return 0
         [ "$rc" = 2 ] || return 1
@@ -137,6 +137,7 @@ bk_move_collect() { # bk_move_collect KIND VALUE WORK IDENTITY
       echo "Moving for real? 'y' stops the OLD server's store, panel and bots BEFORE the backup, so nothing is written after it."
       echo "Just Enter is a rehearsal: the old server keeps running."
       ! confirm "Stop the old server first?" n || stop=1
+      [ "${UI_CANCELLED:-0}" != 1 ] || return 1
       bk_move_fetch "$value" "$stop" "$work" || {
         warn "Fetching over SSH did not work (the reason is above). Instead, on the old server run 'melorin export' and bring the file here."
         [ "$stop" != 1 ] || warn "If the old server was already stopped, start it there with: cd /opt/melorin && docker compose start api worker backup telegram_main telegram_reseller"
@@ -150,8 +151,8 @@ bk_move_collect() { # bk_move_collect KIND VALUE WORK IDENTITY
         while [ -z "$key" ]; do
           warn "The key file of the old server was not found (it is /opt/melorin/secrets/backup/age-identity.txt there)."
           [ "${NONINTERACTIVE:-0}" != 1 ] || return 1
-          read -r -p "Path of the old key file (q = stop): " key || return 1
-          [[ ! "$key" =~ ^[Qq]$ ]] || return 1
+          bk_ask "Path of the old key file (q = stop): " key || return 1
+          [[ ! "$key" =~ ^[Qq]$ ]] || { UI_CANCELLED=1; info "Nothing was changed."; return 1; }
           key="$(bk_path "$key")"; [ -f "$key" ] || { err "File not found: $key"; key=""; }
         done
       fi ;;
@@ -168,6 +169,7 @@ bk_move_install() { # bk_move_install WORK DOMAINS(ask|keep-old)
     echo "  The old server used:  store $d   admin $a"
     echo "  Keeping them is normal for a move: afterwards you point their DNS records at this server."
     confirm "Use the same domains here?" y || { d=""; a=""; }
+    [ "${UI_CANCELLED:-0}" != 1 ] || return 1
   fi
   if [ -z "$d" ]; then
     [ "${NONINTERACTIVE:-0}" != 1 ] || { err "The domains are not known; install first (melorin install ...), then run melorin move."; return 1; }
@@ -230,8 +232,8 @@ do_move() {
     echo "    - the OLD server's address, e.g. root@203.0.113.7                    (fetched over SSH)"
     echo "    - a backup file (.mbk.age) you already copied here"
     while true; do
-      read -r -p "File or address${def:+ [$def]} (q = stop): " src || return 0
-      [[ ! "$src" =~ ^[Qq]$ ]] || return 0
+      bk_ask "File or address${def:+ [$def]} (q = stop): " src || return 0
+      [[ ! "$src" =~ ^[Qq]$ ]] || { UI_CANCELLED=1; info "Nothing was changed."; return 0; }
       [ -n "$src" ] || src="$def"
       [ -n "$src" ] || continue
       found="$(bk_move_source "$src")" && break
@@ -292,9 +294,9 @@ _do_move() { # _do_move KIND VALUE WORK IDENTITY DOMAINS YES
   bk_settings_apply "$work/settings.env"
   if [ "$BK_APPLIED" -gt 0 ]; then
     info "Copied $BK_APPLIED setting(s) of the old server into .env (bot token, alerts, ...)."
-    bk_locked bk_up_all --force-recreate >/dev/null 2>&1 || warn "Could not recreate the containers with the new settings: melorin restart"
+    bk_locked bk_up_all --force-recreate >/dev/null 2>&1 || warn "Could not recreate the containers with the new settings: melorin apply"
   elif [ ! -s "$work/settings.env" ]; then
-    warn "A bare backup carries no settings: set the bot token here (melorin -> 3) Edit .env)."
+    warn "A bare backup carries no settings: set the bot token here (melorin -> Settings -> Bot token)."
   fi
 
   bk_move_title "Health check"

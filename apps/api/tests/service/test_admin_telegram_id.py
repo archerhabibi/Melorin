@@ -199,7 +199,7 @@ def test_installer_stores_the_id_in_env_and_tells_the_admin_to_press_start():
 def test_menu_asks_for_the_id_and_passes_it_to_the_installer():
     menu = (ROOT / "melorin.sh").read_text()
     assert "ask_admin_tg" in menu and 'ADMIN_TELEGRAM_ID="$ADMIN_TG"' in menu
-    assert "set-admin-telegram" in menu  # menu 3 -> "Admin Telegram ID" works on a running install
+    assert "set-admin-telegram" in menu  # Settings -> "Admin Telegram ID" works on a running install
     fold = _function("melorin.sh", "fold_digits")
     assert _bash(f"{fold}\nfold_digits ' ۱۲۳۴۵ '") == "12345"
     assert _bash(f"{fold}\nfold_digits ' ٥٤٣٢١ '") == "54321"

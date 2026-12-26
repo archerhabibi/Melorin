@@ -457,14 +457,20 @@ cp "$T/key.copy" secrets/backup/age-identity.txt      # the confirmed copy put b
 printf 'AGE-SECRET-KEY-1BACK\n' > secrets/backup/age-identity.txt     # another file: must be confirmed before it can be removed
 [ "$(bk_key_state)" = stale ] || fail "a different key put back after a removal must be confirmed again"
 echo "ok 34 remove only after a confirmed copy and its typed fingerprint, and the state is remembered"; reset
-# 34b the menu reaches the key actions without typing a command
+# 34b the Backup key screen (lib/menu.sh, numbered-list mode) reaches the key actions without typing a command
+# shellcheck source=lib/ui.sh
+. "$SRC/scripts/lib/ui.sh"
+# shellcheck source=lib/menu.sh
+. "$SRC/scripts/lib/menu.sh"
+eval "$(sed -n '/^fold_digits() {/p' "$SRC/melorin.sh")"
+MELORIN_PLAIN=1 ui_init
 rm -f var/backup-key-saved; printf 'AGE-SECRET-KEY-1M\n' > secrets/backup/age-identity.txt
 SHA="$(sha256sum secrets/backup/age-identity.txt | awk '{print $1}')"
-run bk_key_menu < <(printf 's\n%s\n' "${SHA:0:8}")
-[ "$(bk_key_state)" = saved ] || fail "menu: 's' did not record the copy: $(cat "$T/err.log")"
-run bk_key_menu <<<""
-[ "$RC" = 0 ] && [ -s secrets/backup/age-identity.txt ] || fail "menu: Enter must go back and change nothing"
-grep -q "AGE-SECRET-KEY" "$T/out.log" && fail "menu: Enter printed the key"
+run key_menu < <(printf '2\n%s\nq\n' "${SHA:0:8}")
+[ "$(bk_key_state)" = saved ] || fail "menu: 'I saved a copy' did not record it: $(cat "$T/err.log")"
+run key_menu < <(printf '\nq\n')
+[ "$RC" = 0 ] && [ -s secrets/backup/age-identity.txt ] || fail "menu: going back must change nothing"
+grep -q "AGE-SECRET-KEY" "$T/out.log" && fail "menu: going back printed the key"
 echo "ok 34b the key menu confirms a copy; Enter changes nothing"; reset
 # 35 `melorin status` words every state
 rm -f var/backup-key-saved; printf 'AGE-SECRET-KEY-1S\n' > secrets/backup/age-identity.txt
@@ -544,7 +550,7 @@ PLAN_OVERRIDE="$DIFF_PLAN" run do_restore latest <<<"RESTORE"
 [ "$RC" = 0 ] || fail "backup domains not pointing here: rc=$RC: $(cat "$T/err.log")"
 grep -q "Which domains" "$T/out.log" && fail "the backup's domains were offered although they do not point here"
 grep -q "points to 198.51.100.7 (this server is 203.0.113.5)" "$T/out.log" || fail "the other address was not shown: $(cat "$T/out.log")"
-grep -q "Edit .env" "$T/out.log" || fail "no hint how to change the domains later"
+grep -q "Settings  ->  Store domain" "$T/out.log" || fail "no hint how to change the domains later"
 domains_untouched && ! called "restore apply.*--domain backup" || fail "this server's domains must stay"
 DNS_OLD='' PLAN_OVERRIDE="$DIFF_PLAN" run do_restore latest --yes
 grep -q "does not resolve" "$T/out.log" || fail "a name that does not resolve was not said so"
@@ -753,7 +759,7 @@ echo "ok 59 invalid input, nothing given, nothing to change, unknown options: no
 
 # 60 --no-apply, and no terminal without --yes: written, not applied, and it says how
 DNS_OLD=203.0.113.5 ds --store old.example.com --no-apply
-[ "$RC" = 0 ] && [ "$(env_get MELORIN_DOMAIN)" = old.example.com ] && ! called "compose up" && grep -q "melorin restart" "$T/warn.log" || fail "--no-apply must write and not recreate (rc=$RC)"
+[ "$RC" = 0 ] && [ "$(env_get MELORIN_DOMAIN)" = old.example.com ] && ! called "compose up" && grep -q "melorin apply" "$T/warn.log" || fail "--no-apply must write and not recreate (rc=$RC)"
 reset
 DNS_OLD=203.0.113.5 NONINTERACTIVE=1 ds --store old.example.com
 [ "$RC" = 0 ] && [ "$(env_get MELORIN_DOMAIN)" = old.example.com ] && ! called "compose up" && grep -q -- "--yes" "$T/warn.log" || fail "without a terminal and without --yes nothing may be recreated (rc=$RC)"

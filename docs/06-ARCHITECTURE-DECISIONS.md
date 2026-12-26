@@ -503,6 +503,13 @@ Never write secrets (tokens, passwords, keys, `.env` values) in this file.
 
 <!-- AUTO-ENTRIES-BELOW (newest first) -->
 
+###### 2026-12-25 - Claude (with owner) - Terminal management menu v2
+- **Before:** a numbered list under an ASCII banner, different looks and back keys per submenu, uninstall in the main list.
+- **Problem:** no state at a glance, unreadable "Invalid choice", Ctrl-C did not cancel questions, a false update notice, and advice to `restart` after `.env` changes although a restart does not re-read `.env`.
+- **Action:** `scripts/lib/ui.sh` (keys, list, confirmations) and `scripts/lib/menu.sh` (screens); new `melorin apply`, `restart SERVICE`, grouped `help`; `scripts/test_menu.sh` drives the menu on a pseudo-terminal in a sandbox with a fake docker (CI); docs and the admin help point at the new screens.
+- **After:** shell tests and the pytest files that read `melorin.sh` pass. Destructive actions were exercised with a fake docker only, not on a real server.
+- **Ref:** branch `feat/terminal-menu-v2`
+
 ###### 2026-11-26 - Claude (with owner) - Mandatory channel membership (force join) for the main bot
 - **Before:** every Telegram user got a Core session from `POST /auth/telegram/bot`; there was no way to require joining the store's channel.
 - **Problem:** the owner wants main-bot users to join one or more channels first, switchable from the admin panel.

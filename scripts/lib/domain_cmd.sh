@@ -2,7 +2,7 @@
 # shellcheck shell=bash
 # `melorin domain set`: change the store and/or admin domain without the menu.
 #
-# The menu (Edit .env -> Store domain / Admin domain) and this command write the same things through write_domain: the domain itself, for
+# The menu (Settings -> Store domain / Admin domain) and this command write the same things through write_domain: the domain itself, for
 # the store the URLs that follow from it, and the CORS list that is built from both. Unlike the menu this command checks DNS BEFORE it
 # writes anything (a record that does not point here makes Caddy's certificate request fail, and a failed request burns one of Let's
 # Encrypt's 5 certificates a week), so a refusal leaves .env as it was.
@@ -28,10 +28,10 @@ usage_domain() {
   cat <<'HELP'
 melorin domain show
 melorin domain set [--store DOMAIN] [--admin DOMAIN] [--skip-dns-check] [--yes] [--no-apply]
-  Change the store and/or the admin domain (the menu does the same: melorin -> 3) Edit .env).
+  Change the store and/or the admin domain (the menu does the same: melorin -> Settings).
   DNS is checked first; a domain that does not point at this server is refused (a wrong record burns Let's Encrypt's limit of
   5 certificates a week). --skip-dns-check waives that when a CDN or proxy sits in front of the domain.
-  The change takes effect when the services are recreated: asked on a terminal, at once with --yes, never with --no-apply (then: melorin restart).
+  The change takes effect when the services are recreated: asked on a terminal, at once with --yes, never with --no-apply (then: melorin apply).
 HELP
 }
 
@@ -72,11 +72,11 @@ do_domain() {
   if [ -n "$store" ]; then write_domain store "$store" || { err "Could not write the store domain to .env."; return 1; }; fi
   if [ -n "$admin" ]; then write_domain admin "$admin" || { err "Could not write the admin domain to .env."; return 1; }; fi
   ok "Saved in .env: store $(env_get MELORIN_DOMAIN), admin $(env_get MELORIN_ADMIN_DOMAIN) (the store URLs and the allowed origins follow)."
-  if [ "$apply" = 0 ]; then warn "Not applied yet: run 'melorin restart' (or recreate the services) to use them."; return 0; fi
+  if [ "$apply" = 0 ]; then warn "Not applied yet: run 'melorin apply' to use them."; return 0; fi
   if [ "$yes" = 1 ]; then
     bk_locked bk_up_all --force-recreate && ok "Applied." || { err "Applying failed; look at: melorin status"; return 1; }
   elif [ "${NONINTERACTIVE:-0}" = 1 ]; then
-    warn "Not applied: there is no terminal to ask on. Add --yes to recreate the services now, or run: melorin restart"
+    warn "Not applied: there is no terminal to ask on. Add --yes to recreate the services now, or run: melorin apply"
   else
     apply_env
   fi

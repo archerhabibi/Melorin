@@ -52,7 +52,7 @@ usage() {
 Melorin installer
   bash <(curl -fsSL https://github.com/archerhabibi/Melorin/releases/latest/download/get.sh) [get.sh options] [command [command options]]
 
-Commands (handled by melorin.sh): menu (default) | install | update | status | doctor | restart | logs
+Commands (handled by melorin.sh): menu (default) | install | update | status | doctor | apply | restart | logs | help
   install --domain D --admin-domain A --email E [--admin-tg ID] [--bot-token-file F] [--external-proxy] [--skip-dns-check] --yes
   move [FILE.kit|root@OLD]     bring a Melorin from another server here (installs it first); FILE.kit comes from 'melorin export' there
   doctor                       read-only check of this server; installs no Melorin component (only the download prerequisites)

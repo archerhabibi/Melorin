@@ -2,7 +2,7 @@
 
 [فارسی](README.fa.md)
 
-VPN sales and management platform: main store, reseller stores, Telegram bots, admin panel and a central API (FastAPI, PostgreSQL, Redis; React front ends). Modular Monolith. **Version 0.4.0.**
+VPN sales and management platform: main store, reseller stores, Telegram bots, admin panel and a central API (FastAPI, PostgreSQL, Redis; React front ends). Modular Monolith. **Version 0.5.0.**
 
 ## Quick start
 

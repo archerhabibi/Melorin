@@ -1,19 +1,13 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034  # PINNED is read by lib/menu.sh and lib/version.sh, UI_CANCELLED by lib/ui.sh
 # Melorin management menu.   Open it with:  melorin   (or: bash melorin.sh)
 #
-#   1) Install    quiet install -> asks only: store domain, admin domain, admin e-mail, bot token, admin Telegram ID
-#   2) Update     pull latest code, rebuild, migrate, restart (.env is kept)
-#   3) Edit .env  bot token / domains / open the file in an editor
-#   4) Web panel  URLs, health check, admin password reset
-#   5) Service    status / start / stop / restart / logs
-#   6) Status     health summary
-#   7) Uninstall  full removal
-#   9) Backups    back up now / list / verify / restore
-#  10) Move here  bring a Melorin from another server (transfer file, SSH, or a backup file)
-#  11) Move away  make the transfer file for a new server
-#   0) Exit
+#   1 Status & health   2 Logs   3 Services   4 Settings   5 Web panel   6 Update   7 Backups   8 Move server
+#   9 Doctor            d Danger zone (uninstall)           (not installed yet: 1 Install, 8 Move here)
+# The screens are in scripts/lib/menu.sh, drawing and keys in scripts/lib/ui.sh. Arrows or j/k and Enter, or the key itself;
+# q / Esc goes back. MELORIN_PLAIN=1 (or TERM=dumb) numbered list, NO_COLOR=1, MELORIN_ASCII=1.
 #
-# Shortcuts:  melorin install|update|status|doctor|restart|logs|panel|backup|restore|resume|domain|export|move|help
+# Shortcuts:  melorin install|update|status|doctor|apply|restart|logs|panel|backup|restore|resume|domain|export|move|help
 #
 # Unattended install (no questions; for automation, ssh without a terminal, cloud-init):
 #   melorin install --domain shop.example.com --admin-domain admin.example.com --email you@example.com --yes
@@ -51,6 +45,10 @@ fi
 . "$APP_DIR/scripts/lib/move_kit.sh"
 # shellcheck source=scripts/lib/backup_move.sh
 . "$APP_DIR/scripts/lib/backup_move.sh"
+# shellcheck source=scripts/lib/ui.sh
+. "$APP_DIR/scripts/lib/ui.sh"
+# shellcheck source=scripts/lib/menu.sh
+. "$APP_DIR/scripts/lib/menu.sh"
 REPO_URL="${MELORIN_REPO_URL:-https://github.com/archerhabibi/Melorin.git}"
 LINK="/usr/local/bin/melorin"
 trap ':' INT   # Ctrl-C stops a running child (e.g. logs) but keeps the menu alive
@@ -60,17 +58,18 @@ trap ':' INT   # Ctrl-C stops a running child (e.g. logs) but keeps the menu ali
 # `exec </dev/tty` used to kill this script with a cryptic message and exit code 0).
 HAVE_TTY=0
 if [ -t 0 ]; then HAVE_TTY=1; elif has_tty; then exec </dev/tty; HAVE_TTY=1; fi
+ui_init   # colours (NO_COLOR, pipes) and what the terminal can draw; after the line above, which decides what stdin is
+trap ui_restore EXIT
 NONINTERACTIVE="${MELORIN_NONINTERACTIVE:-0}"; [ "$HAVE_TTY" = 1 ] || NONINTERACTIVE=1
 # Inputs of an unattended install: the environment first, flags (parse_install_args) override.
 OPT_DOMAIN="${DOMAIN:-}"; OPT_ADMIN_DOMAIN="${ADMIN_DOMAIN:-}"; OPT_EMAIL="${ADMIN_EMAIL:-}"; OPT_TG="${ADMIN_TELEGRAM_ID:-}"; OPT_STORE_NAME="${MAIN_STORE_NAME:-}"
 OPT_TOKEN_FILE=""; OPT_SKIP_DNS=0; OPT_EXT="${EXTERNAL_PROXY:-}"; ASSUME_YES=0
 
-C0=$'\033[0m'; CB=$'\033[1m'; CG=$'\033[1;32m'; CR=$'\033[1;31m'; CY=$'\033[1;33m'; CC=$'\033[1;36m'
 info() { printf '%s>>%s %s\n' "$CC" "$C0" "$*"; }
 ok()   { printf '%s OK%s %s\n' "$CG" "$C0" "$*"; }
 warn() { printf '%s !!%s %s\n' "$CY" "$C0" "$*" >&2; }
 err()  { printf '%s XX%s %s\n' "$CR" "$C0" "$*" >&2; }
-pause() { read -r -p "Press Enter to continue..." _ || true; }
+pause() { ui_ask "Press Enter to continue..." || true; }
 
 [ "$(id -u)" -eq 0 ] || { err "Run as root: sudo melorin"; exit 1; }
 # The folder the operator ran `melorin` in. The next line moves into the install folder, so a relative path typed later
@@ -123,19 +122,29 @@ compose() {
   )
 }
 
-confirm() { # confirm "question" [default y|n]
-  local def="${2:-n}" a hint="y/N"; [ "$def" = y ] && hint="Y/n"
-  read -r -p "$1 [$hint] " a || a=""
-  a="${a:-$def}"; [[ "$a" =~ ^[Yy] ]]
+confirm() { # confirm "question" [default y|n]. Ctrl-C (or Ctrl-D at a terminal) is a "no" whatever the default is.
+  local def="${2:-n}" hint="y/N" rc=0; [ "$def" = y ] && hint="Y/n"
+  ui_ask "$1 [$hint] " || rc=$?
+  if [ "$rc" != 0 ]; then
+    if [ "$rc" -gt 128 ] || [ -t 0 ]; then echo; UI_CANCELLED=1; return 1; fi
+    UI_ANSWER=""   # unattended: there is no terminal to answer on, so the default stands
+  fi
+  [[ "${UI_ANSWER:-$def}" =~ ^[Yy] ]]
 }
 
 # norm_domain / valid_domain / valid_token / valid_email / server_ip / domain_ip / port_busy live in scripts/lib/common.sh
 
-ask_domain() { # ask_domain "label" -> sets REPLY_DOMAIN
-  local raw
+# A typed answer. Status 1 = Ctrl-C or end of input: the caller gives up, and UI_CANCELLED keeps the menu from calling it a failure.
+ask_line() { # ask_line PROMPT [secret] -> UI_ANSWER
+  ui_ask "$@" && return 0
+  echo; UI_CANCELLED=1; return 1
+}
+
+ask_domain() { # ask_domain "label" [optional: an empty line gives up] -> sets REPLY_DOMAIN
   while true; do
-    read -r -p "$1: " raw || return 1
-    REPLY_DOMAIN="$(norm_domain "$raw")"
+    ask_line "$1: " || return 1
+    if [ -z "$UI_ANSWER" ] && [ "${2:-}" = optional ]; then UI_CANCELLED=1; info "Nothing was changed."; return 1; fi
+    REPLY_DOMAIN="$(norm_domain "$UI_ANSWER")"
     valid_domain "$REPLY_DOMAIN" && return 0
     warn "Not a valid domain (example: shop.example.com)."
   done
@@ -144,18 +153,18 @@ ask_domain() { # ask_domain "label" -> sets REPLY_DOMAIN
 ask_email() { # sets REPLY_EMAIL
   local e
   while true; do
-    read -r -p "$1: " e || return 1
-    e="${e,,}"; e="${e// /}"
+    ask_line "$1: " || return 1
+    e="${UI_ANSWER,,}"; e="${e// /}"
     if valid_email "$e"; then REPLY_EMAIL="$e"; return 0; fi
     warn "Not a usable e-mail address (.test/.local/.invalid/.onion domains are refused by the app's login validator)."
   done
 }
 
-ask_token() { # sets REPLY_TOKEN (may be empty = skipped)
+ask_token() { # ask_token [prompt] -> sets REPLY_TOKEN (may be empty = skipped)
   local t
   while true; do
-    read -r -s -p "4) Telegram bot token from @BotFather (hidden, Enter to skip): " t || t=""; echo
-    t="${t// /}"
+    ask_line "${1:-4) Telegram bot token from @BotFather (hidden, Enter to skip): }" secret || return 1
+    t="${UI_ANSWER// /}"; UI_ANSWER=""
     if [ -z "$t" ]; then REPLY_TOKEN=""; return 0; fi
     if valid_token "$t"; then REPLY_TOKEN="$t"; return 0; fi
     warn "That does not look like a bot token (format 123456789:AA...)."
@@ -163,7 +172,8 @@ ask_token() { # sets REPLY_TOKEN (may be empty = skipped)
 }
 
 ask_store_name() { # sets REPLY_STORE_NAME (may be empty = the neutral default; install_server.sh cleans it)
-  read -r -p "${1:-6)} Store name as customers will see it (Enter for the default; changeable later in the admin panel): " REPLY_STORE_NAME || REPLY_STORE_NAME=""
+  ask_line "${1:-6)} Store name as customers will see it (Enter for the default; changeable later in the admin panel): " || return 1
+  REPLY_STORE_NAME="$UI_ANSWER"
 }
 
 valid_tg_id() { [[ "$1" =~ ^[1-9][0-9]{4,14}$ ]]; }
@@ -171,8 +181,8 @@ fold_digits() { printf '%s' "$1" | sed 's/۰/0/g;s/۱/1/g;s/۲/2/g;s/۳/3/g;s/۴
 ask_admin_tg() { # sets REPLY_TG (may be empty = skipped). $1 = prompt number/label
   local t
   while true; do
-    read -r -p "${1:-5)} Numeric Telegram ID of the main admin (get it from @userinfobot; Enter to skip): " t || t=""
-    t="$(fold_digits "$t")"
+    ask_line "${1:-5)} Numeric Telegram ID of the main admin (get it from @userinfobot; Enter to skip): " || return 1
+    t="$(fold_digits "$UI_ANSWER")"
     if [ -z "$t" ]; then REPLY_TG=""; return 0; fi
     if valid_tg_id "$t"; then REPLY_TG="$t"; return 0; fi
     warn "That is not a numeric Telegram ID (5-15 digits, e.g. 123456789; not the @username)."
@@ -204,28 +214,7 @@ check_dns() { # warn when a domain does not point here
   return 0
 }
 
-banner() {
-  clear 2>/dev/null || true
-  printf '%s' "$CB"
-  cat <<'EOF'
-  __  __      _            _
- |  \/  | ___| | ___  _ __(_)_ __
- | |\/| |/ _ \ |/ _ \| '__| | '_ \
- | |  | |  __/ | (_) | |  | | | | |
- |_|  |_|\___|_|\___/|_|  |_|_| |_|
-EOF
-  printf '%s' "$C0"
-  if installed; then
-    local st="stopped"
-    compose ps --status running --services 2>/dev/null | grep -qx api && st="running"
-    printf '  store: %s   admin: %s   [%s]\n' "$(env_get MELORIN_DOMAIN)" "$(env_get MELORIN_ADMIN_DOMAIN)" "$st"
-  else
-    printf '  not installed yet - 1) new installation   10) move from another server\n'
-  fi
-  printf '  version: %s\n\n' "$(ver_line)"
-}
-
-# ---------------------------------------------------------------- 1) Install
+# ---------------------------------------------------------------- install
 install_usage() {
   cat <<'EOF'
 Usage: melorin install [options]            (no options = the interactive questions)
@@ -327,7 +316,7 @@ do_install() {
     if bk_paused; then err "This system is PAUSED (bots and background jobs held back after a restore). Run 'melorin resume' first."; return 1; fi
     warn "Melorin is already installed (.env exists); it will never be overwritten."
     if [ "$ASSUME_YES" != 1 ]; then
-      confirm "Re-run the installer to repair/re-apply the stack with the existing settings?" n || return 0
+      confirm "Re-run the installer to repair/re-apply the stack with the existing settings?" n || { UI_CANCELLED=1; return 0; }
     fi
     DOMAIN="$(env_get MELORIN_DOMAIN)"; ADMIN_DOMAIN="$(env_get MELORIN_ADMIN_DOMAIN)"
     ADMIN_EMAIL="$(env_get MELORIN_BOOTSTRAP_ADMIN_EMAIL)"; ADMIN_TG="$(env_get MELORIN_BOOTSTRAP_ADMIN_TELEGRAM_ID)"
@@ -371,21 +360,21 @@ do_install() {
         warn "The admin domain must be different from the store domain."
       done
       ask_email "3) Admin e-mail (login name of the first admin)" || return 1; ADMIN_EMAIL="$REPLY_EMAIL"
-      ask_token; BOT="$REPLY_TOKEN"
+      ask_token || return 1; BOT="$REPLY_TOKEN"
       if [ -n "$BOT" ]; then
         uname="$(bot_username "$BOT")"
         if [ -n "$uname" ]; then ok "Bot token verified: $uname"
-        else warn "Could not verify the token with Telegram (network or wrong token)."; confirm "Use it anyway?" n || return 1; fi
+        else warn "Could not verify the token with Telegram (network or wrong token)."; confirm "Use it anyway?" n || { UI_CANCELLED=1; return 1; }; fi
       else
-        warn "No token: the Telegram bot will not start until you add it (menu 3)."
+        warn "No token: the Telegram bot will not start until you add it (menu: Settings)."
       fi
-      ask_admin_tg "5)"; ADMIN_TG="$REPLY_TG"
+      ask_admin_tg "5)" || return 1; ADMIN_TG="$REPLY_TG"
       if [ -n "$ADMIN_TG" ]; then
         ok "Admin alerts will go to Telegram ID $ADMIN_TG (open the bot once and press Start so Telegram can deliver them)."
       else
-        warn "No Telegram ID: admin alerts stay in the panel only (set it later: menu 3 -> Admin Telegram ID, or in the Admin panel)."
+        warn "No Telegram ID: admin alerts stay in the panel only (set it later: menu Settings -> Admin Telegram ID, or in the Admin panel)."
       fi
-      ask_store_name "6)"; STORE_NAME="$REPLY_STORE_NAME"
+      ask_store_name "6)" || return 1; STORE_NAME="$REPLY_STORE_NAME"
       echo
       info "Checking DNS..."
       check_dns "$DOMAIN" "$ADMIN_DOMAIN" || return 1
@@ -413,7 +402,7 @@ do_install() {
     echo "  Store name   : ${STORE_NAME:-default (rename it in the admin panel)}"
     echo "  Proxy mode   : $([ "$ext" = true ] && echo 'external (loopback ports 18080/18081/18000)' || echo 'bundled Caddy (automatic TLS)')"
     echo
-    if [ "$NONINTERACTIVE" != 1 ]; then confirm "Start the installation?" y || return 0; fi
+    if [ "$NONINTERACTIVE" != 1 ]; then confirm "Start the installation?" y || { UI_CANCELLED=1; return 0; }; fi
   fi
 
   [ -x "$APP_DIR/scripts/install_server.sh" ] || chmod +x "$APP_DIR/scripts/install_server.sh"
@@ -440,12 +429,13 @@ do_install() {
   return $rc
 }
 
-# ---------------------------------------------------------------- 2) Update
+# ---------------------------------------------------------------- update
 do_update() {
   installed || { err "Not installed yet."; return 1; }
   if install_lock_held; then err "An installation is running right now; wait for it (tail -f $MELORIN_LOG_FILE)."; return 1; fi
-  local before after target
+  local before after target head_before back
   before="$(git rev-parse --short HEAD 2>/dev/null)"
+  head_before="$(git rev-parse HEAD 2>/dev/null)"
   git config core.fileMode false   # heals installs made before get.sh set it: chmod +x must not make the tree "dirty"
   info "Fetching..."
   retry 3 5 git fetch --quiet --tags --prune origin || { err "git fetch failed (network?)"; return 1; }
@@ -463,6 +453,8 @@ do_update() {
   git -c advice.detachedHead=false checkout --quiet --detach "$target" \
     || { err "Checkout failed - there are local edits to tracked files in $APP_DIR."; return 1; }
   after="$(git rev-parse --short HEAD)"
+  ver_mark_unfinished "$head_before" "$(git rev-parse HEAD)" || warn "Could not write var/update-unfinished."
+  back="$(ver_unfinished)" || back="$head_before"   # the code the containers ran before the first attempt
   chmod +x melorin.sh scripts/*.sh 2>/dev/null || true
   if [ "$before" = "$after" ]; then info "Already at $after; rebuilding anyway."; else info "Updating $before -> $after"; fi
   ( umask 077; mkdir -p var; cp -p .env var/env.before-update )
@@ -488,77 +480,77 @@ do_update() {
     local brc=0
     bk_backup_now pre-update || brc=$?   # 3 = the local backup is complete, only the off-site copy failed
     [ "$brc" = 0 ] || [ "$brc" = 3 ] \
-      || { err "Pre-update backup failed - nothing was migrated. Fix the backup (menu: status) or set MELORIN_SKIP_PRE_UPDATE_BACKUP=1."; return 1; }
+      || { err "Pre-update backup failed - nothing was migrated. Fix the backup (melorin status) or set MELORIN_SKIP_PRE_UPDATE_BACKUP=1."; return 1; }
+    # shellcheck disable=SC2034  # read by the menu: may it tell the operator there is a fresh restore point?
+    UPDATE_BACKUP_TAKEN=1
   fi
-  compose run -T --rm api alembic upgrade head </dev/null || { err "Migration failed - services were NOT restarted. Roll back the code with: git checkout --detach $before"; return 1; }
+  compose run -T --rm api alembic upgrade head </dev/null || { err "Migration failed - services were NOT restarted. Roll back the code with: git checkout --detach ${back:0:9}"; return 1; }
   bk_up_all --remove-orphans             || { err "Could not start the services."; return 1; }
   ver_remember "$target" || warn "Could not record the new version in var/install-mode."
+  ver_finished
   ok "Updated to $(ver_current). Your .env was kept (copy: var/env.before-update)."
-  if [ "$before" != "$after" ]; then info "If this menu changed, close it and run 'melorin' again."; fi
   return 0
 }
 
-# ---------------------------------------------------------------- 3) Edit .env
+# ---------------------------------------------------------------- settings (.env); the screen is in lib/menu.sh
 apply_env() {
   if confirm "Apply now (recreate containers)?" y; then
-    bk_locked bk_up_all --force-recreate && ok "Applied." || err "Apply failed; see: compose logs"
+    if bk_locked bk_up_all --force-recreate; then ok "Applied."; else err "Apply failed; see: melorin logs"; return 1; fi
   else
-    warn "Not applied yet. Run menu 5 -> restart to apply."
+    warn "Not applied yet. Apply later: menu Services -> Start / apply."
   fi
 }
 set_cors() { env_set MELORIN_CORS_ORIGINS "[\"https://$(env_get MELORIN_DOMAIN)\",\"https://$(env_get MELORIN_ADMIN_DOMAIN)\"]"; }
 
-edit_env() {
-  installed || { err "Not installed yet."; return 1; }
-  while true; do
-    banner
-    cat <<EOF
-  ${CB}Edit .env${C0}
-   1) Bot token
-   2) Store domain   ($(env_get MELORIN_DOMAIN))
-   3) Admin domain   ($(env_get MELORIN_ADMIN_DOMAIN))
-   4) Open .env in an editor
-   5) Admin Telegram ID   ($(env_get MELORIN_BOOTSTRAP_ADMIN_TELEGRAM_ID))
-   0) Back
-EOF
-    read -r -p "Select: " c || return 0
-    case "$c" in
-      1) ask_token
-         if [ -z "$REPLY_TOKEN" ]; then warn "Nothing changed."; else
-           local u; u="$(bot_username "$REPLY_TOKEN")"
-           [ -n "$u" ] && ok "Token verified: $u" || warn "Could not verify the token with Telegram."
-           # Keep the alert receiver on the same bot unless the operator configured a different alert bot on purpose (T05).
-           local oldtok; oldtok="$(env_get MELORIN_MAIN_BOT_TOKEN)"
-           if [ -z "$(env_get ALERT_TELEGRAM_BOT_TOKEN)" ] || [ "$(env_get ALERT_TELEGRAM_BOT_TOKEN)" = "$oldtok" ]; then
-             env_set ALERT_TELEGRAM_BOT_TOKEN "$REPLY_TOKEN"
-           fi
-           env_set MELORIN_TELEGRAM_TOKEN "$REPLY_TOKEN"; env_set MELORIN_MAIN_BOT_TOKEN "$REPLY_TOKEN"
-           REPLY_TOKEN=""; ok "Saved."; apply_env
-         fi; pause ;;
-      2) ask_domain "New store domain"
-         write_domain store "$REPLY_DOMAIN"; check_dns "$REPLY_DOMAIN"; apply_env; pause ;;
-      3) ask_domain "New admin domain"
-         write_domain admin "$REPLY_DOMAIN"; check_dns "$REPLY_DOMAIN"; apply_env; pause ;;
-      4) local ed="${EDITOR:-}"; [ -z "$ed" ] && for ed in nano vi; do command -v "$ed" >/dev/null && break; done
-         "$ed" "$ENV_FILE_PATH"; chmod 600 "$ENV_FILE_PATH"; apply_env; pause ;;
-      5) ask_admin_tg "New"
-         if [ -z "$REPLY_TG" ]; then warn "Nothing changed."; else
-           # Linked in the database (the running API is used: no restart needed) and remembered in .env for repair runs.
-           if compose exec -T api python -m melorin.cli set-admin-telegram "$(env_get MELORIN_BOOTSTRAP_ADMIN_EMAIL)" "$REPLY_TG"; then
-             local oldtg; oldtg="$(env_get MELORIN_BOOTSTRAP_ADMIN_TELEGRAM_ID)"
-             if [ -z "$(env_get ALERT_TELEGRAM_CHAT_ID)" ] || [ "$(env_get ALERT_TELEGRAM_CHAT_ID)" = "$oldtg" ]; then
-               env_set ALERT_TELEGRAM_CHAT_ID "$REPLY_TG"   # T05: alerts follow the admin ID unless set separately
-             fi
-             env_set MELORIN_BOOTSTRAP_ADMIN_TELEGRAM_ID "$REPLY_TG"; ok "Saved. Open the main bot once and press Start."
-           else err "Could not link the Telegram ID (is the stack running? see the message above)."; fi
-         fi; pause ;;
-      0|"") return 0 ;;
-      *) warn "Invalid choice." ;;
-    esac
-  done
+set_bot_token() {
+  ask_token "New bot token from @BotFather (hidden, Enter cancels): " || return 0
+  if [ -z "$REPLY_TOKEN" ]; then UI_CANCELLED=1; info "Nothing was changed."; return 0; fi
+  local u oldtok
+  u="$(bot_username "$REPLY_TOKEN")"
+  if [ -n "$u" ]; then ok "Token verified: $u"; else warn "Could not verify the token with Telegram."; fi
+  # Keep the alert receiver on the same bot unless the operator configured a different alert bot on purpose (T05).
+  oldtok="$(env_get MELORIN_MAIN_BOT_TOKEN)"
+  if [ -z "$(env_get ALERT_TELEGRAM_BOT_TOKEN)" ] || [ "$(env_get ALERT_TELEGRAM_BOT_TOKEN)" = "$oldtok" ]; then
+    env_set ALERT_TELEGRAM_BOT_TOKEN "$REPLY_TOKEN"
+  fi
+  env_set MELORIN_TELEGRAM_TOKEN "$REPLY_TOKEN"; env_set MELORIN_MAIN_BOT_TOKEN "$REPLY_TOKEN"
+  REPLY_TOKEN=""; ok "Saved."; apply_env
 }
 
-# ---------------------------------------------------------------- 4) Web panel
+set_domain() { # set_domain store|admin
+  local other=MELORIN_ADMIN_DOMAIN
+  [ "$1" = store ] || other=MELORIN_DOMAIN
+  ask_domain "New $1 domain (Enter cancels)" optional || return 0
+  [ "$REPLY_DOMAIN" != "$(env_get "$other")" ] || { err "The store and the admin panel need different domains."; return 1; }
+  check_dns "$REPLY_DOMAIN" || { UI_CANCELLED=1; info "Nothing was changed."; return 0; }   # asked before anything is written
+  write_domain "$1" "$REPLY_DOMAIN" || return 1
+  apply_env
+}
+
+edit_env_file() {
+  local ed="${EDITOR:-}" before
+  [ -z "$ed" ] && for ed in nano vi; do command -v "$ed" >/dev/null && break; done
+  before="$(cksum <"$ENV_FILE_PATH")"
+  "$ed" "$ENV_FILE_PATH" || { err "The editor '$ed' did not finish normally."; return 1; }
+  chmod 600 "$ENV_FILE_PATH"
+  if [ "$(cksum <"$ENV_FILE_PATH")" = "$before" ]; then info "The file was not changed."; return 0; fi
+  apply_env
+}
+
+set_admin_tg() {
+  ask_admin_tg "New" || return 0
+  if [ -z "$REPLY_TG" ]; then UI_CANCELLED=1; info "Nothing was changed."; return 0; fi
+  # Linked in the database (the running API is used: no restart needed) and remembered in .env for repair runs.
+  compose exec -T api python -m melorin.cli set-admin-telegram "$(env_get MELORIN_BOOTSTRAP_ADMIN_EMAIL)" "$REPLY_TG" \
+    || { err "Could not link the Telegram ID (is the stack running? see the message above)."; return 1; }
+  local oldtg; oldtg="$(env_get MELORIN_BOOTSTRAP_ADMIN_TELEGRAM_ID)"
+  if [ -z "$(env_get ALERT_TELEGRAM_CHAT_ID)" ] || [ "$(env_get ALERT_TELEGRAM_CHAT_ID)" = "$oldtg" ]; then
+    env_set ALERT_TELEGRAM_CHAT_ID "$REPLY_TG"   # T05: alerts follow the admin ID unless set separately
+  fi
+  env_set MELORIN_BOOTSTRAP_ADMIN_TELEGRAM_ID "$REPLY_TG"; ok "Saved. Open the main bot once and press Start."
+}
+
+# ---------------------------------------------------------------- web panel
 health_check() {
   compose exec -T api python - <<'PY'
 import json, os, urllib.error, urllib.request
@@ -573,70 +565,29 @@ print(json.dumps(json.loads(body), indent=2))
 PY
 }
 
-web_panel() {
-  installed || { err "Not installed yet."; return 1; }
-  while true; do
-    banner
-    cat <<EOF
-  ${CB}Web panel${C0}
-   Store : https://$(env_get MELORIN_DOMAIN)
-   Admin : https://$(env_get MELORIN_ADMIN_DOMAIN)
-   Login : $(env_get MELORIN_BOOTSTRAP_ADMIN_EMAIL)
-
-   1) Health check (database / redis / worker)
-   2) Reset admin password
-   3) Disable admin IP allowlist (if you locked yourself out)
-   0) Back
-EOF
-    read -r -p "Select: " c || return 0
-    case "$c" in
-      1) health_check; pause ;;
-      2) local pw; pw="$(openssl rand -base64 36 | tr -d '/+=\n' | head -c 32)"
-         echo "A strong password (min 24 chars) is required. Suggested one - copy it now:"
-         echo "  ${CB}${pw}${C0}"
-         echo "Paste it (or your own) at the hidden prompts below. The existing TOTP stays unchanged."
-         compose exec api python -m melorin.cli reset-admin-password "$(env_get MELORIN_BOOTSTRAP_ADMIN_EMAIL)"
-         pw=""; pause ;;
-      3) compose exec -T api python -m melorin.cli disable-admin-ip-allowlist; pause ;;
-      0|"") return 0 ;;
-      *) warn "Invalid choice." ;;
-    esac
-  done
+reset_admin_password() {
+  local pw; pw="$(openssl rand -base64 36 | tr -d '/+=\n' | head -c 32)"
+  echo "A strong password (min 24 chars) is required. Suggested one - copy it now:"
+  echo "  ${CB}${pw}${C0}"
+  echo "Paste it (or your own) at the hidden prompts below. The existing TOTP stays unchanged."
+  pw=""
+  compose exec api python -m melorin.cli reset-admin-password "$(env_get MELORIN_BOOTSTRAP_ADMIN_EMAIL)"
 }
 
-# ---------------------------------------------------------------- 5) Service
-service_menu() {
-  installed || { err "Not installed yet."; return 1; }
-  while true; do
-    banner
-    cat <<EOF
-  ${CB}Service${C0}
-   1) Status of containers
-   2) Start
-   3) Stop
-   4) Restart all
-   5) Restart one service
-   6) Logs (Ctrl-C to leave)
-   0) Back
-EOF
-    read -r -p "Select: " c || return 0
-    case "$c" in
-      1) compose ps; pause ;;
-      2) bk_locked bk_up_all && ok "Started."; pause ;;
-      3) confirm "Stop all services (the store goes offline)?" n && compose stop && ok "Stopped."; pause ;;
-      4) bk_locked bk_restart && ok "Restarted."; pause ;;
-      5|6) local svc
-         echo "Services: $(compose config --services 2>/dev/null | tr '\n' ' ')"
-         read -r -p "Service name (Enter = all): " svc || svc=""
-         if [ "$c" = 5 ]; then bk_locked bk_restart "$svc" && ok "Restarted."; pause
-         else compose logs --tail=150 -f ${svc:+"$svc"}; fi ;;
-      0|"") return 0 ;;
-      *) warn "Invalid choice." ;;
-    esac
-  done
+disable_ip_allowlist() {
+  echo "After this, the admin panel sign-in can be reached from any IP address."
+  confirm "Disable the admin IP allowlist?" n || { UI_CANCELLED=1; info "Nothing was changed."; return 0; }
+  compose exec -T api python -m melorin.cli disable-admin-ip-allowlist
 }
 
-# ---------------------------------------------------------------- 6) Status
+# ---------------------------------------------------------------- status
+# one line per service: plain `compose ps` prints image digests and commands and wraps into an unreadable block
+ps_table() {
+  local cols='table {{.Service}}\t{{.State}}\t{{.Status}}'
+  ui_size
+  [ "$UI_COLS" -ge 60 ] || cols='table {{.Service}}\t{{.Status}}'   # a phone: "Up 2 hours (healthy)" already says the state
+  compose ps --format "$cols" 2>/dev/null || compose ps
+}
 do_status() {
   installed || { err "Not installed yet."; return 1; }
   local dom adm tok u code
@@ -649,7 +600,7 @@ do_status() {
   if [ -n "$tok" ]; then u="$(bot_username "$tok")"; echo "  Bot       : ${u:-token set (could not reach Telegram)}"; else echo "  Bot       : ${CY}token NOT set${C0}"; fi
   bk_pause_banner
   echo
-  compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' 2>/dev/null || compose ps
+  ps_table
   echo
   local ready; ready="$(health_check 2>/dev/null)" || ready=""
   echo "  API ready :"
@@ -672,7 +623,7 @@ do_status() {
   [ -f /etc/cron.d/melorin-ops-watch ] && echo "  Recorder  : active (var/ops-log.md)" || warn "Change recorder not installed"
 }
 
-# ---------------------------------------------------------------- 7) Uninstall
+# ---------------------------------------------------------------- uninstall
 do_uninstall() {
   # APP_DIR comes from the location of this script: refuse anything that is not clearly a Melorin checkout.
   case "$APP_DIR" in
@@ -690,8 +641,7 @@ do_uninstall() {
   echo "Docker itself is not removed."
   echo
   warn "Copy $APP_DIR/secrets/backup/age-identity.txt and any backups you need BEFORE continuing (melorin backup key shows how)."
-  local a; read -r -p "Type DELETE to confirm: " a || return 0
-  [ "$a" = "DELETE" ] || { info "Cancelled."; return 0; }
+  ui_type_to_confirm DELETE || return 0
   if installed; then
     local pj; pj="$(compose config --format json 2>/dev/null | sed -n 's/^  "name": "\([^"]*\)".*/\1/p' | head -1)"; pj="${pj:-$(basename "$APP_DIR")}"
     compose down --rmi local --remove-orphans || warn "compose down reported errors."
@@ -705,7 +655,7 @@ do_uninstall() {
   exit 0
 }
 
-# ---------------------------------------------------------------- 8) Doctor
+# ---------------------------------------------------------------- doctor
 # Read-only: tells what would stop (or already stops) Melorin from working. Exit code = number of FAIL lines.
 do_doctor() {
   PF_FAIL=0; PF_WARN=0
@@ -715,7 +665,8 @@ do_doctor() {
   echo; echo "${CB}Network${C0}"; preflight_network
   if installed; then
     echo; echo "${CB}This installation${C0}"
-    pf_ok "Version $(ver_line)"
+    if ver_unfinished >/dev/null; then pf_warn "Version $(ver_line): the containers may still run the previous code"
+    else pf_ok "Version $(ver_line)"; fi
     local k mode dom adm
     for k in MELORIN_DOMAIN MELORIN_ADMIN_DOMAIN MELORIN_JWT_SECRET MELORIN_ENCRYPTION_KEY POSTGRES_PASSWORD MELORIN_DATABASE_URL \
              MELORIN_BOT_SERVICE_SECRET MELORIN_MAIN_BOT_SECRET MELORIN_RESELLER_BOT_SECRET MELORIN_METRICS_TOKEN MELORIN_HEALTH_TOKEN; do
@@ -723,11 +674,11 @@ do_doctor() {
     done
     mode="$(stat -c %a "$ENV_FILE_PATH" 2>/dev/null)"
     if [ "$mode" = 600 ]; then pf_ok ".env permissions 600"; else pf_warn ".env permissions are $mode (should be 600): chmod 600 $ENV_FILE_PATH"; fi
-    [ -n "$(env_get MELORIN_TELEGRAM_TOKEN)" ] && pf_ok "Telegram bot token is set" || pf_warn "Telegram bot token is not set (menu 3 -> Bot token)"
+    [ -n "$(env_get MELORIN_TELEGRAM_TOKEN)" ] && pf_ok "Telegram bot token is set" || pf_warn "Telegram bot token is not set (menu: Settings -> Bot token)"
     case "$(bk_key_state)" in
       saved) pf_ok "Backup key present and your off-server copy is confirmed" ;;
       removed) pf_ok "Backup key is kept off this server (removed on purpose)" ;;
-      unconfirmed) pf_warn "Backup key is on this server and not confirmed saved elsewhere: run melorin backup key" ;;
+      unconfirmed) pf_warn "Backup key: no off-server copy confirmed."; echo "         Run: melorin backup key" ;;
       stale) pf_warn "Backup key changed since you saved it: copy it again (melorin backup key)" ;;
       *) pf_warn "Backup key secrets/backup/age-identity.txt is missing: without it no backup can be restored (melorin backup key)" ;;
     esac
@@ -759,76 +710,40 @@ do_doctor() {
 usage() {
   cat <<'EOF'
 melorin - manage this Melorin server
-  melorin                       the interactive menu (needs a terminal)
-  melorin install [options]     install; with --domain/--admin-domain/--email/--yes it asks nothing (melorin install --help)
-  melorin update [--latest]     newest release: back up, migrate, restart (.env is kept); --latest drops a pin
-  melorin version               the installed version and whether a newer release exists
+
+  melorin                       the menu: arrows or j/k and Enter, or the key
+                                shown; q or Esc goes back (needs a terminal)
+
+Overview
   melorin status                health summary
-  melorin doctor                read-only check of this server and this installation
-  melorin panel                 web panel URLs, health, admin password reset
-  melorin backup [now|list|verify|prune|pin|unpin|download|key]   encrypted backups (melorin backup help)
-  melorin restore [NAME|latest] [--from FILE] [--identity FILE] [--yes]   put a backup back (checks first, rolls back on failure)
-  melorin resume                start the Telegram bots and background jobs after 'restore --start-paused'
-  melorin export                on the OLD server: one encrypted transfer file (backup + key + settings)
-  melorin move [FILE|root@OLD]  on the NEW server: bring it over; installs first when needed (melorin move --help)
-  melorin domain [show|set]     change the store / admin domain without the menu (melorin domain help)
-  melorin restart | logs [service]
+  melorin logs [SERVICE]        follow what the services print (Ctrl-C stops)
+  melorin version               installed version, and is there a newer one?
+  melorin doctor                find problems; changes nothing
+
+Manage
+  melorin install [options]     install or repair (melorin install --help);
+                                with --domain/--admin-domain/--email/--yes it
+                                asks nothing
+  melorin apply                 start the services; applies .env changes
+  melorin restart [SERVICE]     restart all services or one (keeps the old .env)
+  melorin domain [show|set]     store / admin domain (melorin domain help)
+  melorin panel                 web panel: addresses, health, password reset
+
+Protect and move
+  melorin update [--latest]     back up, migrate, restart; --latest drops a pin
+  melorin backup [now|list|verify|prune|pin|unpin|download|key]
+                                encrypted backups (melorin backup help)
+  melorin restore [NAME|latest] [--from FILE] [--identity FILE] [--yes]
+                                put a backup back; rolls back if it fails
+  melorin resume                start bots and jobs after restore --start-paused
+  melorin export                on the OLD server: one encrypted transfer file
+  melorin move [FILE|root@OLD]  on the NEW server: bring it over (move --help)
+
+Menu display: MELORIN_PLAIN=1 (numbered list), NO_COLOR=1, MELORIN_ASCII=1
 EOF
 }
 
-# ---------------------------------------------------------------- menu
-MENU_RELOAD=0
-menu_update() {
-  installed || { err "Not installed yet."; return 1; }
-  local cur latest base
-  latest="$(ver_latest refresh)"; cur="$(ver_current)"; base="$(ver_base)"
-  echo "  Installed : $cur"
-  echo "  Available : ${latest:-unknown (could not reach the repository)}"
-  [ "$PINNED" != 1 ] || echo "  Pinned to : $REPO_REF  (to follow releases again: melorin update --latest)"
-  if [ "$PINNED" != 1 ] && [ -n "$latest" ] && [ -n "$base" ] && ! ver_newer "$latest" "$base"; then
-    confirm "Nothing newer to install. Rebuild the current version anyway?" n || return 0
-  else
-    confirm "Update now (a backup is taken first)?" y || return 0
-  fi
-  bk_locked do_update && MENU_RELOAD=1
-}
-main_menu() {
-  while true; do
-    banner
-    cat <<EOF
-   ${CB}1${C0}) Install      first-time setup (domains, e-mail, bot token)
-   ${CB}2${C0}) Update       newest release, migrate, restart (.env kept)
-   ${CB}3${C0}) Edit .env    bot token / domains / editor
-   ${CB}4${C0}) Web panel    URLs, health, admin password reset
-   ${CB}5${C0}) Service      status / start / stop / restart / logs
-   ${CB}6${C0}) Status       health summary
-   ${CB}7${C0}) Uninstall    remove everything
-   ${CB}8${C0}) Doctor       check this server / find problems
-   ${CB}9${C0}) Backups      back up now / list / verify / restore
-  ${CB}10${C0}) Move here    bring your Melorin from another server
-  ${CB}11${C0}) Move away    make the transfer file for a new server
-   ${CB}0${C0}) Exit
-EOF
-    read -r -p "Select: " c || exit 0
-    case "$c" in
-      1) do_install; pause ;;
-      2) menu_update; pause
-         # the files on disk changed: start the new menu
-         if [ "$MENU_RELOAD" = 1 ]; then unset MELORIN_REPO_REF; exec bash "$SELF"; fi ;;
-      3) edit_env ;;
-      4) web_panel ;;
-      5) service_menu ;;
-      6) do_status; pause ;;
-      7) do_uninstall; pause ;;
-      8) do_doctor; pause ;;
-      9) backup_menu ;;
-      10) do_move; pause ;;
-      11) do_export; pause ;;
-      0|q|"") exit 0 ;;
-      *) warn "Invalid choice."; sleep 1 ;;
-    esac
-  done
-}
+needs_install() { installed || { err "Not installed yet."; exit 1; }; }
 
 cmd="${1:-menu}"; [ $# -gt 0 ] && shift
 case "$cmd" in
@@ -854,12 +769,13 @@ case "$cmd" in
   backup)  do_backup "$@"; exit $? ;;
   restore) do_restore "$@"; exit $? ;;
   panel)   web_panel ;;
-  restart) installed && bk_locked bk_restart ;;
+  apply)   needs_install; bk_locked bk_up_all ;;
+  restart) needs_install; bk_locked bk_restart "${1:-}" ;;
   resume)  do_resume "$@"; exit $? ;;
   domain)  do_domain "$@"; exit $? ;;
   export)  do_export "$@"; exit $? ;;
   move)    do_move "$@"; exit $? ;;
-  logs)    installed && compose logs --tail=150 -f ${1:+"$1"} ;;
+  logs)    needs_install; compose logs --tail=150 -f ${1:+"$1"} ;;
   help|-h|--help) usage ;;
   *) usage >&2
      echo >&2
