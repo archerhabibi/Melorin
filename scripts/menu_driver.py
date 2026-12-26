@@ -35,6 +35,7 @@ case "$*" in
   *"restore status"*) printf '{\\n  "phase": "none"\\n}\\n' ;;
   *"restore plan"*) printf '{\\n  "backup": "melorin-20261201T020000Z.mbk.age",\\n  "rows_total": 5\\n}\\n' ;;
   *"ps -a --format"*) cat /tmp/states 2>/dev/null ;;
+  *"melorin.backup list"*) cat /tmp/list 2>/dev/null ;;
   *"exec -T backup sh -c"*) cat /tmp/backups 2>/dev/null ;;
   *"config --format json"*) printf '{\\n  "name": "melorin"\\n}\\n' ;;
   *"exec -T api python -") cat >/dev/null; printf 'HTTP 200\\n{"database": "ok", "redis": "ok"}\\n' ;;
@@ -108,7 +109,7 @@ def setup():
 
 
 def reset(installed=True, running=("api", "worker", "caddy")):
-    for p in (CALLS, f"{APP}/.env", "/tmp/backups", "/tmp/fail", "/tmp/follow", f"{APP}/secrets/backup/age-identity.txt"):
+    for p in (CALLS, f"{APP}/.env", "/tmp/backups", "/tmp/list", "/tmp/fail", "/tmp/follow", f"{APP}/secrets/backup/age-identity.txt"):
         if os.path.exists(p):
             os.remove(p)
     shutil.rmtree(f"{APP}/var", ignore_errors=True)
@@ -594,6 +595,40 @@ def backups_screen_shows_age_and_key_state_and_runs_its_actions():
     assert "melorin.backup list" in calls(), calls()
     pick(t, "\r", BACKUPS)
     back_home(t)
+
+
+@test
+def backup_list_folds_on_a_narrow_terminal_only():
+    row = "melorin-20261201T020000Z.mbk.age  2026-12-01 02:00Z  pre-restore  300.3 KiB  rev=0004_store_logos  pinned"
+    for cols in (80, 50):
+        reset()
+        put("/tmp/list", row + "\n")
+        t = menu(cols=cols)
+        pick(t, "7", r"q back")
+        s = pick(t, "2", r"Press Enter")
+        shown = [x for x in s.split("\n") if "melorin-" in x or "2026-12-01" in x or "rev=" in x]
+        assert "melorin-20261201T020000Z.mbk.age\n" in s and "rev=0004_store_logos pinned" in s, (cols, s)
+        assert max(map(len, shown)) < cols, (cols, shown)
+        pick(t, "\r", r"q back")
+        pick(t, "q", r"q quit")
+        quit_menu(t)
+    # a pipe (scripts, grep) still gets the engine's own one line per backup
+    out = subprocess.run(["bash", f"{APP}/melorin.sh", "backup", "list"], capture_output=True, text=True, timeout=30,
+                         env={**os.environ, "PATH": "/tmp/bin:" + os.environ["PATH"]}, start_new_session=True)
+    assert out.returncode == 0 and row in out.stdout, (out.returncode, out.stdout, out.stderr)
+
+
+@test
+def containers_table_drops_a_column_on_a_phone():
+    for cols, fmt in ((80, r"table {{.Service}}\t{{.State}}\t{{.Status}}"), (50, r"table {{.Service}}\t{{.Status}}")):
+        reset()
+        t = menu(cols=cols)
+        pick(t, "3", r"Repair[\s\S]*q back")
+        pick(t, "1", r"Press Enter")
+        assert f"ps --format {fmt}\n" in calls(), (cols, calls())
+        pick(t, "\r", r"Repair[\s\S]*q back")
+        pick(t, "q", r"q quit")
+        quit_menu(t)
 
 
 @test

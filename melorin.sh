@@ -582,7 +582,12 @@ disable_ip_allowlist() {
 
 # ---------------------------------------------------------------- status
 # one line per service: plain `compose ps` prints image digests and commands and wraps into an unreadable block
-ps_table() { compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' 2>/dev/null || compose ps; }
+ps_table() {
+  local cols='table {{.Service}}\t{{.State}}\t{{.Status}}'
+  ui_size
+  [ "$UI_COLS" -ge 60 ] || cols='table {{.Service}}\t{{.Status}}'   # a phone: "Up 2 hours (healthy)" already says the state
+  compose ps --format "$cols" 2>/dev/null || compose ps
+}
 do_status() {
   installed || { err "Not installed yet."; return 1; }
   local dom adm tok u code
@@ -673,7 +678,7 @@ do_doctor() {
     case "$(bk_key_state)" in
       saved) pf_ok "Backup key present and your off-server copy is confirmed" ;;
       removed) pf_ok "Backup key is kept off this server (removed on purpose)" ;;
-      unconfirmed) pf_warn "Backup key is on this server and not confirmed saved elsewhere: run melorin backup key" ;;
+      unconfirmed) pf_warn "Backup key: no off-server copy confirmed."; echo "         Run: melorin backup key" ;;
       stale) pf_warn "Backup key changed since you saved it: copy it again (melorin backup key)" ;;
       *) pf_warn "Backup key secrets/backup/age-identity.txt is missing: without it no backup can be restored (melorin backup key)" ;;
     esac

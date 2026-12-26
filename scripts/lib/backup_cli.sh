@@ -161,12 +161,28 @@ melorin move [FILE.kit|root@OLD]   on the NEW server: bring it over (installs fi
 HELP
 }
 
+bk_list() { # a row is ~100 columns: on a narrower terminal the details go under the name. A pipe gets the engine's own lines.
+  local cols=""
+  [ ! -t 1 ] || read -r _ cols < <(stty size 2>/dev/null) || true
+  if ! [[ "$cols" =~ ^[1-9][0-9]*$ ]] || [ "$cols" -ge 100 ]; then bk_engine list; return; fi
+  bk_engine list | awk -v w="$cols" '
+    $1 ~ /^melorin-.*\.mbk\.age$/ && NF >= 7 {
+      print $1
+      head = "    " $2 " " $3 "  " $4 "  " $5 " " $6
+      tail = $7
+      for (i = 8; i <= NF; i++) tail = tail " " $i
+      if (length(head) + 2 + length(tail) < w) print head "  " tail; else { print head; print "    " tail }
+      next
+    }
+    { print }'
+}
+
 do_backup() {
   installed || { err "Not installed yet."; return 1; }
   local sub="${1:-now}"; [ $# -gt 0 ] && shift
   case "$sub" in
     now) info "Creating a backup (this can take a while for a big database)..."; bk_backup_now manual "$*" && bk_key_reminder ;;
-    list) bk_engine list ;;
+    list) bk_list ;;
     prune) bk_engine prune "$@" ;;
     pin|unpin) [ $# -ge 1 ] || { err "usage: melorin backup $sub NAME"; return 2; }; bk_engine "$sub" "$1" ;;
     verify) bk_verify "$@" ;;
@@ -262,7 +278,7 @@ bk_scp_hint() { # the command the operator runs ON THEIR COMPUTER to fetch the k
 bk_key_status_line() { # one line for `melorin status`
   case "$(bk_key_state)" in
     saved) echo "  Backup key: on this server; your off-server copy was confirmed on $(bk_key_mark saved_at | cut -c1-10)" ;;
-    unconfirmed) warn "Backup key: on this server and NOT yet confirmed saved elsewhere - run: melorin backup key" ;;
+    unconfirmed) warn "Backup key: NOT yet confirmed off-server."; warn "Run: melorin backup key" ;;
     stale) warn "Backup key: the file changed since you saved it - copy it again: melorin backup key" ;;
     removed) echo "  Backup key: not on this server (removed on purpose on $(bk_key_mark removed_at | cut -c1-10)); restore needs your copy" ;;
     *) warn "Backup key missing (secrets/backup/age-identity.txt): without it no backup can be restored. Run: melorin backup key" ;;
@@ -270,7 +286,10 @@ bk_key_status_line() { # one line for `melorin status`
 }
 bk_key_reminder() { # after a backup: say so while nobody has shown that the key exists off this server
   case "$(bk_key_state)" in
-    unconfirmed|stale) warn "Your backup key is not confirmed to be saved OFF this server: this backup cannot be opened without it. Run: melorin backup key" ;;
+    unconfirmed|stale)
+      warn "No copy of your backup key OFF this server"
+      warn "is confirmed: without it this backup is lost."
+      warn "Run: melorin backup key" ;;
   esac
   return 0
 }
