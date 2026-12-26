@@ -13,14 +13,16 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from melorin.domain.order_state import VpnStatus
+from melorin.domain.order_state import ReservationStatus, VpnStatus
 from melorin.domain.panel_health import SELLABLE_STATES
 from melorin.kernel.models.bundles import BundleDestination
-from melorin.kernel.models.vpn import Destination, Panel, VpnAccount
+from melorin.kernel.models.orders import Order
+from melorin.kernel.models.vpn import Destination, DestinationReservation, Panel
 from melorin.modules.panel_integrations.adapters import providers
+from melorin.modules.panel_integrations.capacity import active_counts, effective_load, held_counts
 from melorin.modules.panel_integrations.targets import normalize_target, validate_target
 
-LOAD_STATUSES = (VpnStatus.ACTIVE, VpnStatus.PROVISIONING)  # one definition of "load" for every count
+LOAD_STATUSES = (VpnStatus.ACTIVE, VpnStatus.PROVISIONING)  # an account in one of these may exist on its panel
 
 
 @dataclasses.dataclass(frozen=True)
@@ -51,8 +53,8 @@ class Candidate:
     destination_reason: str | None = None
 
 
-def reject_reason(c: Candidate, *, is_test: bool, selected_destination_id: uuid.UUID | None = None) -> str | None:
-    """Why ``c`` cannot take a new account, or None when it can."""
+def unready_reason(c: Candidate) -> str | None:
+    """Why no account can be created on ``c`` now, whoever paid: state of the destination and its panel only."""
     if not c.destination_enabled:
         return "مقصد غیرفعال است"
     if not c.panel_enabled:
@@ -67,6 +69,14 @@ def reject_reason(c: Candidate, *, is_test: bool, selected_destination_id: uuid.
         return "مقصد دیگر روی پنل وجود ندارد"
     if not c.destination_sellable:
         return f"مقصد روی پنل قابل فروش نیست: {c.destination_reason or 'سلامت مقصد تأیید نشده'}"
+    return None
+
+
+def reject_reason(c: Candidate, *, is_test: bool, selected_destination_id: uuid.UUID | None = None) -> str | None:
+    """Why ``c`` cannot take a new SALE, or None when it can."""
+    why = unready_reason(c)
+    if why:
+        return why
     if is_test and not c.allow_test:
         return "اکانت تست برای این مقصد مجاز نیست"
     if not c.member_enabled:
@@ -80,21 +90,31 @@ def reject_reason(c: Candidate, *, is_test: bool, selected_destination_id: uuid.
     return None
 
 
-async def active_counts(session: AsyncSession, destination_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
-    """Accounts that occupy a place, per destination, in one grouped query. Bundles never multiply this."""
-    if not destination_ids:
-        return {}
+async def bundle_held(session: AsyncSession, bundle_id: uuid.UUID) -> dict[uuid.UUID, int]:
+    """Sales of this bundle that are paid and not yet counted in ``sold_count``, per destination (test accounts never count)."""
     rows = await session.execute(
-        select(VpnAccount.destination_id, func.count())
-        .where(VpnAccount.destination_id.in_(destination_ids), VpnAccount.status.in_(LOAD_STATUSES))
-        .group_by(VpnAccount.destination_id)
+        select(DestinationReservation.destination_id, func.count())
+        .join(Order, Order.id == DestinationReservation.order_id)
+        .where(
+            DestinationReservation.bundle_id == bundle_id,
+            DestinationReservation.status == ReservationStatus.HELD,
+            Order.kind != "test",
+        )
+        .group_by(DestinationReservation.destination_id)
     )
     return {did: int(n) for did, n in rows.all()}
 
 
-def _candidate(destination: Destination, panel: Panel, member: BundleDestination, active: int) -> Candidate:
-    from melorin.modules.panel_integrations.capacity import effective_load  # capacity_source=panel also counts outside users
-
+def candidate_of(
+    destination: Destination,
+    panel: Panel,
+    member: BundleDestination | None = None,
+    *,
+    accounts: int = 0,
+    held: int = 0,
+    bundle_held_here: int = 0,
+) -> Candidate:
+    """``member`` None: the destination on its own, for a place already paid for."""
     return Candidate(
         destination_id=destination.id,
         destination_name=destination.name,
@@ -105,12 +125,12 @@ def _candidate(destination: Destination, panel: Panel, member: BundleDestination
         panel_healthy=panel.health_status in SELLABLE_STATES,
         allow_test=bool(destination.allow_test),
         capacity=int(destination.capacity or 0),
-        active_on_destination=effective_load(destination, active),
-        member_enabled=bool(member.is_enabled),
-        member_sort=int(member.sort or 0),
-        member_sales_limit=member.sales_limit,
-        member_sold=int(member.sold_count or 0),
-        label=member.label,
+        active_on_destination=effective_load(destination, accounts, held),
+        member_enabled=bool(member.is_enabled) if member else True,
+        member_sort=int(member.sort or 0) if member else 0,
+        member_sales_limit=member.sales_limit if member else None,
+        member_sold=(int(member.sold_count or 0) + bundle_held_here) if member else 0,
+        label=member.label if member else None,
         last_assigned_at=destination.last_assigned_at,
         destination_created_at=destination.created_at,
         identity_missing=destination.target_type == "legacy" and bool(providers.target_kinds(panel.kind)),
@@ -124,19 +144,24 @@ def _candidate(destination: Destination, panel: Panel, member: BundleDestination
     )
 
 
-async def bundle_candidates(session: AsyncSession, bundle_id: uuid.UUID) -> list[Candidate]:
-    """Every destination of the bundle (eligible or not), in the bundle's own order."""
-    rows = (
-        await session.execute(
-            select(BundleDestination, Destination, Panel)
-            .join(Destination, Destination.id == BundleDestination.destination_id)
-            .join(Panel, Panel.id == Destination.panel_id)
-            .where(BundleDestination.bundle_id == bundle_id)
-            .order_by(BundleDestination.sort, Destination.created_at, Destination.id)
-        )
-    ).all()
-    counts = await active_counts(session, [d.id for _, d, _ in rows])
-    return [_candidate(d, p, m, counts.get(d.id, 0)) for m, d, p in rows]
+async def bundle_candidates(session: AsyncSession, bundle_id: uuid.UUID, *, fresh: bool = False) -> list[Candidate]:
+    """Every destination of the bundle (eligible or not), in the bundle's own order. ``fresh`` re-reads rows this session
+    already holds: required after taking their locks."""
+    query = (
+        select(BundleDestination, Destination, Panel)
+        .join(Destination, Destination.id == BundleDestination.destination_id)
+        .join(Panel, Panel.id == Destination.panel_id)
+        .where(BundleDestination.bundle_id == bundle_id)
+        .order_by(BundleDestination.sort, Destination.created_at, Destination.id)
+    )
+    rows = (await session.execute(query.execution_options(populate_existing=fresh))).all()
+    ids = [d.id for _, d, _ in rows]
+    accounts, held = await active_counts(session, ids), await held_counts(session, ids)
+    sold_here = await bundle_held(session, bundle_id)
+    return [
+        candidate_of(d, p, m, accounts=accounts.get(d.id, 0), held=held.get(d.id, 0), bundle_held_here=sold_here.get(d.id, 0))
+        for m, d, p in rows
+    ]
 
 
 def eligible(candidates: list[Candidate], *, is_test: bool = False) -> list[Candidate]:

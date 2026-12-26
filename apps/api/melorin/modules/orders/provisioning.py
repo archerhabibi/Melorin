@@ -6,7 +6,6 @@ import re
 import secrets
 import uuid
 
-from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,10 +19,10 @@ from melorin.modules.panel_integrations.adapters.base import AccountSpec, ErrorK
 from melorin.modules.panel_integrations.adapters.lifecycle import close_adapter
 from melorin.modules.panelops import panel_admins
 from melorin.modules.panel_integrations.adapters.registry import build_adapter, seed_adapter
-from melorin.modules.catalog.allocation import placement_snapshot, resolve_allocation
+from melorin.modules.catalog.allocation import fulfil_place, placement_snapshot, resolve_allocation
 from melorin.modules.vpn_accounts import notices, plans, renewal, sync
 from melorin.kernel.models.vpn import Panel, ProvisioningAttempt, Destination, VpnAccount
-from melorin.kernel.models.bundles import Bundle, BundleDestination
+from melorin.kernel.models.bundles import Bundle
 from melorin.domain.account_name import clean_custom_name
 
 log = logging.getLogger("melorin.provisioning")
@@ -38,21 +37,6 @@ async def _clear_panel_operation_journal(session: AsyncSession, order: Order) ->
     """
     await session.refresh(order, attribute_names=["panel_operation_state"])
     order.panel_operation_state = None
-
-
-async def _record_bundle_sale(session, order, destination_id):
-    if not order.bundle_id or order.kind in ("renewal", "test"):
-        return  # renewals reuse an account; test accounts never consume a group's sales quota
-    bundle = await session.get(Bundle, order.bundle_id, with_for_update=True)
-    if bundle:
-        bundle.sold_count += 1
-    member = await session.scalar(
-        select(BundleDestination)
-        .where(BundleDestination.bundle_id == order.bundle_id, BundleDestination.destination_id == destination_id)
-        .with_for_update()
-    )
-    if member:
-        member.sold_count += 1
 
 
 def username(order: Order) -> str:
@@ -421,7 +405,7 @@ async def _provision_with_adapter(
                 order.status, order.completed_at = OrderStatus.COMPLETED, utcnow()
                 order.last_error, order.needs_review = None, False
                 await _clear_panel_operation_journal(session, order)
-                await _record_bundle_sale(session, order, destination.id)
+                await fulfil_place(session, order, destination.id)
                 await events.emit(
                     session,
                     events.ORDER_COMPLETED,
@@ -467,7 +451,7 @@ async def _provision_with_adapter(
     order.vpn_account_id, order.status, order.completed_at = account.id, OrderStatus.COMPLETED, utcnow()
     order.last_error, order.needs_review = None, False
     await _clear_panel_operation_journal(session, order)
-    await _record_bundle_sale(session, order, destination.id)
+    await fulfil_place(session, order, destination.id)
     audit.record(
         session,
         "provisioning.completed",

@@ -9,11 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from melorin.core.db import utcnow
 from melorin.core.errors import AppError
 from melorin.kernel.models.stores import Store
-from melorin.modules.panel_integrations.adapters.base import ErrorKind, PanelError
-from melorin.kernel.models.vpn import Panel, ProvisioningAttempt, Destination, VpnAccount
+from melorin.kernel.models.vpn import Panel, Destination
 from melorin.kernel.models.bundles import Bundle, BundleProduct, StoreBundle
 from melorin.domain.account_name import clean_custom_name
-from melorin.modules.catalog.allocation.eligibility import LOAD_STATUSES, Candidate, bundle_candidates, eligible, reject_reason
+from melorin.modules.catalog.allocation.eligibility import Candidate, bundle_candidates, bundle_held, eligible, reject_reason
 from melorin.modules.catalog.allocation.offers import sellable_bundles
 from melorin.modules.panel_integrations.targets import effective_destination
 from melorin.domain.timeutil import aware as _aware
@@ -71,25 +70,29 @@ def select_allocation(
     return min(usable, key=key), reasons
 
 
-def group_policy_violation(group, *, store_access_enabled: bool | None, selected_destination_id: uuid.UUID | None) -> str | None:
+def group_policy_violation(
+    group, *, store_access_enabled: bool | None, selected_destination_id: uuid.UUID | None, held: int = 0, is_test: bool = False
+) -> str | None:
     """The one place that says whether a sales bundle may be used for an order. None = allowed.
 
-    ``store_access_enabled`` is None when the store has no explicit row for the group (= allowed).
+    ``store_access_enabled`` is None when the store has no explicit row for the group (= allowed). ``held`` counts
+    the bundle's paid sales still waiting for their account: they use up ``sales_limit`` too. A test account has no
+    destination picker, so a manual bundle does not require a choice for it: the system picks.
     """
     if group is None or not group.is_enabled:
         return "بسته فروش انتخاب‌شده فعال نیست."
-    if group.sales_limit is not None and group.sold_count >= group.sales_limit:
+    if group.sales_limit is not None and group.sold_count + held >= group.sales_limit:
         return "ظرفیت فروش این بسته تکمیل شده است."
     if store_access_enabled is False:
         return "این بسته برای فروشگاه فعال نیست."
-    if group.selection_mode == "manual" and not selected_destination_id:
+    if group.selection_mode == "manual" and not selected_destination_id and not is_test:
         return "برای این بسته باید مقصد انتخاب شود."
     if group.selection_mode == "automatic" and selected_destination_id:
         return "در بسته انتخاب خودکار، انتخاب مقصد مجاز نیست."
     return None
 
 
-async def _store_access_enabled(session: AsyncSession, store_id: uuid.UUID | None, group_id: uuid.UUID) -> bool | None:
+async def store_access_enabled(session: AsyncSession, store_id: uuid.UUID | None, group_id: uuid.UUID) -> bool | None:
     if not store_id:
         return None
     row = await session.scalar(select(StoreBundle).where(StoreBundle.store_id == store_id, StoreBundle.bundle_id == group_id))
@@ -143,7 +146,9 @@ async def resolve_order_group(
         selected_destination_id = usable[0].destination_id
     why = group_policy_violation(
         group,
-        store_access_enabled=await _store_access_enabled(session, store_id, group_id),
+        store_access_enabled=await store_access_enabled(session, store_id, group_id),
+        held=sum((await bundle_held(session, group_id)).values()),
+        is_test=is_test,
         # with nothing to choose from, "no destination" below is the true answer, not "choose one"
         selected_destination_id=selected_destination_id or (group_id if manual and not usable else None),
     )
@@ -184,87 +189,6 @@ def requested_account_name(group, account_name: str | None) -> str | None:
             422,
         )
     return name
-
-
-async def _load_destination(
-    session: AsyncSession, destination_id: uuid.UUID, panel_id: uuid.UUID, group: Bundle
-) -> tuple[Destination, Panel, Bundle]:
-    """Load the chosen destination and panel rows; a row that vanished mid-transaction is a retryable failure, not an AttributeError."""
-    destination = await session.get(Destination, destination_id)
-    panel = await session.get(Panel, panel_id)
-    if destination is None or panel is None:
-        raise PanelError(ErrorKind.TRANSIENT, "مقصد یا پنل انتخاب‌شده دیگر در دسترس نیست؛ تخصیص دوباره تلاش می‌شود.")
-    return destination, panel, group
-
-
-async def _pin_must_stay(session: AsyncSession, order) -> bool:
-    """True when the order may already have an account on its pinned destination, so it must NOT be moved.
-
-    A live account row, or an earlier attempt whose outcome was UNKNOWN (timeout: the panel may have created the user), means
-    a second account on another panel could be a duplicate. Only an order that provably never reached a panel may be re-placed.
-    """
-    live = await session.scalar(select(VpnAccount.id).where(VpnAccount.order_id == order.id, VpnAccount.status.in_(LOAD_STATUSES)).limit(1))
-    if live is not None:
-        return True
-    unknown = await session.scalar(
-        select(ProvisioningAttempt.id)
-        .where(ProvisioningAttempt.order_id == order.id, ProvisioningAttempt.error_kind == ErrorKind.UNKNOWN)
-        .limit(1)
-    )
-    return unknown is not None
-
-
-async def resolve_allocation(session: AsyncSession, order, product) -> tuple[Destination, Panel, Bundle | None]:
-    """Decide (destination, panel, group) for a NEW account. Raises PanelError(PERMANENT) with a reason when impossible.
-
-    Only NEW orders come here: a renewal keeps the account's own destination and never allocates (see provisioning).
-
-    * The bundle row is locked for the whole transaction, so two orders of one bundle are allocated one after the other
-      (PostgreSQL ``FOR UPDATE``; a no-op on SQLite where there is only one writer).
-    * The first allocation PINS the destination on the order (``destination_id``) and moves ``last_assigned_at`` once.
-      Every retry reuses the pin: no turn is wasted and no duplicate account appears on another panel.
-    """
-    group: Bundle | None = None
-    if not order.bundle_id:
-        raise PanelError(ErrorKind.PERMANENT, "سفارش بدون بسته فروش قابل ساخت نیست.")
-    group = await session.get(Bundle, order.bundle_id, with_for_update=True)
-    why = group_policy_violation(
-        group,
-        store_access_enabled=await _store_access_enabled(session, order.store_id, order.bundle_id),
-        selected_destination_id=order.selected_destination_id,
-    )
-    if why:
-        raise PanelError(ErrorKind.PERMANENT, why)
-    if group is None:  # group_policy_violation() already reports a missing bundle; this narrows the type
-        raise PanelError(ErrorKind.PERMANENT, "بسته فروش سفارش پیدا نشد.")
-    balancing = group.balancing if group.balancing in BALANCING_MODES else DEFAULT_BALANCING
-    candidates = await bundle_candidates(session, group.id)
-    if not candidates:
-        raise PanelError(ErrorKind.PERMANENT, "هیچ مقصد قابل فروشی در این بسته وجود ندارد.")
-    selected = order.selected_destination_id if group.selection_mode == "manual" else None
-    if selected is not None and not any(c.destination_id == selected for c in candidates):
-        raise PanelError(ErrorKind.PERMANENT, "مقصد انتخاب‌شده عضو این بسته نیست.")
-    is_test = order.kind == "test"
-
-    pinned_id = getattr(order, "destination_id", None)
-    if pinned_id is not None:
-        pinned = next((c for c in candidates if c.destination_id == pinned_id), None)
-        if pinned is not None:
-            still_ok = reject_reason(pinned, is_test=is_test, selected_destination_id=selected) is None
-            if still_ok or await _pin_must_stay(session, order):
-                return await _load_destination(session, pinned.destination_id, pinned.panel_id, group)
-        elif await _pin_must_stay(session, order):
-            raise PanelError(ErrorKind.TRANSIENT, "مقصد ثابت‌شده‌ی سفارش دیگر در بسته نیست و نباید جابه‌جا شود.")
-        # the pinned destination is unusable and provably unused: allocate again below (a fresh turn)
-
-    chosen, reasons = select_allocation(candidates, is_test=is_test, selected_destination_id=selected, balancing=balancing)
-    if chosen is None:
-        detail = "؛ ".join(reasons) if reasons else "هیچ مقصدی تعریف نشده است"
-        raise PanelError(ErrorKind.PERMANENT, f"no healthy compatible destination | {detail}")
-    destination, panel, group = await _load_destination(session, chosen.destination_id, chosen.panel_id, group)
-    order.destination_id = destination.id
-    destination.last_assigned_at = utcnow()
-    return destination, panel, group
 
 
 def placement_snapshot(*, order, group: Bundle | None, panel: Panel, destination: Destination, remote_ref: str | None) -> dict:

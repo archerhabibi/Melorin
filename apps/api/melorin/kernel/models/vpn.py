@@ -108,6 +108,18 @@ class Destination(IdMixin, TimestampMixin, Base):
     capacity_checked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class DestinationReservation(IdMixin, TimestampMixin, Base):
+    """The one place a paid NEW account holds on a destination until it exists (ADR-001). One row per order, written in the
+    transaction that takes the money; it has no expiry because payment is a synchronous wallet debit."""
+
+    __tablename__ = "destination_reservations"
+    __table_args__ = (Index("ix_destination_reservations_destination_id_status", "destination_id", "status"),)
+    order_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("orders.id", ondelete="CASCADE"), unique=True)
+    destination_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("destinations.id"))
+    bundle_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("bundles.id"), index=True)
+    status: Mapped[str] = mapped_column(String(10), default="held", server_default="held")  # held | consumed | released
+
+
 class VpnAccount(IdMixin, TimestampMixin, Base):
     __tablename__ = "vpn_accounts"
     # DB-001: per-panel account lists (sync, reconcile, panel operations) filter on panel_id + status.

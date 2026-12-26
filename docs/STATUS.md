@@ -6,12 +6,12 @@
 
 | Measurement | Value |
 |---|---|
-| Alembic head | `0008_bundle_destinations` |
-| Migrations | 8 |
-| ORM tables | 84 |
+| Alembic head | `0009_destination_reservations` |
+| Migrations | 9 |
+| ORM tables | 85 |
 | API operations | 472 |
 | API paths | 416 |
-| Test files / test functions (static count) | 357 / 3032 |
+| Test files / test functions (static count) | 359 / 3042 |
 | Coverage | not measured here (CI writes `apps/api/coverage.xml`; run `pytest --cov=melorin --cov-report=xml`) |
 | Documents: repo root / `docs/` / `docs/history/` (tests only) | 6 / 24 / 0 |
 

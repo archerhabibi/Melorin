@@ -123,3 +123,26 @@ def test_0008_turns_panel_members_into_destination_members_without_raising_any_l
         assert members == [(two, True, 10, 3), (one, True, None, 2)]
         assert dict(query(url, "select id, selected_panel_id from orders")) == {pinned: two, only: one, open_choice: None}
         alembic(url, "upgrade", "0008_bundle_destinations")
+
+
+def test_0009_holds_a_place_only_for_orders_still_waiting_for_their_account():
+    with scratch_database() as url:
+        alembic(url, "upgrade", "0008_bundle_destinations")
+        panel = insert(url, "panels", kind="pasarguard")
+        destination = insert(url, "destinations", panel_id=panel, name="d")
+        bundle = insert(url, "bundles", name="G")
+        link = {"destination_id": destination, "bundle_id": bundle, "kind": "purchase"}
+        planted = {
+            status: insert(url, "orders", number=f"o{n}", status=status, idempotency_key=status, **link)
+            for n, status in enumerate(("paid", "manual_review", "completed", "refunded", "pending"))
+        }
+        insert(url, "orders", number="ren", status="paid", idempotency_key="r", **{**link, "kind": "renewal"})
+        insert(url, "orders", number="unp", status="paid", kind="purchase", bundle_id=bundle, idempotency_key="u")
+
+        alembic(url, "upgrade", "0009_destination_reservations")
+        held = query(url, "select order_id, destination_id, status from destination_reservations")
+        assert sorted(held) == sorted((planted[s], destination, "held") for s in ("paid", "manual_review"))
+
+        alembic(url, "downgrade", "0008_bundle_destinations")
+        assert len(query(url, "select id from orders")) == len(planted) + 2
+        alembic(url, "upgrade", "0009_destination_reservations")

@@ -106,7 +106,9 @@ async def _world(s, *, expired_days_ago=3, status="expired", funds=50_000, store
     await s.flush()
     destination = Destination(id=uuid.uuid4(), name="srv", panel_id=panel.id)
     bp = BundleProduct(bundle_id=bundle.id, product_id=product.id, is_listed=True, sort=0)
-    s.add_all([BundleDestination(bundle_id=bundle.id, destination_id=destination.id, sort=0), destination, bp])
+    s.add_all([destination, bp])
+    await s.flush()
+    s.add(BundleDestination(bundle_id=bundle.id, destination_id=destination.id, sort=0))
     for p in (product, other):
         s.add(
             StoreProduct(

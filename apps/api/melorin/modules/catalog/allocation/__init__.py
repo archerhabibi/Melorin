@@ -17,8 +17,10 @@ Two entry points share the same rules:
 * ``resolve_order_group``  - called when an order is CREATED (before any money moves). It applies the
   product default group and rejects an unusable group with a clear error instead of letting a paid
   order fall into manual review.
-* ``resolve_allocation``   - called when the order is PROVISIONED. It re-checks the group (state may
-  have changed since checkout) and picks the destination.
+* ``hold_place``           - called by the payment itself: under row locks it picks the destination and reserves a
+  place on it, so a paid order always has one.
+* ``resolve_allocation``   - called when the order is PROVISIONED. It returns that reserved destination and never
+  picks another one.
 
 Everything about the SALE route lives here too, so no channel and no other module decides it:
 
@@ -39,7 +41,8 @@ Layout (a one-way stack, lower modules never import higher ones):
 
 * ``eligibility``     - WHICH destinations of a bundle can take one more account (one rule for list, quote, order, worker).
 * ``offers``          - what a store offers and at what price: sellable bundles/packages, price layers, below-cost rule.
-* ``routing``         - WHERE the account is created: pure selection rules + loaders over ``eligibility``.
+* ``routing``         - WHERE an account may be created: pure selection rules and the order rules.
+* ``reservation``     - the locked hold a paid account keeps on its destination (payment, worker, refund).
 * ``sale``            - ``plan_sale`` / ``renewal_offers``: the single entry point for a purchase, renewal or quote.
 * ``reseller_prices`` - the reseller's price table and the store-wide / per-bundle price setters.
 
@@ -76,9 +79,16 @@ from melorin.modules.catalog.allocation.routing import (
     group_policy_violation,
     placement_snapshot,
     requested_account_name,
-    resolve_allocation,
     resolve_order_group,
     select_allocation,
+)
+from melorin.modules.catalog.allocation.reservation import (
+    consume_place,
+    fulfil_place,
+    hold_place,
+    release_place,
+    reservation_of,
+    resolve_allocation,
 )
 from melorin.modules.catalog.allocation.sale import (
     SalePlan,
@@ -102,15 +112,20 @@ __all__ = [
     "bundle_candidates",
     "bundle_packages",
     "bundle_product",
+    "consume_place",
     "effective_prices",
     "eligible",
     "ensure_customer_price",
+    "fulfil_place",
     "group_policy_violation",
+    "hold_place",
     "packages_for_bundle",
     "placement_snapshot",
     "plan_sale",
+    "release_place",
     "renewal_offers",
     "requested_account_name",
+    "reservation_of",
     "reseller_price_floor",
     "reseller_price_table",
     "resolve_allocation",

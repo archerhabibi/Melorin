@@ -22,12 +22,12 @@ import datetime as dt
 import logging
 from dataclasses import dataclass, field
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from melorin.core.db import utcnow
-from melorin.domain.order_state import VpnStatus
-from melorin.kernel.models.vpn import Panel, Destination, VpnAccount
+from melorin.domain.order_state import ReservationStatus, VpnStatus
+from melorin.kernel.models.vpn import Destination, DestinationReservation, Panel, VpnAccount
 from melorin.modules.panel_integrations import capabilities as panel_caps
 from melorin.modules.panel_integrations.adapters.base import PanelError, supports
 from melorin.modules.panel_integrations.adapters.reach import group_hosts, group_inbound_tags, named_host_ids
@@ -217,20 +217,22 @@ def panel_users(destination: Destination) -> int | None:
     return int(value) if isinstance(value, int) else None
 
 
-def effective_load(destination: Destination, melorin_active: int) -> int:
-    """What counts against ``capacity``: Melorin's own accounts, or (source=panel) the larger of that and the panel's count."""
+def effective_load(destination: Destination, melorin_active: int, held: int = 0) -> int:
+    """What counts against ``capacity``: Melorin's own accounts (or, source=panel, the larger of that and the panel's
+    count), plus the places already paid for and not yet turned into an account (``held``)."""
     seen = panel_users(destination)
     if destination.capacity_source == "panel" and seen is not None:
-        return max(melorin_active, seen)
-    return melorin_active
+        return max(melorin_active, seen) + held
+    return melorin_active + held
 
 
-def capacity_view(destination: Destination, melorin_active: int) -> dict:
+def capacity_view(destination: Destination, melorin_active: int, held: int = 0) -> dict:
     """The numbers the admin sees next to a destination, from one place so the list, the picker and alerts agree."""
-    used = effective_load(destination, melorin_active)
+    used = effective_load(destination, melorin_active, held)
     return {
         "capacity": int(destination.capacity or 0),
         "melorin_accounts": melorin_active,
+        "reserved": held,
         "panel_users": panel_users(destination),
         "outside_melorin": None if (pu := panel_users(destination)) is None else max(0, pu - melorin_active),
         "source": destination.capacity_source,
@@ -244,11 +246,16 @@ def capacity_view(destination: Destination, melorin_active: int) -> dict:
 
 # ---------------------------------------------------------------------------------------------------------------- loader
 async def active_counts(session: AsyncSession, destination_ids: list) -> dict:
+    """Accounts that occupy a place, per destination; bundles never multiply this. An account whose order still holds a
+    reservation is not counted here: its place is that reservation (see :func:`held_counts`)."""
     if not destination_ids:
         return {}
+    still_held = exists().where(
+        DestinationReservation.order_id == VpnAccount.order_id, DestinationReservation.status == ReservationStatus.HELD
+    )
     rows = await session.execute(
         select(VpnAccount.destination_id, func.count())
-        .where(VpnAccount.destination_id.in_(destination_ids), VpnAccount.status.in_(_LOAD_STATUSES))
+        .where(VpnAccount.destination_id.in_(destination_ids), VpnAccount.status.in_(_LOAD_STATUSES), ~still_held)
         .group_by(VpnAccount.destination_id)
     )
     return {sid: int(n) for sid, n in rows.all()}
@@ -278,6 +285,18 @@ async def fetch_assessments(adapter) -> tuple[dict[int, Assessment], dict[int, d
     return assessed, templates
 
 
+async def held_counts(session: AsyncSession, destination_ids: list) -> dict:
+    """Places paid for and not yet turned into an account, per destination."""
+    if not destination_ids:
+        return {}
+    rows = await session.execute(
+        select(DestinationReservation.destination_id, func.count())
+        .where(DestinationReservation.destination_id.in_(destination_ids), DestinationReservation.status == ReservationStatus.HELD)
+        .group_by(DestinationReservation.destination_id)
+    )
+    return {did: int(n) for did, n in rows.all()}
+
+
 @dataclass
 class Change:
     destination: str
@@ -295,6 +314,7 @@ async def refresh_panel(session: AsyncSession, panel: Panel, adapter, *, now: dt
         return []
     allowed = panel_caps.capabilities_of(panel).has("capacity_ops")
     counts = await active_counts(session, [s.id for s in destinations])
+    held = await held_counts(session, [s.id for s in destinations])
     assessed: dict[int, Assessment] = {}
     templates: dict[int, dict] | None = None
     check = "skipped"
@@ -326,7 +346,7 @@ async def refresh_panel(session: AsyncSession, panel: Panel, adapter, *, now: dt
             detail = dict(s.destination_health or {})
             detail.update(check=check, checked_at=now.isoformat())
             s.destination_health = detail  # keep the last verdict; only say that the latest check did not produce a new one
-        level = alert_level(effective_load(s, counts.get(s.id, 0)), int(s.capacity or 0))
+        level = alert_level(effective_load(s, counts.get(s.id, 0), held.get(s.id, 0)), int(s.capacity or 0))
         if s.is_enabled and level > (s.capacity_alert_level or 0):
             changes.append(Change(s.name, "capacity", str(s.capacity_alert_level or 0), str(level)))
         s.capacity_alert_level = level  # also falls back, so the next climb is announced again

@@ -28,7 +28,8 @@ insert into alembic_version values ('0001_initial_baseline');
 -- the tables of revision 0001 exactly as the baseline builds them (minus the foreign keys to tables this seed does not have): a restored 0001
 -- backup is upgraded to head, and migration 0002 needs backup_runs, migration 0003 needs tickets, migration 0004 needs stores,
 -- migration 0005 needs orders, migration 0006 needs servers and the two columns (with their keys and indexes) that point at it,
--- migration 0007 reads panels.kind and each slot's target, migration 0008 moves bundle_members and orders.selected_panel_id
+-- migration 0007 reads panels.kind and each slot's target, migration 0008 moves bundle_members and orders.selected_panel_id,
+-- migration 0009 reads orders.kind, status and bundle_id
 create table backup_runs (
   status varchar(20) not null, location varchar(300), size bigint, details text,
   target varchar(12) not null default 'melorin', id uuid primary key, created_at timestamptz not null default now()
@@ -56,6 +57,9 @@ create table bundle_members (
 );
 create table orders (
   id uuid primary key,
+  kind varchar(20) not null,
+  status varchar(30) not null,
+  bundle_id uuid constraint fk_orders_bundle_id_bundles references bundles (id),
   selected_panel_id uuid constraint fk_orders_selected_panel_id_panels references panels (id),
   allocated_server_id uuid constraint fk_orders_allocated_server_id_servers references servers (id)
 );

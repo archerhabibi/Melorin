@@ -53,7 +53,7 @@ async def _bought(s, user, store, product, *, limit=10 * GIB, used=0, age_days=0
     w = await wallet.get_wallet(s, user.id, store.id, currency="IRT", kind="customer")
     if w.balance < 2_000:
         w = await _fund(s, user, store, 5_000)
-    order = await make_order(s, user=user, store=store, product=product, total=2_000, status="pending")
+    order = await make_order(s, user=user, store=store, product=product, total=2_000, status="pending", on_sale=True)
     await orders.pay_with_wallet(s, order, store)
     order.status, order.kind = "completed", "purchase"
     order.paid_at = NOW - dt.timedelta(days=age_days)

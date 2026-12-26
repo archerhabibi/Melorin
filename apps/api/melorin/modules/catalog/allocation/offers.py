@@ -11,7 +11,7 @@ from melorin.modules.catalog import service as catalog_service
 from melorin.kernel.models.catalog import Product, StoreBundlePrice, StoreProduct
 from melorin.kernel.models.stores import Store
 from melorin.kernel.models.bundles import Bundle, BundleProduct, StoreBundle
-from melorin.modules.catalog.allocation.eligibility import bundle_candidates, customer_labels, eligible
+from melorin.modules.catalog.allocation.eligibility import bundle_candidates, bundle_held, customer_labels, eligible
 
 
 async def bundle_product(session: AsyncSession, group_id: uuid.UUID | None, product_id: uuid.UUID) -> BundleProduct | None:
@@ -111,7 +111,7 @@ async def sellable_bundles(session: AsyncSession, store: Store) -> list[BundleVi
     q = q.where(StoreBundle.id.is_(None) | StoreBundle.is_enabled.is_(True))
     out: list[BundleView] = []
     for g in (await session.scalars(q.order_by(Bundle.created_at))).all():
-        if g.sales_limit is not None and g.sold_count >= g.sales_limit:
+        if g.sales_limit is not None and g.sold_count + sum((await bundle_held(session, g.id)).values()) >= g.sales_limit:
             continue
         if not await bundle_packages(session, store, g.id):
             continue

@@ -10,7 +10,7 @@ from melorin.modules.admin import panels as admin_panels
 from melorin.modules.admin.schemas import CreateDestination, PanelState, UpdateDestination
 from melorin.kernel.models.catalog import Product
 from melorin.kernel.models.system import AuditEvent
-from melorin.kernel.models.vpn import Panel, Destination, VpnAccount
+from melorin.kernel.models.vpn import Destination, DestinationReservation, Panel, VpnAccount
 
 ADMIN = types.SimpleNamespace(id=uuid.uuid4())
 
@@ -19,7 +19,7 @@ ADMIN = types.SimpleNamespace(id=uuid.uuid4())
 async def session(tmp_path):
     db.configure(f"sqlite+aiosqlite:///{tmp_path}/destinations.db")
     async with db.engine().begin() as conn:
-        tables = [m.__table__ for m in (Panel, Destination, VpnAccount, Product, AuditEvent)]
+        tables = [m.__table__ for m in (Panel, Destination, DestinationReservation, VpnAccount, Product, AuditEvent)]
         await conn.run_sync(lambda c: db.Base.metadata.create_all(c, tables=tables))
     async with db.session_factory()() as s:
         yield s

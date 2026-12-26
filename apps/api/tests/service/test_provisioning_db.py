@@ -79,17 +79,16 @@ def panel_factory(monkeypatch):
     return install
 
 
-async def _world(s, *, order_status="paid", balance=2_000, with_server=True):
+async def _world(s, *, order_status="paid", balance=2_000):
     store, user, product = await make_store(s), await make_user(s), await make_product(s, price=2_000)
     group = Bundle(name="G", selection_mode="automatic", is_enabled=True)
     panel = Panel(name="P1", kind="mock", base_url="http://x", is_enabled=True, health_status="healthy")
     s.add_all([group, panel])
     await s.flush()
     s.add(BundleProduct(bundle_id=group.id, product_id=product.id))
-    destination = Destination(id=uuid.uuid4(), name="S1", panel_id=panel.id) if with_server else None
-    if destination:
-        s.add(destination)
-        s.add(BundleDestination(bundle_id=group.id, destination_id=destination.id, sort=0))
+    destination = Destination(id=uuid.uuid4(), name="S1", panel_id=panel.id)
+    s.add(destination)
+    s.add(BundleDestination(bundle_id=group.id, destination_id=destination.id, sort=0))
     w = await wallet.get_wallet(s, user.id, store.id)
     await wallet.post(
         s,
@@ -375,12 +374,14 @@ async def test_exhausted_retries_trigger_an_automatic_refund_and_an_admin_notifi
 
 async def test_no_compatible_server_is_retried_then_refunded(panel_factory):
     async with open_session() as s:
-        w = await _world(s, with_server=False)
+        w = await _world(s)
+        w["destination"].is_enabled = False  # it was fine when the money was taken
+        await s.commit()
         panel_factory(ScriptedPanel())
         results = [await vpn.provision_order(s, w["order"].id) for _ in range(4)]
         assert results[-1] == "refunded" and results[0] == "retry_scheduled"
         order = await s.get(Order, w["order"].id)
-        assert "no healthy compatible destination" in (order.last_error or "") or order.last_error
+        assert "مقصد غیرفعال است" in (order.last_error or "") and order.destination_id == w["destination"].id
 
 
 async def test_unexpected_adapter_exception_is_treated_like_a_failure_not_a_crash(panel_factory):

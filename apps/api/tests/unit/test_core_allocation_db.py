@@ -81,7 +81,14 @@ async def sell(s, product, *groups):
 
 
 def order_for(group, *, kind="purchase", selected=None, store_id=None):
-    return types.SimpleNamespace(bundle_id=group.id if group else None, selected_destination_id=selected, store_id=store_id, kind=kind)
+    return types.SimpleNamespace(
+        id=uuid.uuid4(),
+        destination_id=None,
+        bundle_id=group.id if group else None,
+        selected_destination_id=selected,
+        store_id=store_id,
+        kind=kind,
+    )
 
 
 # ---------------------------------------------------------------- order-time rule (every channel)

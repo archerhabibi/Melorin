@@ -11,18 +11,23 @@ from melorin.core.invariants import require
 from melorin.domain import debt
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.stores import ResellerProfile, Store
+from melorin.modules.catalog import allocation
 from melorin.modules.wallet import service as wallet
 from melorin.modules.orders.service.base import ResellerDebtLimitReached, S, transition
 
 
 async def pay_with_wallet(session: AsyncSession, order: Order, store: Store | None = None, *, main: Store | None = None) -> None:
-    """Customer debit (+ owner's Main Store wallet debit for the reseller cost) + order PAID + outbox, atomically.
+    """Place reserved + customer debit (+ owner's Main Store wallet debit for the reseller cost) + order PAID + outbox,
+    atomically.
 
+    No money moves without a place: a new account first holds one on its destination (a renewal keeps the account's own).
     Both the customer balance and the reseller debt limit are checked under row locks BEFORE any debit.
     """
     store = store or await session.get(Store, order.store_id)
     if store is None:
         raise AppError("STORE_NOT_FOUND", "فروشگاه سفارش پیدا نشد.", 404)
+    if order.kind != "renewal":
+        await allocation.hold_place(session, order)
     cust = await wallet.get_wallet(session, order.user_id, store.id, currency=order.currency)
     profile = None
     res_w = None

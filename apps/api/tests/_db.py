@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 import melorin.models  # noqa: F401  (registers every table)
 from melorin.core import codes
 from melorin.core.db import Base
-from melorin.kernel.models.bundles import BundleDestination
+from melorin.kernel.models.bundles import Bundle, BundleDestination
 from melorin.kernel.models.catalog import Product
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order
@@ -141,7 +141,18 @@ async def add_destination(s, bundle_id, *, capacity=100, sort=0, **kw):
     return destination
 
 
-async def make_order(s, *, user, store, product, total=1000, status="paid", reseller_cost=None, number=None) -> Order:
+async def make_bundle_on_sale(s, **kw) -> Bundle:
+    """A bundle with one usable destination: what every order that pays for a new account must name."""
+    bundle = Bundle(name=f"bundle-{uuid.uuid4().hex[:6]}", selection_mode="automatic", is_enabled=True)
+    s.add(bundle)
+    await s.flush()
+    await add_destination(s, bundle.id, **kw)
+    return bundle
+
+
+async def make_order(s, *, user, store, product, total=1000, status="paid", reseller_cost=None, number=None, on_sale=False) -> Order:
+    """``on_sale``: give the order a bundle it can be paid for (payment reserves a place on a destination)."""
+    bundle_id = (await make_bundle_on_sale(s)).id if on_sale else None
     if not number:
         number = await codes.next_code(s, codes.ORDER_SEQ)
     order = Order(
@@ -155,6 +166,7 @@ async def make_order(s, *, user, store, product, total=1000, status="paid", rese
         unit_price=total,
         total=total,
         reseller_cost=reseller_cost,
+        bundle_id=bundle_id,
         pricing_snapshot={},
         product_snapshot={},
     )

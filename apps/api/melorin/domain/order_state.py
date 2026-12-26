@@ -49,6 +49,14 @@ def assert_transition(src: str, dst: str) -> None:
         raise InvalidTransition(src, dst)
 
 
+class ReservationStatus(StrEnum):
+    """The place a paid NEW account keeps on a destination: held until the account exists, or given back with the money."""
+
+    HELD = "held"
+    CONSUMED = "consumed"
+    RELEASED = "released"
+
+
 class VpnStatus(StrEnum):
     PENDING = "pending"
     PROVISIONING = "provisioning"

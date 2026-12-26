@@ -10,6 +10,7 @@ from melorin.core import audit
 from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError, NotFound
 from melorin.kernel.models.catalog import Product
+from melorin.modules.catalog import allocation
 from melorin.modules.orders import service as order_service
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.vpn import Destination, VpnAccount
@@ -102,6 +103,8 @@ async def attach_account(order_id: uuid.UUID, body: AttachExistingAccount, admin
     session.add(a)
     await session.flush()
     o.vpn_account_id, o.status, o.needs_review = a.id, "completed", False
+    o.destination_id = s.id
+    await allocation.fulfil_place(session, o, s.id)  # the account takes the place the order was holding
     audit.record(
         session,
         "provisioning.account_attached",

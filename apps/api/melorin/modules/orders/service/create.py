@@ -117,17 +117,24 @@ async def create_order(
         raise AppError("BAD_ORDER_KIND", "نوع سفارش نامعتبر است.", 400)
     # Every channel gets the same answer from the core: bundle, package membership, destination choice, account name
     # and price are decided there, before any money moves. Nothing below chooses or prices a route.
-    plan = await allocation.plan_sale(
-        session,
-        store=store,
-        product=product,
-        sp=sp,
-        kind=kind,
-        account=account,
-        bundle_id=bundle_id,
-        selected_destination_id=selected_destination_id,
-        account_name=account_name,
-    )
+    try:
+        plan = await allocation.plan_sale(
+            session,
+            store=store,
+            product=product,
+            sp=sp,
+            kind=kind,
+            account=account,
+            bundle_id=bundle_id,
+            selected_destination_id=selected_destination_id,
+            account_name=account_name,
+        )
+    except AppError:
+        # A request with this key may have committed meanwhile and taken the last place: answer with its order.
+        existing = await existing_order()
+        if existing:
+            return existing
+        raise
     bundle = plan.group if kind == "purchase" else None
     if kind == "purchase":
         bundle_id, selected_destination_id, account_name = plan.group_id, plan.selected_destination_id, plan.account_name
@@ -294,6 +301,7 @@ async def create_test_order(session: AsyncSession, ctx: StoreContext, channel: s
     )
     session.add(order)
     await session.flush()
+    await allocation.hold_place(session, order)  # a free account takes a place like a paid one
     ids = [f"{i.provider}:{i.subject}" for i in ctx.user.identities]
     session.add(TestAccountGrant(user_id=ctx.user.id, store_id=ctx.store.id, order_id=order.id, identity_keys=ids))
     order.paid_at = utcnow()
