@@ -295,15 +295,16 @@ async def _provision_with_adapter(
         seed_adapter(adapter, account)
     now = utcnow()
     queued = bool(account and order.kind == "renewal" and order.renewal_mode == plans.QUEUE)
-    queued_template = int(((order.pricing_snapshot or {}).get("renewal_queue") or {}).get("template_id") or 0) if queued else 0
-    if queued and queued_template <= 0:
-        return await _needs_review(session, order, "تمدید پیش‌خرید بدون تمپلیت پنل ثبت شده است؛ بررسی دستی لازم است.")
+    paid_for = (order.pricing_snapshot or {}).get("renewal_queue")
+    if queued and not paid_for:
+        return await _needs_review(session, order, "تمدید پیش‌خرید بدون مشخصات ثبت شده است؛ بررسی دستی لازم است.")
+    package = plans.queued_package(product, paid_for)  # used only when queued
     paid_bot_renewal = bool(account and order.kind == "renewal" and not queued and getattr(adapter, "kind", None) == "upstream_bot")
     try:
         if account and queued:
             # PG-09 prepaid renewal: the NEXT package is queued on the panel; the current one keeps running untouched.
             # Absolute value (a repeat changes nothing). The template was validated and stored when the order was created.
-            pa = await plans.apply_queue(adapter, account, queued_template)
+            pa = await plans.apply_queue(adapter, account, package)
             expire = pa.expire_at
         elif account:
             # Renewal = the account becomes exactly what a new account of its package is (core rule: vpn.renewal):
@@ -375,9 +376,7 @@ async def _provision_with_adapter(
                 except PanelError:
                     remote = None
                 # For other renewal panels, a matching time and volume can settle a timed-out absolute update.
-                landed_ok = bool(
-                    plans.queued_landed(remote, queued_template) if queued else (remote and renewal.landed(remote, product, now=now))
-                )
+                landed_ok = bool(plans.queued_landed(remote, package) if queued else (remote and renewal.landed(remote, product, now=now)))
             if remote and (order.kind != "renewal" or landed_ok):
                 # The panel actually succeeded despite the timeout - reconcile.
                 if account is None:
@@ -395,7 +394,7 @@ async def _provision_with_adapter(
                 account.panel_ref = remote.ref
                 set_vpn_status(account, VpnStatus.ACTIVE, source=VpnSource.PROVISIONING)
                 if queued:
-                    plans.mark_queued(account, template_id=queued_template, product_id=product.id, order_id=order.id, now=now)
+                    plans.mark_queued(account, package=package, product_id=product.id, order_id=order.id, now=now)
                 elif order.kind == "renewal":
                     notices.reset_for_renewal(account)  # PG-06: a renewed account warns again before its NEXT expiry / quota end
                 if not queued:  # R10: an act records what it applied; a queued package changes nothing of the running one yet
@@ -443,9 +442,7 @@ async def _provision_with_adapter(
         account.placement = {**account.placement, "remote_ref": pa.ref}  # the snapshot is written once; only the panel's id is filled in
     set_vpn_status(account, VpnStatus.ACTIVE, source=VpnSource.PROVISIONING)
     if queued:
-        plans.mark_queued(
-            account, template_id=queued_template, product_id=product.id, order_id=order.id, now=now
-        )  # PG-09: nothing restarts
+        plans.mark_queued(account, package=package, product_id=product.id, order_id=order.id, now=now)  # PG-09: nothing restarts
     elif order.kind == "renewal":
         notices.reset_for_renewal(account)  # PG-06
     if not queued:  # R10: record what the act applied on the panel (absolute values); never a copy of the panel's usage

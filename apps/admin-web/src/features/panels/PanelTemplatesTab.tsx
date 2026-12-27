@@ -102,7 +102,8 @@ export default function PanelTemplatesTab({
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-[var(--mu)]">
-          هر پکیج می‌تواند به یک تمپلیت پنل وصل شود؛ تمدید پیش‌پرداخت و تغییر پلن از همین تمپلیت‌ها استفاده می‌کنند.
+          وصل‌کردن پکیج به تمپلیت، تمدید پیش‌پرداخت و تغییر پلن آن را فعال می‌کند. گروه‌های اکانت تغییر نمی‌کند؛ اکانت
+          روی مقصد خودش می‌ماند و فقط حجم و مدت عوض می‌شود.
         </p>
         <button className="btn btn-g" disabled={loading} onClick={load}>
           <RefreshCw size={12} /> بازخوانی

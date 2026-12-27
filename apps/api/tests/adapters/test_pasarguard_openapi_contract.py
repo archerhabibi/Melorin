@@ -222,10 +222,10 @@ async def _exercise_everything() -> list[dict]:
     await a.update_template(7, {"data_limit": 2 * GB})
     await a.set_template_disabled(7, True)
     await a.set_template_disabled(7, False)
-    await a.set_next_plan("alice", template_id=2)
+    await a.set_next_plan("alice", data_limit=GB, expire_seconds=86400)
     await a.clear_next_plan("alice")
     await a.activate_next_plan("alice")
-    await a.apply_template("alice", 2)
+    await a.apply_package("alice", data_limit=GB, expire_at=EXPIRE, max_devices=2)
     await a.revoke_account("alice")
     t = _adapter(panel, user_template_id=2)  # template mode: create from template, then re-apply product limits + owner
     await t.create_account(AccountSpec(username="bob", expire_at=EXPIRE, traffic_bytes=GB, note="n", owner="store-1"))
@@ -258,6 +258,16 @@ def test_query_parameters_are_declared_by_the_panel(recorded):
         if key and r["query"] and not set(r["query"]) <= set(OPS[key]["query"]):
             bad.append(f"{key}: sent {sorted(r['query'])}, panel declares {OPS[key]['query']}")
     assert not bad, bad
+
+
+def test_a_renewal_or_plan_change_never_touches_the_groups_of_an_account(recorded):
+    """The groups are the account's destination. A queued or applied USER TEMPLATE would replace them on the panel."""
+    changes = [r for r in recorded if r["method"] == "PUT" and re.fullmatch(r"/api/user/by-id/\d+", r["path"])]
+    queued = [r["body"]["next_plan"] for r in changes if r["body"].get("next_plan")]
+    assert queued == [{"data_limit": GB, "expire": 86400, "add_remaining_traffic": False}]
+    assert any("data_limit" in r["body"] and "expire" in r["body"] and "hwid_limit" in r["body"] for r in changes)
+    assert not [r for r in changes if "group_ids" in r["body"]]
+    assert not [r for r in recorded if r["path"].startswith("/api/user/from_template/")]
 
 
 def test_json_bodies_use_only_fields_the_panel_declares(recorded):

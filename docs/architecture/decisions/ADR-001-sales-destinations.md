@@ -37,6 +37,10 @@ value is null today only because the one existing slot inherits all groups. It h
 7. **One allocation service** for every channel. The order stores `destination_id` at creation. The worker never picks
    another one; an unusable reserved destination retries and then refunds. No silent failover.
 8. **Renewal** keeps the account's destination and does not reserve. A broken link is refused before payment.
+   No act on an existing account may move it: a queued (prepaid) package and an admin plan change send only volume,
+   time and device limit, never a user template or groups (PasarGuard replaces the account's groups with the
+   template's). The product-to-template link stays as the admin's opt-in for those two acts. A plan change starts
+   from zero usage, like a renewal.
 9. **Manual** bundles: the customer picks a destination (bundle label, never the panel name). With exactly one eligible
    option the server accepts no selection. **Automatic** bundles refuse a selection.
 10. A bundle is offered only while it has at least one eligible destination.

@@ -256,11 +256,17 @@ class UsersMixin:
         out = await self._req("PUT", self._write_path(d), json=body)
         return self._to_account(out if isinstance(out, dict) and out.get("username") else await self._require(username))
 
-    async def set_next_plan(self, username: str, *, template_id: int, add_remaining_traffic: bool = False) -> PanelAccount:
-        """Queue ``template_id`` as the package the panel switches to when the current one ends. Absolute value: safe to repeat."""
-        if isinstance(template_id, bool) or int(template_id) <= 0:
-            raise PanelError(ErrorKind.PERMANENT, "pasarguard: next plan needs a positive template id")
-        plan = {"user_template_id": int(template_id), "add_remaining_traffic": bool(add_remaining_traffic)}
+    async def set_next_plan(
+        self, username: str, *, data_limit: int, expire_seconds: int, add_remaining_traffic: bool = False
+    ) -> PanelAccount:
+        """Queue the package the panel switches to when the current one ends. Absolute value: safe to repeat.
+
+        Sent as explicit volume and time, never as a user template: when a template's package starts, the panel REPLACES
+        the user's groups with the template's, which would move the account off its destination.
+        """
+        if int(expire_seconds) <= 0 or int(data_limit) < 0:
+            raise PanelError(ErrorKind.PERMANENT, "pasarguard: next plan needs a positive duration and a volume of 0 or more")
+        plan = {"data_limit": int(data_limit), "expire": int(expire_seconds), "add_remaining_traffic": bool(add_remaining_traffic)}
         return await self._modify(username, {"next_plan": plan})
 
     async def clear_next_plan(self, username: str) -> PanelAccount:
@@ -272,13 +278,18 @@ class UsersMixin:
         out = await self._req("POST", self._write_path(d, "/active_next"))
         return self._to_account(out if isinstance(out, dict) and out.get("username") else await self._require(username))
 
-    async def apply_template(self, username: str, template_id: int) -> PanelAccount:
-        """Move an existing account to a template's groups, volume and time (plan change)."""
-        if self.legacy:
-            raise PanelError(ErrorKind.PERMANENT, "pasarguard: template change needs the current API style")
-        d = await self._require(username)
-        out = await self._req("PUT", f"/api/user/from_template/by-id/{int(d['id'])}", json={"user_template_id": int(template_id)})
-        return self._to_account(out if isinstance(out, dict) and out.get("username") else await self._require(username))
+    async def apply_package(
+        self, username: str, *, data_limit: int, expire_at: dt.datetime | None, max_devices: int | None = None
+    ) -> PanelAccount:
+        """Give an existing account another package's volume, time and device limit, and drop anything queued on the panel.
+
+        Groups are never sent: they belong to the account's destination, not to the package.
+        """
+        body = build_modify_payload(expire_at=expire_at, traffic_bytes=data_limit, status="active", set_expire=True)
+        body["next_plan"] = None
+        if max_devices and int(max_devices) > 0:
+            body["hwid_limit"] = int(max_devices)
+        return await self._modify(username, body)
 
     # ------------------------------------------------------------------ usage (UsageOps)
     async def get_usage(

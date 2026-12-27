@@ -181,7 +181,7 @@ async def create_order(
             "mode": mode,
         }
         if mode == plans.QUEUE:
-            snapshot["renewal_queue"] = {"template_id": queue_check.template_id}  # the panel template to queue (provisioning reads it)
+            snapshot["renewal_queue"] = plans.queued_package(product).snapshot()  # what was paid for (provisioning reads it)
     order = Order(
         number=await codes.next_code(session, codes.ORDER_SEQ),
         user_id=user.id,
