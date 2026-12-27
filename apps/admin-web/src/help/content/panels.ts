@@ -385,7 +385,7 @@ export const topics: HelpTopic[] = [
         ],
       },
       {
-        id: 'server-drawer',
+        id: 'destination-drawer',
         title: 'افزودن و ویرایش مقصد',
         summary: 'یک گروه یا اینباند مشخص روی یک پنل، با ظرفیت خودش.',
         blocks: [
@@ -441,7 +441,7 @@ export const topics: HelpTopic[] = [
         ],
         tasks: [
           {
-            id: 'add-server',
+            id: 'add-destination',
             title: 'مقصد فروش تازه به پنل اضافه کنم',
             steps: [
               'در کارت پنل «مقصد جدید» را بزنید (یا اگر مقصدی ندارد «افزودن اولین مقصد»).',
@@ -499,7 +499,7 @@ export const topics: HelpTopic[] = [
               },
               {
                 name: 'حجم و مدت از',
-                desc: 'فقط وقتی «تمپلیت‌ها» را انتخاب کرده‌اید: «پکیج فروش» یا «خود تمپلیت». معنی هر کدام در [[panels#server-drawer|افزودن و ویرایش مقصد]] آمده است.',
+                desc: 'فقط وقتی «تمپلیت‌ها» را انتخاب کرده‌اید: «پکیج فروش» یا «خود تمپلیت». معنی هر کدام در [[panels#destination-drawer|افزودن و ویرایش مقصد]] آمده است.',
               },
             ],
           },

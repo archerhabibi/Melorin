@@ -160,7 +160,7 @@ export function GroupCard({
         </div>
         <div
           className="rounded-xl bg-[var(--sf2)] p-2.5"
-          title={stat.servers ? `${num(stat.live)} مقصد آماده از ${num(stat.servers)}` : 'مقصدی نیست'}
+          title={stat.destinations ? `${num(stat.live)} مقصد آماده از ${num(stat.destinations)}` : 'مقصدی نیست'}
         >
           <div className={`num text-lg font-extrabold ${stat.free ? '' : 'text-[var(--wn)]'}`}>{num(stat.free)}</div>
           <div className="text-[11px] text-[var(--mu)]">ظرفیت آزاد</div>
@@ -269,7 +269,7 @@ export function GroupTable({
                     </div>
                   </td>
                   <td className="num">
-                    {num(st.live)} <span className="text-[var(--mu)]">/ {num(st.servers)}</span>
+                    {num(st.live)} <span className="text-[var(--mu)]">/ {num(st.destinations)}</span>
                   </td>
                   <td>
                     <div className="flex items-center gap-2">

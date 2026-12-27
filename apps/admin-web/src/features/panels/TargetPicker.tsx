@@ -217,8 +217,8 @@ export function TargetPicker({
 }
 
 /**
- * Wizard (and "sync with panel"): tick several groups / templates / inbounds, one server slot is created for each
- * (POST /admin/panels/{id}/destinations/from-targets). Targets that already have a server are marked and skipped.
+ * Wizard (and "sync with panel"): tick several groups / templates / inbounds, one destination is created for each
+ * (POST /admin/panels/{id}/destinations/from-targets). Targets that already have a destination are marked and skipped.
  */
 export function TargetWizard({
   api,

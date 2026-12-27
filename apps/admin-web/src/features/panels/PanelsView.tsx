@@ -14,12 +14,12 @@ import type { Json, Toast } from '../../shared/types.ts';
 import { PanelsOverlays } from './PanelsOverlays.tsx';
 import { needsTarget } from './targets.ts';
 
-// Panels and their servers are ONE screen: a server is only a capacity slot of a single panel,
+// Panels and their destinations are ONE screen: a destination belongs to a single panel,
 // so it is created, edited and enabled right under the panel it belongs to. Group membership of a
 // panel can be set here too (it is saved through the same API the group screen uses).
 
 // ---------- page ----------
-// Deep links: #/panels?id=<panel> · ?group=<group id> · ?product=<code> · ?add=1 (new panel) · ?id=<panel>&add=server
+// Deep links: #/panels?id=<panel> · ?group=<group id> · ?product=<code> · ?add=1 (new panel) · ?id=<panel>&add=destination
 const PAGE_SIZE = 10;
 export default function PanelsView({ api, toast }: { api?: Json; toast: Toast }) {
   const infra = useInfra(api);
@@ -34,8 +34,8 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
   const [drawer, setDrawer] = useState<Json>(null);
   const [busy, setBusy] = useState(new Set());
   const [bulk, setBulk] = useState<Json>(null);
-  const [srvDrawer, setSrvDrawer] = useState<Json>(null);
-  const [srvBusy, setSrvBusy] = useState(new Set());
+  const [destDrawer, setDestDrawer] = useState<Json>(null);
+  const [destBusy, setDestBusy] = useState(new Set());
   const [wizardFor, setWizardFor] = useState<Json>(null);
   const [detailFor, setDetailFor] = useState<Json>(null); // {id, tab}: panel operations, opened by #/panels?detail=<id>[&tab=]
   const [page, setPage] = useState(0);
@@ -57,8 +57,8 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
     if (params.get('add') === '1') {
       setDrawer('add');
       clearParam('add');
-    } else if (params.get('add') === 'server' && params.get('id')) {
-      setSrvDrawer({ panelId: params.get('id'), serverId: null });
+    } else if (params.get('add') === 'destination' && params.get('id')) {
+      setDestDrawer({ panelId: params.get('id'), destinationId: null });
       clearParam('add');
     }
   }, [params]);
@@ -70,7 +70,7 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
     failed = infra.panels.failed,
     load = infra.panels.load;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- T-W08: reviewed, dependency list intentionally limited (adding the flagged value risks refetch loops); verify in a browser before changing
-  const allServers = infra.servers.rows || [];
+  const allDestinations = infra.destinations.rows || [];
 
   const probe = useCallback(
     async (p: Json) => {
@@ -145,7 +145,7 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
 
   // One save = panel (+ its first destination where the provider has no targets). Every step reports its own failure.
   // Which bundle sells a destination is decided on the bundle screen only.
-  const save = async (payload: Json, withCheck: Json, { server }: Json) => {
+  const save = async (payload: Json, withCheck: Json, { destination }: Json) => {
     const editing = drawer !== 'add';
     const client = typedClient(api.base);
     const {
@@ -159,13 +159,13 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
     if (!r.ok) return errText({ json: async () => error }, editing ? 'ذخیره تغییرات ناموفق بود' : 'ثبت پنل ناموفق بود');
     const id = editing ? drawer : (data as { id?: string } | undefined)?.id;
     const notes: Json[] = [];
-    if (!editing && server && id) {
+    if (!editing && destination && id) {
       const { response: sr, error: serr } = await client.post('/api/v1/admin/destinations', {
         body: {
-          name: server.name,
+          name: destination.name,
           panel_id: id,
-          location: server.location || null,
-          capacity: server.capacity,
+          location: destination.location || null,
+          capacity: destination.capacity,
           allow_test: true,
         },
       });
@@ -181,7 +181,7 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
         ? notes.join(' · ')
         : editing
           ? 'تغییرات ذخیره شد'
-          : server
+          : destination
             ? 'پنل و مقصد ثبت شد'
             : pick
               ? 'پنل ثبت شد — حالا مقصدهای فروش آن را انتخاب کنید'
@@ -229,13 +229,13 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
     toast(ok ? (next ? `«${p.name}» فعال شد` : `«${p.name}» غیرفعال شد`) : 'تغییر وضعیت ناموفق بود');
     if (ok) await load();
   };
-  const srvToggle = async (s: Json, next: Json) => {
+  const destToggle = async (s: Json, next: Json) => {
     if (
       !next &&
       !(await confirmDialog(
         `«${s.name}» غیرفعال شود؟ برای ساخت اکانت جدید انتخاب نمی‌شود؛ اکانت‌های موجود حذف نمی‌شوند.`,
         {
-          help: { slug: 'panels', anchor: 'server-drawer' },
+          help: { slug: 'panels', anchor: 'destination-drawer' },
           title: 'غیرفعال‌سازی مقصد',
           danger: true,
           ok: 'غیرفعال کن',
@@ -243,7 +243,7 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
       ))
     )
       return;
-    setSrvBusy((x) => new Set(x).add(s.id));
+    setDestBusy((x) => new Set(x).add(s.id));
     let ok = false;
     try {
       ok = (
@@ -256,17 +256,17 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
       /* network */
     }
     if (alive.current)
-      setSrvBusy((x) => {
+      setDestBusy((x) => {
         const n = new Set(x);
         n.delete(s.id);
         return n;
       });
     toast(ok ? (next ? `«${s.name}» فعال شد` : `«${s.name}» غیرفعال شد`) : 'تغییر وضعیت ناموفق بود');
-    if (ok) await infra.servers.load();
+    if (ok) await infra.destinations.load();
   };
 
   const removePanel = async (p: Json) => {
-    const n = (idx.serversByPanel.get(p.id) || []).length;
+    const n = (idx.destinationsByPanel.get(p.id) || []).length;
     setBusy((x) => new Set(x).add(p.id));
     const ok = await removeEntity(infra.call, `/api/v1/admin/panels/${p.id}`, {
       toast,
@@ -283,27 +283,27 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
       });
     if (ok) {
       setDrawer(null);
-      setSrvDrawer(null);
+      setDestDrawer(null);
       await infra.reload();
     }
   };
-  const removeServer = async (s: Json) => {
-    setSrvBusy((x) => new Set(x).add(s.id));
+  const removeDestination = async (s: Json) => {
+    setDestBusy((x) => new Set(x).add(s.id));
     const ok = await removeEntity(infra.call, `/api/v1/admin/destinations/${s.id}`, {
       toast,
       title: 'حذف مقصد',
-      help: { slug: 'panels', anchor: 'server-drawer' },
+      help: { slug: 'panels', anchor: 'destination-drawer' },
       done: `«${s.name}» حذف شد`,
       message: `«${s.name}» برای همیشه حذف شود؟ اگر روی این مقصد اکانت ساخته شده باشد حذف انجام نمی‌شود و باید آن را غیرفعال کنید.`,
     });
     if (alive.current)
-      setSrvBusy((x) => {
+      setDestBusy((x) => {
         const m = new Set(x);
         m.delete(s.id);
         return m;
       });
     if (ok) {
-      setSrvDrawer(null);
+      setDestDrawer(null);
       await infra.reload();
     }
   };
@@ -312,7 +312,7 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
   const view = params.get('view') === 'destinations' ? 'destinations' : 'panels';
   const setView = (next: string) => replaceHash(next === 'destinations' ? '#/panels?view=destinations' : '#/panels');
   const counts = useMemo(() => countPanels(rows || []), [rows]);
-  const cap = useMemo(() => capacityOf(allServers, idx), [allServers, idx]);
+  const cap = useMemo(() => capacityOf(allDestinations, idx), [allDestinations, idx]);
   const group: Json = groupF ? idx.groupById.get(groupF) : null;
   const groupPanels = useMemo(
     () => (group ? new Set(idx.membersOf(group).map((s: Json) => s.panel_id)) : null),
@@ -326,7 +326,7 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
           .map((s: Json) => s.panel_id),
       )
     : null;
-  const serversOf = (p: Json) => idx.serversByPanel.get(p.id) || [];
+  const destinationsOf = (p: Json) => idx.destinationsByPanel.get(p.id) || [];
   const filtered = useMemo(
     () => filterPanels(rows || [], { filter, q, only, groupPanels, productPanels }, idx),
     [rows, filter, q, only, groupPanels, productF, idx, productObj],
@@ -335,9 +335,12 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
   const shown = sorted.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   const loading = rows === null || infra.loading;
   const editing = drawer && drawer !== 'add' ? (rows || []).find((p) => p.id === drawer) : null;
-  const srvPanel = srvDrawer ? (rows || []).find((p) => p.id === srvDrawer.panelId) : null;
-  const srvEditing = srvDrawer?.serverId ? allServers.find((s) => s.id === srvDrawer.serverId) : null;
-  const locations = useMemo(() => [...new Set(allServers.map((s) => s.location).filter(Boolean))].sort(), [allServers]);
+  const destPanel = destDrawer ? (rows || []).find((p) => p.id === destDrawer.panelId) : null;
+  const destEditing = destDrawer?.destinationId ? allDestinations.find((s) => s.id === destDrawer.destinationId) : null;
+  const locations = useMemo(
+    () => [...new Set(allDestinations.map((s) => s.location).filter(Boolean))].sort(),
+    [allDestinations],
+  );
   const hasScope = only || groupF || productF;
   const clearScope = () => {
     setOnly('');
@@ -399,12 +402,12 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
         </div>
       ) : view === 'destinations' ? (
         <DestinationsView
-          rows={allServers}
+          rows={allDestinations}
           panelById={idx.panelById}
           bundlesOf={idx.groupsByDestination}
-          busy={srvBusy}
-          onEdit={(d: Json) => setSrvDrawer({ panelId: d.panel_id, serverId: d.id })}
-          onToggle={srvToggle}
+          busy={destBusy}
+          onEdit={(d: Json) => setDestDrawer({ panelId: d.panel_id, destinationId: d.id })}
+          onToggle={destToggle}
           onPanels={() => setView('panels')}
         />
       ) : !filtered.length ? (
@@ -432,21 +435,21 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
                 key={p.id}
                 api={api}
                 p={p}
-                servers={serversOf(p)}
+                destinations={destinationsOf(p)}
                 stat={idx.panelStat(p.id)}
                 groups={idx.groupsByPanel.get(p.id) || []}
                 busy={busy.has(p.id)}
-                srvBusy={srvBusy}
+                destBusy={destBusy}
                 filtered={!!productF || !!q.trim()}
                 dense={dense === 'dense'}
                 onCheck={check}
                 onEdit={(x: Json) => setDrawer(x.id)}
                 onToggle={toggle}
                 onDelete={removePanel}
-                onSrvDelete={removeServer}
-                onSrvAdd={(x: Json) => setSrvDrawer({ panelId: x.id, serverId: null })}
-                onSrvEdit={(s: Json) => setSrvDrawer({ panelId: s.panel_id, serverId: s.id })}
-                onSrvToggle={srvToggle}
+                onDestDelete={removeDestination}
+                onDestAdd={(x: Json) => setDestDrawer({ panelId: x.id, destinationId: null })}
+                onDestEdit={(s: Json) => setDestDrawer({ panelId: s.panel_id, destinationId: s.id })}
+                onDestToggle={destToggle}
                 onWizard={setWizardFor}
               />
             ))}
@@ -469,14 +472,14 @@ export default function PanelsView({ api, toast }: { api?: Json; toast: Toast })
         removePanel={removePanel}
         detailFor={detailFor}
         setDetailFor={setDetailFor}
-        srvDrawer={srvDrawer}
-        setSrvDrawer={setSrvDrawer}
-        srvPanel={srvPanel}
-        srvEditing={srvEditing}
+        destDrawer={destDrawer}
+        setDestDrawer={setDestDrawer}
+        destPanel={destPanel}
+        destEditing={destEditing}
         locations={locations}
-        srvBusy={srvBusy}
-        srvToggle={srvToggle}
-        removeServer={removeServer}
+        destBusy={destBusy}
+        destToggle={destToggle}
+        removeDestination={removeDestination}
         wizardFor={wizardFor}
         setWizardFor={setWizardFor}
       />

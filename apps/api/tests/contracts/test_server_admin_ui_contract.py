@@ -12,7 +12,7 @@ def _ui(name: str) -> str:
 
 
 def test_servers_ui_uses_only_endpoints_that_exist():
-    ui = _ui("PanelsView.tsx") + _ui("ServerForm.tsx")
+    ui = _ui("PanelsView.tsx") + _ui("DestinationForm.tsx")
     for route, decorator in (
         ("/api/v1/admin/destinations", '@router.get("/destinations"'),
         ("/api/v1/admin/destinations", '@router.post("/destinations"'),
@@ -28,7 +28,7 @@ def test_servers_live_inside_their_panel_screen():
     """A server is only a capacity slot of one panel: no separate Servers screen, one merged page."""
     assert not SRC.joinpath("ServersView.tsx").exists()
     panels = _ui("PanelsView.tsx") + _ui("PanelsOverlays.tsx")  # overlays split out of PanelsView
-    assert "ServerForm" in panels and "TargetWizard" in panels
+    assert "DestinationForm" in panels and "TargetWizard" in panels
     extra = _ui("AdminExtra.tsx")
     assert '"پنل‌ها و مقصدهای فروش": PanelsView' in extra and "ServersView" not in extra
     app = _ui("adminNav.ts")  # menu groups live in adminNav.ts since the App.tsx split
@@ -55,7 +55,7 @@ def test_infra_screens_share_one_dependency_model():
 
 
 def test_server_edit_never_resends_unchanged_fields():
-    form = _ui("ServerForm.tsx")
+    form = _ui("DestinationForm.tsx")
     assert 'client.patch("/api/v1/admin/destinations/{destination_id}"' in form and "JSON.stringify(v) !== JSON.stringify(was[k])" in form
 
 

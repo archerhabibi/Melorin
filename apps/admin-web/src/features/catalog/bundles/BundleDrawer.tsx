@@ -2,7 +2,15 @@ import { useMemo, useRef, useState } from 'react';
 import { BALANCING } from '../../panels/targets.ts';
 import { ArrowDown, ArrowUp, ChevronDown, Layers, Plus, Search, X } from 'lucide-react';
 import { Drawer, Field, NumInput, Section, Segmented, Toggle, DeleteButton, num, tint } from '../../../shared/kit.tsx';
-import { Dot, Warn, free, health as hs, infraHref, memberIds, serverState } from '../../panel-operations/infra.tsx';
+import {
+  Dot,
+  Warn,
+  free,
+  health as hs,
+  infraHref,
+  memberIds,
+  destinationState,
+} from '../../panel-operations/infra.tsx';
 import { focusOnMount } from '../../../shared/useDialog.ts';
 import { MODES } from './BundleParts.tsx';
 import { SalesPath } from './SalesPath.tsx';
@@ -85,7 +93,7 @@ export function GroupDrawer({
   const dirty = JSON.stringify(f) !== base.current;
   const panelById = useMemo(() => Object.fromEntries(panels.map((p: Json) => [p.id, p])), [panels]);
   const byId = useMemo(() => Object.fromEntries(destinations.map((d: Json) => [d.id, d])), [destinations]);
-  const stateOf = (d: Json) => serverState(d, panelById[d.panel_id]);
+  const stateOf = (d: Json) => destinationState(d, panelById[d.panel_id]);
   const err: Rec = {};
   if (f.name.trim().length < 2) err.name = 'نام بسته حداقل ۲ نویسه باشد';
   if (f.selection_mode === 'manual' && !f.destination_ids.length)

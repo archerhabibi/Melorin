@@ -331,7 +331,7 @@ export default function BundlesView({ api, toast }: { api?: Json; toast: Toast }
           key={drawer}
           group={editing}
           panels={panels}
-          destinations={infra.servers.rows || []}
+          destinations={infra.destinations.rows || []}
           products={products}
           hasResellers={hasResellers}
           resellerStores={(storesQ.rows || []).filter((x) => x.kind === 'reseller')}

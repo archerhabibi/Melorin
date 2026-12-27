@@ -49,9 +49,9 @@ describe('server cards of a PasarGuard panel', () => {
       <PanelSection
         api={{ base: 'http://core.test' }}
         p={panel}
-        servers={[server(health)]}
+        destinations={[server(health)]}
         stat={{ n: 1, capacity: 500, active: 0 }}
-        srvBusy={new Set()}
+        destBusy={new Set()}
         groups={[]}
       />,
     );
@@ -100,9 +100,9 @@ describe('a panel without any destination yet', () => {
       <PanelSection
         api={{ base: 'http://core.test' }}
         p={{ id: 'p1', name: 'PG', kind, base_url: 'https://pg.example.com', is_enabled: true }}
-        servers={[]}
+        destinations={[]}
         stat={{ n: 0, capacity: 0, active: 0 }}
-        srvBusy={new Set()}
+        destBusy={new Set()}
         groups={[]}
         onWizard={onWizard}
       />,

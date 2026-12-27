@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Pencil, Search, ServerCog } from 'lucide-react';
 import { Empty, Switch, num, tint } from '../../shared/kit.tsx';
 import { describeTarget, storedListing } from './targets.ts';
-import { serverState, used } from '../panel-operations/infra.tsx';
+import { destinationState, used } from '../panel-operations/infra.tsx';
 import type { Json } from '../../shared/types.ts';
 
 const VIEWS = [
@@ -44,7 +44,7 @@ export function DestinationsView({
   const all = rows.map((d) => {
     const panel = panelById.get(d.panel_id);
     const target = describeTarget(d.effective_target || d.target, storedListing(d.destination_health), 3);
-    return { d, panel, target, state: serverState(d, panel) };
+    return { d, panel, target, state: destinationState(d, panel) };
   });
   const shown = all.filter(
     (r) =>

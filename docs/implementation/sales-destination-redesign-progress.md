@@ -214,3 +214,10 @@ virtualenv در `/opt/melorin-venv`، متغیرها در `/root/melorin-work/te
 - **تست:** ۳۱ فایل مرتبط روی PostgreSQL: 536 passed و 8 failed (همه در `test_target_selection_db.py`)؛ آن فایل پس از اصلاح
   10 passed. دو فایل رزرو دیگر 15 passed؛ فایل‌های تغییرکرده روی SQLite 127 passed. نتیجهٔ CI هنوز تأیید نشده است.
 - **گزارش نهایی:** [sales-destination-redesign-report.md](sales-destination-redesign-report.md).
+
+## پاک‌سازی نام‌های باقی‌مانده‌ی Server و آزمون پنل واقعی (2026-12-27)
+
+- **تغییر:** نام‌های باقی‌مانده‌ی Server در API (`DestinationsFromTargets`، `DESTINATION_NOT_ON_PANEL`) و پنل ادمین (`DestinationForm.tsx` و نمادها) به Destination تغییر کرد؛ کلاینت API و مستندات بازتولید شد.
+- **اثر بر داده:** ندارد.
+- **آزمون پنل واقعی PasarGuard** (روی کلون دیتابیس، کد محصول `f6513eaa`): خرید و تمدید `completed`، رزرو `consumed`، اکانت فقط در گروه همان مقصد؛ اکانت آزمایشی پس از آزمون از پنل حذف شد.
+- **تست:** `pytest -m "not integration"`: 4014 passed، 65 skipped، 1 شکست محیطی (`git` در container تست نبود)؛ admin-web: lint، typecheck، format، test و build سبز؛ api-client سبز.

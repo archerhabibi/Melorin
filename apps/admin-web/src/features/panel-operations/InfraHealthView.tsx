@@ -57,7 +57,7 @@ function Badge({ ok }: { ok?: Json }) {
 // ---- Main component ----
 export default function InfraHealthView({ api, toast }: { api?: Json; toast: Toast }) {
   const infra = useInfra(api); // loads all (health needs full picture)
-  const { panels, servers, groups, products, idx, reload } = infra;
+  const { panels, destinations, groups, products, idx, reload } = infra;
 
   const [checking, setChecking] = useState(new Set());
   const [results, setResults] = useState<Rec>({}); // panelId -> { healthy, checkedAt }
@@ -91,14 +91,14 @@ export default function InfraHealthView({ api, toast }: { api?: Json; toast: Toa
 
   // ---- Derive issues ----
   const pRows = panels.rows || [];
-  const sRows = servers.rows || [];
+  const sRows = destinations.rows || [];
   const gRows = groups.rows || [];
   const prRows = products.rows || [];
 
   const disabledPanels = pRows.filter((p) => !p.is_enabled);
-  const noServerPanels = pRows.filter((p) => !sRows.some((s) => s.panel_id === p.id));
-  const disabledServers = sRows.filter((s) => !s.is_enabled);
-  const orphanServers = sRows.filter((s) => !pRows.some((p) => p.id === s.panel_id));
+  const emptyPanels = pRows.filter((p) => !sRows.some((s) => s.panel_id === p.id));
+  const disabledDestinations = sRows.filter((s) => !s.is_enabled);
+  const orphanDestinations = sRows.filter((s) => !pRows.some((p) => p.id === s.panel_id));
   const emptyGroups = gRows.filter((g) => !(g.destinations || []).length);
   // A product is "without server" when the allocation core finds no live server for it
   // (product → bundle → its destinations).
@@ -106,9 +106,9 @@ export default function InfraHealthView({ api, toast }: { api?: Json; toast: Toa
 
   const totalIssues = [
     disabledPanels,
-    noServerPanels,
-    disabledServers,
-    orphanServers,
+    emptyPanels,
+    disabledDestinations,
+    orphanDestinations,
     emptyGroups,
     unusedProducts,
   ].reduce((a, b) => a + b.length, 0);
@@ -222,7 +222,7 @@ export default function InfraHealthView({ api, toast }: { api?: Json; toast: Toa
             )}
           </IssueSection>
 
-          <IssueSection title="پنل‌های بدون مقصد" items={noServerPanels} color="orange">
+          <IssueSection title="پنل‌های بدون مقصد" items={emptyPanels} color="orange">
             {(p: Json) => (
               <span>
                 {p.name} — <span className="text-xs">هیچ مقصدی ثبت نشده</span>
@@ -230,7 +230,7 @@ export default function InfraHealthView({ api, toast }: { api?: Json; toast: Toa
             )}
           </IssueSection>
 
-          <IssueSection title="مقصدهای غیرفعال" items={disabledServers} color="gray">
+          <IssueSection title="مقصدهای غیرفعال" items={disabledDestinations} color="gray">
             {(s: Json) => (
               <span>
                 {s.name}{' '}
@@ -241,7 +241,7 @@ export default function InfraHealthView({ api, toast }: { api?: Json; toast: Toa
             )}
           </IssueSection>
 
-          <IssueSection title="مقصدهای یتیم (پنل حذف‌شده)" items={orphanServers} color="red">
+          <IssueSection title="مقصدهای یتیم (پنل حذف‌شده)" items={orphanDestinations} color="red">
             {(s: Json) => <span>{s.name}</span>}
           </IssueSection>
 

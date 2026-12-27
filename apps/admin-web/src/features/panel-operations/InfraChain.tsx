@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { ArrowLeft, Sparkles } from 'lucide-react';
 import { Ring, num, tint } from '../../shared/kit.tsx';
 import type { Json, Rec } from '../../shared/types.ts';
-import { CHAIN, infraHref, health, serverState, free, usage } from './infra.tsx';
+import { CHAIN, infraHref, health, destinationState, free, usage } from './infra.tsx';
 
 /* ---------- guided next step ---------- */
 /** The first thing that still blocks selling, as { text, cta, href } — or null when everything is ready. */
@@ -17,12 +17,12 @@ export function nextStep(infra: Json) {
       cta: 'افزودن پنل',
       href: infraHref('panels', { add: 1 }),
     };
-  const noServer = panels.find((p: Json) => p.is_enabled && !(idx.serversByPanel.get(p.id) || []).length);
-  if (noServer)
+  const emptyPanel = panels.find((p: Json) => p.is_enabled && !(idx.destinationsByPanel.get(p.id) || []).length);
+  if (emptyPanel)
     return {
-      text: `پنل «${noServer.name}» مقصد فروشی ندارد؛ تا مقصد ثبت نشود اکانتی روی آن ساخته نمی‌شود.`,
+      text: `پنل «${emptyPanel.name}» مقصد فروشی ندارد؛ تا مقصد ثبت نشود اکانتی روی آن ساخته نمی‌شود.`,
       cta: 'افزودن مقصد',
-      href: infraHref('panels', { id: noServer.id, add: 'server' }),
+      href: infraHref('panels', { id: emptyPanel.id, add: 'destination' }),
     };
   const sick = panels.find((p: Json) => p.is_enabled && health(p) !== 'healthy');
   if (sick)
@@ -51,16 +51,16 @@ export function nextStep(infra: Json) {
 export function issuesOf(infra: Json) {
   const { idx } = infra;
   const panels = infra.panels.rows || [],
-    servers = infra.servers.rows || [],
+    destinations = infra.destinations.rows || [],
     groups = infra.groups.rows || [],
     products = infra.products.rows || [];
-  const full = servers.filter((s: Json) => s.is_enabled && usage(s) >= 1).length;
+  const full = destinations.filter((s: Json) => s.is_enabled && usage(s) >= 1).length;
   return {
     panels: {
       n: panels.length,
       bad: panels.filter((p: Json) => p.is_enabled && health(p) !== 'healthy').length,
       badText: 'ناسالم/بررسی‌نشده',
-      empty: panels.filter((p: Json) => !(idx.serversByPanel.get(p.id) || []).length).length + full,
+      empty: panels.filter((p: Json) => !(idx.destinationsByPanel.get(p.id) || []).length).length + full,
       emptyText: 'بدون مقصد یا ظرفیت پر',
     },
     groups: {
@@ -86,8 +86,8 @@ export function readiness(infra: Json) {
   const prods = (infra.products.rows || []).filter((p: Json) => p.is_active);
   const ok = prods.filter((p: Json) => idx.reach(p).ok).length;
   let freeSlots = 0;
-  (infra.servers.rows || []).forEach((s: Json) => {
-    if (serverState(s, idx.panelById.get(s.panel_id)).ok) freeSlots += free(s);
+  (infra.destinations.rows || []).forEach((s: Json) => {
+    if (destinationState(s, idx.panelById.get(s.panel_id)).ok) freeSlots += free(s);
   });
   return { total: prods.length, ok, freeSlots, value: prods.length ? ok / prods.length : 0 };
 }
@@ -96,17 +96,17 @@ export function InfraChain({ current, infra }: { current?: Json; infra?: Json })
   const st = useMemo(
     () => issuesOf(infra),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- T-W08: reviewed, dependency list intentionally limited (adding the flagged value risks refetch loops); verify in a browser before changing
-    [infra.panels.rows, infra.servers.rows, infra.groups.rows, infra.products.rows],
+    [infra.panels.rows, infra.destinations.rows, infra.groups.rows, infra.products.rows],
   );
   const next = useMemo(
     () => nextStep(infra),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- T-W08: reviewed, dependency list intentionally limited (adding the flagged value risks refetch loops); verify in a browser before changing
-    [infra.panels.rows, infra.servers.rows, infra.groups.rows, infra.products.rows, infra.loading, infra.failed],
+    [infra.panels.rows, infra.destinations.rows, infra.groups.rows, infra.products.rows, infra.loading, infra.failed],
   );
   const rd = useMemo(
     () => readiness(infra),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- T-W08: reviewed, dependency list intentionally limited (adding the flagged value risks refetch loops); verify in a browser before changing
-    [infra.panels.rows, infra.servers.rows, infra.groups.rows, infra.products.rows],
+    [infra.panels.rows, infra.destinations.rows, infra.groups.rows, infra.products.rows],
   );
   const loading = infra.loading;
   const rtone = !rd.total ? 'mu' : rd.value >= 1 ? 'ok' : rd.value >= 0.5 ? 'wn' : 'bd';

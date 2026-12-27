@@ -37,7 +37,7 @@ export const CHAIN = [
   },
 ];
 
-/* ---------- hash routing helpers (#/panels?id=<id>&add=server) ---------- */
+/* ---------- hash routing helpers (#/panels?id=<id>&add=destination) ---------- */
 const readParams = () => new URLSearchParams(window.location.hash.split('?')[1] || '');
 export function useHashParams() {
   const [p, setP] = useState(readParams);
@@ -93,7 +93,7 @@ export function Dot({ s, ping }: { s?: Json; ping?: Json }) {
 /** Providers where a destination must name one group / template / inbound before it can sell. */
 const NEEDS_TARGET = ['pasarguard', 'sanaei'];
 /** Why a destination can / cannot receive a NEW account right now (mirrors ``allocation.eligibility.reject_reason``). */
-export function serverState(s: Json, panel: Json) {
+export function destinationState(s: Json, panel: Json) {
   if (!s.is_enabled) return { key: 'off', tone: 'mu', label: 'مقصد غیرفعال', ok: false };
   if (!panel) return { key: 'nopanel', tone: 'bd', label: 'پنل حذف‌شده', ok: false };
   if (!panel.is_enabled) return { key: 'panel_off', tone: 'wn', label: 'پنل غیرفعال', ok: false };
@@ -120,15 +120,15 @@ function pushUnique(map: Map<Json, Json[]>, key: Json, value: Json) {
   const l = map.get(key) || map.set(key, []).get(key)!;
   if (!l.includes(value)) l.push(value);
 }
-export function buildIndex(panels: Json, servers: Json, groups: Json, products: Json) {
+export function buildIndex(panels: Json, destinations: Json, groups: Json, products: Json) {
   const panelById = new Map(panels.map((p: Json) => [p.id, p]));
   const groupById = new Map(groups.map((g: Json) => [g.id, g]));
-  const destinationById = new Map(servers.map((s: Json) => [s.id, s]));
-  const serversByPanel = new Map(),
+  const destinationById = new Map(destinations.map((s: Json) => [s.id, s]));
+  const destinationsByPanel = new Map(),
     groupsByPanel = new Map(),
     groupsByDestination = new Map(),
     productsByGroup = new Map();
-  servers.forEach((s: Json) => pushUnique(serversByPanel, s.panel_id, s));
+  destinations.forEach((s: Json) => pushUnique(destinationsByPanel, s.panel_id, s));
   /** The destinations of a bundle that still exist; ``onlyEnabled`` keeps the memberships switched on in that bundle. */
   const membersOf = (g: Json, onlyEnabled = false): Json[] =>
     (g.destinations || [])
@@ -152,9 +152,9 @@ export function buildIndex(panels: Json, servers: Json, groups: Json, products: 
     }),
   );
 
-  const isLive = (s: Json) => serverState(s, panelById.get(s.panel_id)).ok;
+  const isLive = (s: Json) => destinationState(s, panelById.get(s.panel_id)).ok;
   const panelStat = (id: Json) => {
-    const l = serversByPanel.get(id) || [];
+    const l = destinationsByPanel.get(id) || [];
     return {
       n: l.length,
       enabled: l.filter((s: Json) => s.is_enabled).length,
@@ -167,7 +167,7 @@ export function buildIndex(panels: Json, servers: Json, groups: Json, products: 
     const l = membersOf(g);
     const live = membersOf(g, true).filter(isLive);
     return {
-      servers: l.length,
+      destinations: l.length,
       live: live.length,
       capacity: sumOf(l, (s) => s.capacity || 0),
       active: sumOf(l, used),
@@ -195,7 +195,7 @@ export function buildIndex(panels: Json, servers: Json, groups: Json, products: 
       group: gs[0] || null,
       groups: gs,
       direct: false,
-      servers: cands,
+      destinations: cands,
       live,
       free: live.reduce((a: Json, s: Json) => a + free(s), 0),
       issue,
@@ -214,7 +214,7 @@ export function buildIndex(panels: Json, servers: Json, groups: Json, products: 
     panelById,
     groupById,
     destinationById,
-    serversByPanel,
+    destinationsByPanel,
     groupsByPanel,
     groupsByDestination,
     membersOf,
@@ -229,23 +229,28 @@ export function buildIndex(panels: Json, servers: Json, groups: Json, products: 
 
 /** Load only the endpoints a screen needs. Pass `{ needs: ["panels","groups"] }` for lazy-loading (#3).
  * Default (no arg) fetches all four — backward-compatible. */
-export function useInfra(api: Json, { needs = ['panels', 'servers', 'groups', 'products'] } = {}) {
+export function useInfra(api: Json, { needs = ['panels', 'destinations', 'groups', 'products'] } = {}) {
   const has = (k: Json) => needs.includes(k);
   const call = useCall(api);
   const panels = useRows(call, '/api/v1/admin/panels', { skip: !has('panels') });
-  const servers = useRows(call, '/api/v1/admin/destinations', { skip: !has('servers') });
+  const destinations = useRows(call, '/api/v1/admin/destinations', { skip: !has('destinations') });
   const groups = useRows(call, '/api/v1/admin/bundles', { skip: !has('groups') });
   const products = useRows(call, '/api/v1/admin/products', { skip: !has('products') });
   // Track loading/failed only for requested endpoints (skip initialises rows to [])
-  const needed = [panels, servers, groups, products].filter((_, i) =>
-    has(['panels', 'servers', 'groups', 'products'][i]),
+  const needed = [panels, destinations, groups, products].filter((_, i) =>
+    has(['panels', 'destinations', 'groups', 'products'][i]),
   );
   const idx = useMemo(
-    () => buildIndex(panels.rows || [], servers.rows || [], groups.rows || [], products.rows || []),
-    [panels.rows, servers.rows, groups.rows, products.rows],
+    () => buildIndex(panels.rows || [], destinations.rows || [], groups.rows || [], products.rows || []),
+    [panels.rows, destinations.rows, groups.rows, products.rows],
   );
   const _loaderRef = useRef<Json>(null);
-  _loaderRef.current = { panels: panels.load, servers: servers.load, groups: groups.load, products: products.load };
+  _loaderRef.current = {
+    panels: panels.load,
+    destinations: destinations.load,
+    groups: groups.load,
+    products: products.load,
+  };
   const reload = useCallback(
     () => Promise.all(needs.map((k) => _loaderRef.current[k]())),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- T-W08: reviewed, dependency list intentionally limited (adding the flagged value risks refetch loops); verify in a browser before changing
@@ -254,7 +259,7 @@ export function useInfra(api: Json, { needs = ['panels', 'servers', 'groups', 'p
   return {
     call,
     panels,
-    servers,
+    destinations,
     groups,
     products,
     idx,

@@ -1,6 +1,6 @@
 import type { Json, Rec } from '../../shared/types.ts';
-// Destination ("مقصد") helpers shared by the server form, the wizard, the panel list and the account drawer.
-// A destination is a server slot's `target`: {group_ids} | {user_template_id} | {inbound_ids}; null = the panel's own config.
+// Destination ("مقصد") helpers shared by the destination form, the wizard, the panel list and the account drawer.
+// A destination has one `target`: {group_ids} | {user_template_id} | {inbound_ids}; null = the panel's own config.
 
 export const BALANCING: Rec = {
   round_robin: ['چرخشی', 'هر فروش جدید به مقصدِ بعدی می‌رود؛ همه‌ی مقصدها سهم برابر دارند.'],
@@ -60,7 +60,7 @@ export function describeTarget(target: Json, listing?: Json, max = Infinity) {
   return 'ارث‌بری از تنظیمات پنل';
 }
 
-/** The names the last health check read for a server's destination, as a listing for `describeTarget`. */
+/** The names the last health check read for a destination, as a listing for `describeTarget`. */
 export function storedListing(health?: StoredNames | null) {
   const rows = (names: Record<string, string> = {}) =>
     Object.entries(names).map(([id, name]) => ({ id: Number(id), name }));

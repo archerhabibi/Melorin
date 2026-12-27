@@ -8,7 +8,7 @@ import { UpstreamBotLink } from './UpstreamBotFields.tsx';
 import { UpstreamFlowSection } from './UpstreamFlowParts.tsx';
 import { KINDS, kindOf } from './panelUi.tsx';
 import type { Json } from '../../shared/types.ts';
-import { EMPTY, EMPTY_SRV, fromPanel, buildPayload, validate } from './panelForm';
+import { EMPTY, EMPTY_FIRST, fromPanel, buildPayload, validate } from './panelForm';
 import { PanelCredentialsSection } from './PanelCredentialsSection.tsx';
 import { PanelConnectionSection } from './PanelConnectionSection.tsx';
 import { needsTarget } from './targets.ts';
@@ -36,13 +36,13 @@ export function PanelDrawer({
   const initial = useMemo(
     () => ({
       f: panel ? fromPanel(panel) : EMPTY,
-      srv: EMPTY_SRV,
+      first: EMPTY_FIRST,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- T-W08: reviewed, dependency list intentionally limited (adding the flagged value risks refetch loops); verify in a browser before changing
     [],
   );
   const [f, setF] = useState(initial.f);
-  const [srv, setSrv] = useState(initial.srv);
+  const [first, setFirst] = useState(initial.first);
   const base = useRef(JSON.stringify(initial));
   const [changeCred, setChangeCred] = useState(!panel || !panel.has_credentials);
   const [tried, setTried] = useState(false);
@@ -56,16 +56,16 @@ export function PanelDrawer({
   };
   const setS = (k: Json) => (v: Json) => {
     setSrvErr('');
-    setSrv((x) => ({ ...x, [k]: v }));
+    setFirst((x) => ({ ...x, [k]: v }));
   };
   const setUb = (fn: Json) => {
     setSrvErr('');
     setF((x) => ({ ...x, ub: fn(x.ub) }));
   };
   const isUb = f.kind === 'upstream_bot';
-  const err = useMemo(() => validate(f, withCreds, srv, edit), [f, withCreds, srv, edit]);
+  const err = useMemo(() => validate(f, withCreds, first, edit), [f, withCreds, first, edit]);
   const show = (k: Json) => tried && err[k];
-  const dirty = JSON.stringify({ f, srv }) !== base.current || (edit && changeCred && !!panel.has_credentials);
+  const dirty = JSON.stringify({ f, first }) !== base.current || (edit && changeCred && !!panel.has_credentials);
   const insecure = !isUb && /^http:\/\//i.test(f.url.trim());
   const submit = async (check: Json) => {
     setTried(true);
@@ -76,9 +76,13 @@ export function PanelDrawer({
     setBusy(true);
     setSrvErr('');
     const msg = await onSubmit(buildPayload(f, withCreds), check, {
-      server:
-        !edit && srv.on && !needsTarget(f.kind)
-          ? { name: srv.name.trim() || f.name.trim(), location: srv.location.trim(), capacity: Number(srv.capacity) }
+      destination:
+        !edit && first.on && !needsTarget(f.kind)
+          ? {
+              name: first.name.trim() || f.name.trim(),
+              location: first.location.trim(),
+              capacity: Number(first.capacity),
+            }
           : null,
     });
     setBusy(false);
@@ -266,18 +270,18 @@ export function PanelDrawer({
           hint="مقصد یعنی سقف اکانت‌های فعال روی این پنل. بعداً می‌توانید آن را تغییر دهید."
         >
           <Toggle
-            checked={srv.on}
+            checked={first.on}
             onChange={setS('on')}
             label="همین حالا یک مقصد برای این پنل بساز"
             hint="خاموش = پنل بدون مقصد ثبت می‌شود و تا اضافه‌کردن مقصد اکانتی روی آن ساخته نمی‌شود."
           />
-          {srv.on && (
+          {first.on && (
             <>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="نام مقصد" hint="خالی = همان نام پنل">
                   <input
                     className="inp"
-                    value={srv.name}
+                    value={first.name}
                     maxLength={100}
                     placeholder={f.name || 'مثلاً Germany-1'}
                     onChange={(e) => setS('name')(e.target.value)}
@@ -286,7 +290,7 @@ export function PanelDrawer({
                 <Field label="موقعیت (اختیاری)">
                   <input
                     className="inp"
-                    value={srv.location}
+                    value={first.location}
                     maxLength={100}
                     placeholder="مثلاً آلمان"
                     onChange={(e) => setS('location')(e.target.value)}
@@ -294,7 +298,7 @@ export function PanelDrawer({
                 </Field>
               </div>
               <Field label="ظرفیت" error={show('capacity') || undefined}>
-                <NumInput value={srv.capacity} onChange={setS('capacity')} suffix="اکانت" placeholder="500" />
+                <NumInput value={first.capacity} onChange={setS('capacity')} suffix="اکانت" placeholder="500" />
               </Field>
             </>
           )}
