@@ -8,6 +8,7 @@ from melorin.modules.panel_integrations.adapters.reach import group_inbound_tags
 
 NODE_PAGE = 100
 NODE_MAX_PAGES = 50  # 5,000 nodes: far beyond any real panel, but a runaway loop is never acceptable
+_LIVE_GIVE_UP = 3  # groups lost one after another: the panel stopped answering, stop asking
 
 
 class NodesMixin:
@@ -114,15 +115,39 @@ class NodesMixin:
 
     async def live_group_users(self, group_ids: list[int]) -> dict[int, int]:
         """Users of each group that are in service or wait for their first connection (``active`` + ``on_hold``). The group
-        list only has ``total_users``, which keeps expired and used-up ones. A group without an answer is left out."""
+        list only has ``total_users``, which keeps expired and used-up ones.
+
+        A group without an answer is left out (unknown), never the whole reading: one slow request among the hundred of a
+        large panel must not blind ``least_active``. A failed request is asked once more. Raises ``PanelError`` when the
+        panel refuses the request (every group would be refused) or stopped answering."""
         gate = asyncio.Semaphore(4)
+        failed_in_a_row = 0
+        lost: list[PanelError] = []
+
+        async def ask(params: dict[str, str | int]) -> object:
+            try:
+                return await self._req("GET", "/api/users", params=params)
+            except PanelError as exc:
+                if exc.kind == ErrorKind.PERMANENT:
+                    raise
+                return await self._req("GET", "/api/users", params=params)
 
         async def count(group_id: int) -> int | None:
+            nonlocal failed_in_a_row
             total = 0
             async with gate:
+                if failed_in_a_row >= _LIVE_GIVE_UP:
+                    return None
                 for status in ("active", "on_hold"):
-                    params: dict[str, str | int] = {"group": group_id, "status": status, "limit": 1, "load_sub": "false"}
-                    data = await self._req("GET", "/api/users", params=params)
+                    try:
+                        data = await ask({"group": group_id, "status": status, "limit": 1, "load_sub": "false"})
+                    except PanelError as exc:
+                        if exc.kind == ErrorKind.PERMANENT:
+                            raise
+                        failed_in_a_row += 1
+                        lost.append(exc)
+                        return None
+                    failed_in_a_row = 0
                     found = data.get("total") if isinstance(data, dict) else None
                     if not isinstance(found, int):
                         return None
@@ -132,10 +157,12 @@ class NodesMixin:
         tasks = [asyncio.ensure_future(count(g)) for g in group_ids]
         try:
             counts = await asyncio.gather(*tasks)
-        finally:  # one failure ends the reading: do not leave the other requests running
+        finally:  # a refusal ends the reading: do not leave the other requests running
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+        if failed_in_a_row >= _LIVE_GIVE_UP:
+            raise lost[-1]
         return {g: n for g, n in zip(group_ids, counts, strict=True) if n is not None}
 
     async def list_hosts(self) -> list[dict]:

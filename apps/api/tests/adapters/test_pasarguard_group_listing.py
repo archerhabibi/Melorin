@@ -154,3 +154,37 @@ async def test_a_group_the_panel_gives_no_number_for_is_left_out():
 async def test_a_role_that_may_not_list_users_gets_an_error_not_a_zero():
     with pytest.raises(PanelError):
         await counting_adapter({}, status=403).live_group_users([1])
+
+
+def flaky_adapter(fail: dict, calls: list | None = None) -> PasarGuardAdapter:
+    """``fail``: group id -> how many of its requests time out before the panel answers again."""
+    left = dict(fail)
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        group = int(request.url.params["group"])
+        if calls is not None:
+            calls.append(group)
+        if left.get(group, 0) > 0:
+            left[group] -= 1
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(200, json={"users": [], "total": 1})
+
+    return PasarGuardAdapter(base_url="https://panel.example.com", credentials={"api_key": "k"}, transport=httpx.MockTransport(handle))
+
+
+async def test_one_slow_answer_is_asked_again():
+    assert await flaky_adapter({2: 1}).live_group_users([1, 2, 3]) == {1: 2, 2: 2, 3: 2}
+
+
+async def test_a_group_that_keeps_failing_is_unknown_and_the_others_are_still_counted():
+    assert await flaky_adapter({2: 99}).live_group_users([1, 2, 3]) == {1: 2, 3: 2}
+
+
+async def test_a_panel_that_stopped_answering_is_not_asked_about_every_group():
+    calls: list = []
+    groups = list(range(1, 49))
+
+    with pytest.raises(PanelError):
+        await flaky_adapter(dict.fromkeys(groups, 99), calls).live_group_users(groups)
+
+    assert len(calls) < 30
