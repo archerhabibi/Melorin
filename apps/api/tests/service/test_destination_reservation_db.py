@@ -7,7 +7,7 @@ from sqlalchemy import select
 from _db import add_destination, make_bundle_on_sale, make_order, make_product, make_store, make_user, open_session
 from melorin.core.errors import AppError
 from melorin.core.db import utcnow
-from melorin.kernel.models.bundles import Bundle, BundleDestination
+from melorin.kernel.models.bundles import Bundle, BundleDestination, BundleProduct
 from melorin.kernel.models.vpn import Destination, DestinationReservation, Panel, VpnAccount
 from melorin.modules.admin.orders import attach_account
 from melorin.modules.admin.schemas import AttachExistingAccount
@@ -240,3 +240,22 @@ async def test_an_ended_account_melorin_sold_is_not_a_user_from_outside():
         destination.remote_usage, destination.remote_usage_at = 6, utcnow()
         view = capacity_view(destination, 1, on_panel=4)
         assert (view["used"], view["outside_melorin"], view["melorin_accounts"]) == (6, 2, 1)
+
+
+async def test_a_bundle_closed_to_resellers_is_not_sold_through_a_reseller_store():
+    """«فعال برای نمایندگان» off hid the bundle from the list only: a request that named it was still sold."""
+    async with open_session() as s:
+        store, product, bundle, _ = await _world(s, capacity=5)
+        s.add(BundleProduct(bundle_id=bundle.id, product_id=product.id))
+        reseller = await make_store(s, kind="reseller")
+        bundle.reseller_enabled = False
+        await s.flush()
+        with pytest.raises(AppError) as exc:
+            await allocation.resolve_order_group(s, store_id=reseller.id, product=product, bundle_id=bundle.id)
+        assert exc.value.code == "BUNDLE_UNAVAILABLE"
+        assert (await allocation.resolve_order_group(s, store_id=store.id, product=product, bundle_id=bundle.id))[0] == bundle.id
+
+        order = await _order(s, reseller, await make_user(s), product, bundle)  # closed after the order was made
+        with pytest.raises(AppError) as exc:
+            await allocation.hold_place(s, order)
+        assert exc.value.code == "BUNDLE_UNAVAILABLE" and await _holds(s) == []

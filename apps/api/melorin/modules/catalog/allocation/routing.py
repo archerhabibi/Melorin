@@ -104,8 +104,13 @@ def group_policy_violation(
 
 
 async def store_access_enabled(session: AsyncSession, store_id: uuid.UUID | None, group_id: uuid.UUID) -> bool | None:
+    """The store's own switch for the bundle (None = no row = allowed). False too for a reseller store when the bundle
+    is closed to resellers: hiding it from their list alone did not stop a request that named it."""
     if not store_id:
         return None
+    store, bundle = await session.get(Store, store_id), await session.get(Bundle, group_id)
+    if store is not None and bundle is not None and store.kind == "reseller" and not bundle.reseller_enabled:
+        return False
     row = await session.scalar(select(StoreBundle).where(StoreBundle.store_id == store_id, StoreBundle.bundle_id == group_id))
     return None if row is None else bool(row.is_enabled)
 
