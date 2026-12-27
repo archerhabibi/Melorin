@@ -3,6 +3,8 @@
 import logging
 import re
 
+from tgmain.client import Ctx
+from tgmain.errors import CoreError
 from tgmain.ui import (
     PAGE_SIZE,
     b64,
@@ -12,6 +14,9 @@ from tgmain.ui import (
 )
 
 log = logging.getLogger("melorin.telegram.main")
+
+# Core's answers that mean the screen is older than the truth: a destination filled up, a bundle closed.
+STALE_CHOICE = ("BUNDLE_UNAVAILABLE", "DESTINATION_UNAVAILABLE", "DESTINATION_NOT_IN_BUNDLE")
 
 
 class PlansMixin:
@@ -75,6 +80,8 @@ class PlansMixin:
         else:
             store = await self.store_info()
             r = await self.client.get(f"{self.core}/api/v1/stores/{store['id']}/bundles/{flow['bundle']}/packages")
+            if r.status_code == 404:  # the bundle stopped selling: retrying this update would never succeed
+                return await self.cmd_plans(ctx, "")
             r.raise_for_status()
             items = r.json()
         if not items:
@@ -149,7 +156,12 @@ class PlansMixin:
         body = {"product_id": pid, "vpn_account_id": unb64(renew)} if renew else {"product_id": pid, **self._alloc(ctx)}
         if coupon:
             body["coupon_code"] = coupon
-        q = await self.api(ctx, "POST", f"/api/v1/stores/{store['id']}/checkout/quote", json=body)
+        try:
+            q = await self.api(ctx, "POST", f"/api/v1/stores/{store['id']}/checkout/quote", json=body)
+        except CoreError as exc:
+            if renew:
+                raise
+            return await self._offer_again(ctx, exc)
         c = q["currency"]
         lines = ["🔄 <b>تمدید اکانت</b>" if renew else "🧾 <b>پیش‌فاکتور</b>", ""]
         if flow.get("pname"):
@@ -203,9 +215,21 @@ class PlansMixin:
             body["account_name"] = flow["name"]
         if self._coupon_for(ctx, pid):
             body["coupon_code"] = self._coupon_for(ctx, pid)
-        o = await self.api(ctx, "POST", f"/api/v1/stores/{store['id']}/orders", headers={"Idempotency-Key": ctx.idem}, json=body)
+        try:
+            o = await self.api(ctx, "POST", f"/api/v1/stores/{store['id']}/orders", headers={"Idempotency-Key": ctx.idem}, json=body)
+        except CoreError as exc:
+            return await self._offer_again(ctx, exc)
         self._set_state(ctx.chat_id, None)
         await self.order_done(ctx, o, "✅ <b>پرداخت از کیف پول انجام شد</b>")
+
+    async def _offer_again(self, ctx, exc: CoreError):
+        """Core refused the chosen bundle or destination: say why and show what is sold now. Nothing was paid."""
+        bundle_id = self._flow(ctx).get("bundle")
+        if exc.code not in STALE_CHOICE or not bundle_id:
+            raise exc
+        await self.send(ctx.chat_id, f"⚠️ {esc(exc.message)}")
+        # no callback id: the fresh choices are a new message under the warning, not an edit of the screen above it
+        await self.cb_bundle(Ctx(ctx.chat_id, ctx.user, ctx.pair, ctx.update_id), bundle_id)
 
     async def order_done(self, ctx, o, title: str):
         paid = f"\n💰 مبلغ پرداختی: {esc(fmt(o['total'], o.get('currency')))}" if o.get("total") is not None else ""

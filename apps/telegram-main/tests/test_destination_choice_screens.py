@@ -76,3 +76,71 @@ async def test_back_walks_from_packages_to_the_destination_list_and_then_home(ru
     assert runner.shown[-1][-1] == "bundle:b1"
     await _press(runner, "bundle:b1")
     assert runner.shown[-1] == ["dst:d1", "dst:d2", "menu:home"]  # one bundle only: there is no bundle list to go back to
+
+
+def _core_refusing(runner, code, *, packages_status=200):
+    """Quote and order are refused with ``code``; the package list still answers (or 404s)."""
+
+    def answer(request):
+        if request.method == "POST":
+            return httpx.Response(409, json={"error": {"code": code, "message": "مقصد پر شد"}})
+        if packages_status != 200:
+            return httpx.Response(packages_status, json={"error": {"code": "NOT_FOUND", "message": "بسته فروش"}})
+        return httpx.Response(200, json=[{"product_id": "p1", "name": "10G", "price": 1000, "currency": "IRT"}])
+
+    runner.client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    runner.said = []
+
+    async def send(chat_id, text, rows=None, **kw):
+        runner.said.append(text)
+
+    runner.send = send
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("press", ["qt:p1", "buy:p1"])
+@pytest.mark.parametrize("code", ["DESTINATION_UNAVAILABLE", "DESTINATION_NOT_IN_BUNDLE", "BUNDLE_UNAVAILABLE"])
+async def test_a_refused_choice_is_offered_again_with_what_is_sold_now(runner, press, code):
+    _offer(runner, [A, B])
+    await runner.cmd_plans(_ctx(), "")
+    await _press(runner, "dst:d1")
+    _core_refusing(runner, code)
+    third = {"id": "d3", "label": "ترکیه"}
+    _offer(runner, [B, third])  # d1 is no longer offered
+    await _press(runner, press)
+    assert runner.said == ["⚠️ مقصد پر شد"]
+    assert runner.shown[-1] == ["dst:d2", "dst:d3", "menu:home"]
+    assert "destination" not in runner._flow(_ctx())  # the dead choice is not sent again
+
+
+@pytest.mark.asyncio
+async def test_another_refusal_is_not_turned_into_a_new_choice(runner):
+    from tgmain.errors import CoreError
+
+    _offer(runner, [A, B])
+    await runner.cmd_plans(_ctx(), "")
+    await _press(runner, "dst:d1")
+    _core_refusing(runner, "INSUFFICIENT_FUNDS")
+    with pytest.raises(CoreError):
+        await _press(runner, "buy:p1")
+    assert runner.said == []
+
+
+@pytest.mark.asyncio
+async def test_packages_of_a_bundle_that_stopped_selling_lead_back_to_the_list(runner):
+    _offer(runner, [A, B])
+    await runner.cmd_plans(_ctx(), "")
+    _core_refusing(runner, "BUNDLE_UNAVAILABLE", packages_status=404)
+    _offer(runner)  # nothing is sold any more
+    runner.screen = _record_text(runner)
+    await _press(runner, "plans:0")
+    assert "فعلاً سرویسی برای فروش موجود نیست." in runner.shown_text[-1]
+
+
+def _record_text(runner):
+    runner.shown_text = []
+
+    async def screen(ctx, text, rows=None):
+        runner.shown_text.append(text)
+
+    return screen
