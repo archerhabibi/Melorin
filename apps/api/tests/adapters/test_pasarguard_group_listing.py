@@ -1,5 +1,6 @@
 """The group picker's listing: names with their real state, and an honest answer when the role may only read names."""
 
+import asyncio
 import httpx
 import pytest
 
@@ -188,3 +189,20 @@ async def test_a_panel_that_stopped_answering_is_not_asked_about_every_group():
         await flaky_adapter(dict.fromkeys(groups, 99), calls).live_group_users(groups)
 
     assert len(calls) < 30
+
+
+async def test_a_slow_panel_costs_the_late_groups_not_the_whole_reading(monkeypatch):
+    monkeypatch.setattr("melorin.modules.panel_integrations.adapters.pasarguard.nodes._LIVE_BUDGET", 0.3)
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        if int(request.url.params["group"]) == 2:
+            await asyncio.sleep(30)
+        return httpx.Response(200, json={"users": [], "total": 1})
+
+    adapter = PasarGuardAdapter(base_url="https://panel.example.com", credentials={"api_key": "k"}, transport=httpx.MockTransport(handle))
+
+    assert await asyncio.wait_for(adapter.live_group_users([1, 2, 3]), 5) == {1: 2, 3: 2}
+
+
+async def test_no_group_means_nothing_to_ask():
+    assert await counting_adapter({}).live_group_users([]) == {}
