@@ -78,13 +78,7 @@ export function GroupDrawer({
     [srv, setSrv] = useState(''),
     [pq, setPq] = useState('');
   const [adv, setAdv] = useState(
-    () =>
-      !!group &&
-      (group.selection_mode !== 'automatic' ||
-        (group.balancing || 'round_robin') !== 'round_robin' ||
-        group.naming_mode !== 'automatic' ||
-        !!group.sales_limit ||
-        !!group.kind_label),
+    () => !!group && (group.naming_mode !== 'automatic' || !!group.sales_limit || !!group.kind_label),
   );
   const set = (k: Json) => (v: Json) => {
     setSrv('');
@@ -117,12 +111,18 @@ export function GroupDrawer({
       !f.destination_ids.includes(d.id) &&
       `${d.name} ${d.panel_name || ''} ${d.location || ''}`.toLowerCase().includes(needle),
   );
+  // Everything the search shows that can sell now: a panel of dozens of groups is added in one step.
+  const addable = avail.filter((d: Json) => stateOf(d).ok);
+  const addAll = () => set('destination_ids')([...f.destination_ids, ...addable.map((d: Json) => d.id)]);
+  // The number «کمترین اکانت فعال» compares, shown only while that method is chosen.
+  const live = (d: Json) => {
+    if (f.selection_mode !== 'automatic' || f.balancing !== 'least_active') return '';
+    const n = d.capacity_info?.live_accounts;
+    return n == null ? ' · فعال: نامعلوم' : ` · ${num(n)} فعال`;
+  };
   const submit = async () => {
     setTried(true);
-    if (Object.keys(err).length) {
-      if (err.destinations) setAdv(true);
-      return;
-    }
+    if (Object.keys(err).length) return;
     setBusy(true);
     const msg = await onSubmit(
       { ...f, name: f.name.trim(), sales_limit: f.sales_limit === '' ? null : Number(f.sales_limit) },
@@ -198,8 +198,34 @@ export function GroupDrawer({
             : 'هر فروش جدید با «روش توزیع» روی یکی از مقصدهای آماده ساخته می‌شود. ظرفیت هر مقصد بین همه بسته‌ها مشترک است.'
         }
       >
+        <Segmented
+          label="نحوه‌ی انتخاب مقصد"
+          value={f.selection_mode}
+          onChange={set('selection_mode')}
+          options={Object.entries(MODES).map(([k, [t]]) => [k, t])}
+        />
+        <p className="text-[11px] leading-5 text-[var(--mu)]">{(MODES as Rec)[f.selection_mode][1]}</p>
+        {f.selection_mode === 'automatic' && (
+          <>
+            <Segmented
+              label="روش توزیع"
+              value={f.balancing}
+              onChange={set('balancing')}
+              options={Object.entries(BALANCING).map(([k, [t]]) => [k, t])}
+            />
+            <p className="text-[11px] leading-5 text-[var(--mu)]">{BALANCING[f.balancing][1]}</p>
+          </>
+        )}
         {f.destination_ids.length > 0 && (
-          <ol className="space-y-1.5">
+          <div className="flex items-center justify-between text-xs text-[var(--mu)]">
+            <span>{num(f.destination_ids.length)} مقصد در بسته</span>
+            <button type="button" className="btn btn-g !py-1 !text-xs" onClick={() => set('destination_ids')([])}>
+              برداشتن همه
+            </button>
+          </div>
+        )}
+        {f.destination_ids.length > 0 && (
+          <ol className="max-h-80 space-y-1.5 overflow-y-auto">
             {f.destination_ids.map((id: Json, i: Json) => {
               const d = byId[id];
               const st = d ? stateOf(d) : null;
@@ -216,7 +242,7 @@ export function GroupDrawer({
                     <div className="truncate text-sm font-bold">{d?.name || 'مقصد حذف‌شده'}</div>
                     {d && (
                       <div className="text-[11px] text-[var(--mu)]">
-                        {d.panel_name} · {num(free(d))} آزاد ·{' '}
+                        {d.panel_name} · {num(free(d))} آزاد{live(d)} ·{' '}
                         <span className={st?.ok ? '' : 'text-[var(--wn)]'}>{st?.label}</span>
                       </div>
                     )}
@@ -277,6 +303,11 @@ export function GroupDrawer({
               onChange={(e) => setPq(e.target.value)}
             />
           </label>
+          {addable.length > 1 && (
+            <button type="button" className="btn btn-g mt-2 !py-1 !text-xs" onClick={addAll}>
+              <Plus size={13} /> افزودن همهٔ {num(addable.length)} مقصد آماده
+            </button>
+          )}
           <div className="mt-2 max-h-48 space-y-1 overflow-y-auto">
             {!destinations.length ? (
               <p className="p-4 text-center text-xs text-[var(--mu)]">
@@ -297,7 +328,7 @@ export function GroupDrawer({
                   <Dot s={hs(panelById[d.panel_id])} />
                   <span className="min-w-0 flex-1 truncate font-bold">{d.name}</span>
                   <span className="text-[11px] text-[var(--mu)]">
-                    {stateOf(d).ok ? `${num(free(d))} آزاد` : stateOf(d).label}
+                    {stateOf(d).ok ? `${num(free(d))} آزاد${live(d)}` : stateOf(d).label}
                   </span>
                   <Plus size={14} className="text-[var(--ac)]" />
                 </button>
@@ -357,7 +388,7 @@ export function GroupDrawer({
           onClick={() => setAdv(!adv)}
         >
           <ChevronDown size={14} className={adv ? '' : '-rotate-90'} />
-          تنظیمات بیشتر{f.selection_mode === 'manual' && <span className="badge b-in">انتخاب دستی</span>}
+          تنظیمات بیشتر
         </button>
         {adv && (
           <div className="mt-3 space-y-4">
@@ -379,26 +410,6 @@ export function GroupDrawer({
                 <NumInput value={f.sales_limit} onChange={set('sales_limit')} placeholder="نامحدود" suffix="اکانت" />
               </Field>
             </Section>
-            <Section title="نحوه‌ی انتخاب مقصد">
-              <Segmented
-                label="نحوه‌ی انتخاب مقصد"
-                value={f.selection_mode}
-                onChange={set('selection_mode')}
-                options={Object.entries(MODES).map(([k, [t]]) => [k, t])}
-              />
-              <p className="text-[11px] leading-5 text-[var(--mu)]">{(MODES as Rec)[f.selection_mode][1]}</p>
-            </Section>
-            {f.selection_mode === 'automatic' && (
-              <Section title="روش توزیع بین مقصدها">
-                <Segmented
-                  label="روش توزیع"
-                  value={f.balancing}
-                  onChange={set('balancing')}
-                  options={Object.entries(BALANCING).map(([k, [t]]) => [k, t])}
-                />
-                <p className="text-[11px] leading-5 text-[var(--mu)]">{BALANCING[f.balancing][1]}</p>
-              </Section>
-            )}
             <Section title="نام کاربری اکانت‌ها">
               <Field
                 hint={

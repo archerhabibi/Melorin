@@ -20,7 +20,17 @@ interface Props {
 
 /** What a customer goes through when buying from this bundle, worked out from the form as it stands now. */
 export function SalesPath(props: Props) {
-  const { selectionMode, balancing, namingMode, enabled, destinationIds, labels, members = [], soldOut, isReady } = props;
+  const {
+    selectionMode,
+    balancing,
+    namingMode,
+    enabled,
+    destinationIds,
+    labels,
+    members = [],
+    soldOut,
+    isReady,
+  } = props;
   const saved = new Map(members.map((m) => [m.destination_id, m]));
   const full = (id: string) => {
     const m = saved.get(id);
