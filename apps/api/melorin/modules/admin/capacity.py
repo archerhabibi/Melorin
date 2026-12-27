@@ -37,6 +37,7 @@ async def panel_capacity(panel_id: uuid.UUID, _: AdminUser, session: Session):
     counts = await capacity.active_counts(session, [s.id for s in destinations])
     held = await capacity.held_counts(session, [s.id for s in destinations])
     unseen = await capacity.unseen_counts(session, [s.id for s in destinations])
+    on_panel = await capacity.on_panel_counts(session, [s.id for s in destinations])
     return {
         "panel_id": panel.id,
         "panel_health": panel.health_status,
@@ -52,7 +53,9 @@ async def panel_capacity(panel_id: uuid.UUID, _: AdminUser, session: Session):
                 "sellable_reason": s.sellable_reason,
                 "health": s.destination_health,
                 "checked_at": s.capacity_checked_at,
-                "capacity_info": capacity.capacity_view(s, counts.get(s.id, 0), held.get(s.id, 0), unseen.get(s.id, 0)),
+                "capacity_info": capacity.capacity_view(
+                    s, counts.get(s.id, 0), held.get(s.id, 0), unseen.get(s.id, 0), on_panel.get(s.id, 0)
+                ),
             }
             for s in destinations
         ],

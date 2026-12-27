@@ -43,6 +43,8 @@ CAPACITY_SOURCES = ("melorin", "panel")
 WARN_AT, CRITICAL_AT, FULL_AT = 80, 95, 100  # percent of capacity
 NODE_OK = "connected"
 _LOAD_STATUSES = (VpnStatus.ACTIVE, VpnStatus.PROVISIONING)
+# Never made, or removed from the panel (revoke deletes the panel user): every other account is still counted by the panel.
+_NOT_ON_PANEL_STATUSES = (VpnStatus.PENDING, VpnStatus.REVOKED, VpnStatus.ARCHIVED)
 
 
 # ---------------------------------------------------------------------------------------------------------------- pure rules
@@ -250,8 +252,10 @@ def effective_load(destination: Destination, melorin_active: int, held: int = 0,
     return melorin_active + held
 
 
-def capacity_view(destination: Destination, melorin_active: int, held: int = 0, unseen: int = 0) -> dict:
-    """The numbers the admin sees next to a destination, from one place so the list, the picker and alerts agree."""
+def capacity_view(destination: Destination, melorin_active: int, held: int = 0, unseen: int = 0, on_panel: int | None = None) -> dict:
+    """The numbers the admin sees next to a destination, from one place so the list, the picker and alerts agree.
+
+    ``on_panel`` (:func:`on_panel_counts`) only names who made the panel's users; it never changes what fills the place."""
     used = effective_load(destination, melorin_active, held, unseen)
     unknown = usage_unknown(destination)  # never show an unknown fill as free room
     return {
@@ -259,7 +263,7 @@ def capacity_view(destination: Destination, melorin_active: int, held: int = 0, 
         "melorin_accounts": melorin_active,
         "reserved": held,
         "panel_users": panel_users(destination),
-        "outside_melorin": None if (pu := panel_users(destination)) is None else max(0, pu - melorin_active),
+        "outside_melorin": None if (pu := panel_users(destination)) is None else max(0, pu - max(melorin_active, on_panel or 0)),
         "source": capacity_source_of(destination),
         "panel_users_as_of": destination.remote_usage_at,  # R7: a stored panel number is always shown with its age
         "usage_unknown": unknown,
@@ -285,6 +289,19 @@ async def active_counts(session: AsyncSession, destination_ids: list) -> dict:
         .group_by(VpnAccount.destination_id)
     )
     return {sid: int(n) for sid, n in rows.all()}
+
+
+async def on_panel_counts(session: AsyncSession, destination_ids: list) -> dict:
+    """Melorin accounts the destination's panel object should still hold, ended ones included (the panel counts those
+    too). Not a measure of load: see :func:`active_counts`."""
+    if not destination_ids:
+        return {}
+    rows = await session.execute(
+        select(VpnAccount.destination_id, func.count())
+        .where(VpnAccount.destination_id.in_(destination_ids), VpnAccount.status.not_in(_NOT_ON_PANEL_STATUSES))
+        .group_by(VpnAccount.destination_id)
+    )
+    return {did: int(n) for did, n in rows.all()}
 
 
 async def fetch_assessments(adapter) -> tuple[dict[int, Assessment], dict[int, dict] | None]:

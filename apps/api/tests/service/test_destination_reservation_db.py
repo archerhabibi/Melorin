@@ -8,13 +8,13 @@ from _db import add_destination, make_bundle_on_sale, make_order, make_product, 
 from melorin.core.errors import AppError
 from melorin.core.db import utcnow
 from melorin.kernel.models.bundles import Bundle, BundleDestination
-from melorin.kernel.models.vpn import Destination, DestinationReservation
+from melorin.kernel.models.vpn import Destination, DestinationReservation, Panel, VpnAccount
 from melorin.modules.admin.orders import attach_account
 from melorin.modules.admin.schemas import AttachExistingAccount
 from melorin.modules.catalog import allocation
 from melorin.modules.orders import service as orders
 from melorin.modules.panel_integrations.adapters.base import ErrorKind, PanelError
-from melorin.modules.panel_integrations.capacity import active_counts, held_counts, unseen_counts
+from melorin.modules.panel_integrations.capacity import active_counts, capacity_view, held_counts, on_panel_counts, unseen_counts
 from melorin.modules.wallet import service as wallet
 
 
@@ -209,3 +209,34 @@ async def test_only_sales_completed_after_the_panel_reading_are_missing_from_it(
         destination.remote_usage, destination.remote_usage_at = 41, utcnow()  # the next reading includes it
         await s.commit()
         assert await unseen_counts(s, [destination.id]) == {}
+
+
+async def test_an_ended_account_melorin_sold_is_not_a_user_from_outside():
+    """The panel's ``total_users`` includes expired and limited accounts; the "made outside Melorin" figure must not
+    name Melorin's own ones. What fills the destination is unchanged: only live accounts."""
+    async with open_session() as s:
+        store, product, bundle, destination = await _world(s, capacity=10)
+        user, _ = await _buyer(s, store)
+        panel = await s.get(Panel, destination.panel_id)
+        for n, status in enumerate(("active", "expired", "limited", "suspended", "revoked", "archived", "pending")):
+            order = await make_order(s, user=user, store=store, product=product, status="completed")
+            s.add(
+                VpnAccount(
+                    order_id=order.id,
+                    user_id=user.id,
+                    store_id=store.id,
+                    product_id=product.id,
+                    panel_id=panel.id,
+                    destination_id=destination.id,
+                    username=f"u{n}",
+                    status=status,
+                )
+            )
+        await s.flush()
+        assert await on_panel_counts(s, [destination.id]) == {destination.id: 4}
+        assert await active_counts(s, [destination.id]) == {destination.id: 1}
+
+        destination.target_type, destination.capacity_source = "group", "panel"
+        destination.remote_usage, destination.remote_usage_at = 6, utcnow()
+        view = capacity_view(destination, 1, on_panel=4)
+        assert (view["used"], view["outside_melorin"], view["melorin_accounts"]) == (6, 2, 1)

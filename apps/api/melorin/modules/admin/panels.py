@@ -40,6 +40,7 @@ from melorin.modules.panel_integrations.capacity import (
     capacity_source_of,
     capacity_view,
     held_counts,
+    on_panel_counts,
     reports_usage,
     unseen_counts,
 )
@@ -189,7 +190,7 @@ def _destination_out(
     active: int = 0,
     total: int = 0,
     warnings: list[str] | None = None,
-    load: tuple[int, int, int] = (0, 0, 0),  # (accounts, held places, sales the panel count misses)
+    load: tuple[int, int, int, int] = (0, 0, 0, 0),  # (live accounts, held places, sales the panel count misses, accounts on panel)
 ) -> DestinationOut:
     return DestinationOut(
         id=s.id,
@@ -239,12 +240,14 @@ async def _destination_counts(session, destination_ids: list[uuid.UUID]) -> dict
     return {sid: (int(active), int(total)) for sid, total, active in rows.all()}
 
 
-async def _destination_loads(session, destination_ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple[int, int, int]]:
-    """destination_id -> (accounts that occupy a place, held places, sales the panel count misses), as routing counts them."""
+async def _destination_loads(session, destination_ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple[int, int, int, int]]:
+    """destination_id -> (accounts that occupy a place, held places, sales the panel count misses) as routing counts them,
+    plus every account of ours still on the panel."""
     accounts = await active_counts(session, destination_ids)
     held = await held_counts(session, destination_ids)
     unseen = await unseen_counts(session, destination_ids)
-    return {did: (accounts.get(did, 0), held.get(did, 0), unseen.get(did, 0)) for did in destination_ids}
+    on_panel = await on_panel_counts(session, destination_ids)
+    return {did: (accounts.get(did, 0), held.get(did, 0), unseen.get(did, 0), on_panel.get(did, 0)) for did in destination_ids}
 
 
 @router.get("/destinations", response_model=list[DestinationOut])
@@ -254,7 +257,7 @@ async def destinations(_: AdminUser, session: Session):
     ).all()
     counts = await _destination_counts(session, [s.id for s, _ in rows])
     loads = await _destination_loads(session, [s.id for s, _ in rows])
-    return [_destination_out(s, panel, *counts.get(s.id, (0, 0)), load=loads.get(s.id, (0, 0, 0))) for s, panel in rows]
+    return [_destination_out(s, panel, *counts.get(s.id, (0, 0)), load=loads.get(s.id, (0, 0, 0, 0))) for s, panel in rows]
 
 
 @router.post("/destinations", response_model=dict, status_code=201)
@@ -356,7 +359,7 @@ async def update_destination(destination_id: uuid.UUID, body: UpdateDestination,
     await session.commit()
     await session.refresh(s)
     counts = (await _destination_counts(session, [s.id])).get(s.id, (0, 0))
-    load = (await _destination_loads(session, [s.id])).get(s.id, (0, 0, 0))
+    load = (await _destination_loads(session, [s.id])).get(s.id, (0, 0, 0, 0))
     return _destination_out(s, target_panel, *counts, warnings, load=load)
 
 
