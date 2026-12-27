@@ -114,6 +114,12 @@ export function GroupDrawer({
   // Everything the search shows that can sell now: a panel of dozens of groups is added in one step.
   const addable = avail.filter((d: Json) => stateOf(d).ok);
   const addAll = () => set('destination_ids')([...f.destination_ids, ...addable.map((d: Json) => d.id)]);
+  // Fewest-in-service compares like with like only when every destination counts the same accounts: a panel group
+  // counts all its users, any other target only the accounts Melorin sold there.
+  const mixedCounts =
+    f.selection_mode === 'automatic' &&
+    f.balancing === 'least_active' &&
+    new Set(f.destination_ids.map((id: Json) => byId[id]?.capacity_info?.source).filter(Boolean)).size > 1;
   // The number «کمترین اکانت فعال» compares, shown only while that method is chosen.
   const live = (d: Json) => {
     if (f.selection_mode !== 'automatic' || f.balancing !== 'least_active') return '';
@@ -214,6 +220,12 @@ export function GroupDrawer({
               options={Object.entries(BALANCING).map(([k, [t]]) => [k, t])}
             />
             <p className="text-[11px] leading-5 text-[var(--mu)]">{BALANCING[f.balancing][1]}</p>
+            {mixedCounts && (
+              <Warn>
+                بعضی مقصدهای این بسته همه‌ی کاربران پنل را می‌شمارند و بعضی فقط اکانت‌های ملورین را؛ دسته‌ی دوم خالی‌تر
+                دیده می‌شود و فروش بیشتری می‌گیرد. برای مقایسه‌ی درست، مقصدهای یک‌جنس را در یک بسته بگذارید.
+              </Warn>
+            )}
           </>
         )}
         {f.destination_ids.length > 0 && (
