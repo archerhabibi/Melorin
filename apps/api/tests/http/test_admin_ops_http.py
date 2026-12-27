@@ -17,7 +17,7 @@ from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.payments import Payment
 from melorin.kernel.models.system import AuditEvent, BackupRun, FileObject
-from melorin.kernel.models.vpn import Panel, Destination
+from melorin.kernel.models.vpn import Panel, Destination, VpnAccount
 from melorin.kernel.models.wallet import Wallet
 from melorin.modules.payments.adapters import registry
 from melorin.modules.payments.adapters.base import RefundResult
@@ -216,6 +216,36 @@ async def test_admin_attach_account_completes_a_failed_order_with_a_manually_cre
             order = await s.get(Order, failed.id)
             assert (order.status, order.needs_review, str(order.vpn_account_id)) == ("completed", False, str(ok.json()["vpn_account_id"]))
         assert await _audit_actions(maker, "provisioning.account_attached")
+
+
+async def test_admin_attach_account_refuses_a_renewal_so_the_account_keeps_its_destination():
+    async with api_client() as (c, maker, main):
+        h = await _admin(c, maker)
+        async with maker() as s:
+            user, product = await make_user(s), await make_product(s)
+            panel = Panel(name="p", kind="mock", base_url="http://panel.invalid")
+            s.add(panel)
+            await s.flush()
+            destination = Destination(name="srv", panel_id=panel.id)
+            s.add(destination)
+            renewal = await make_order(s, user=user, store=main, product=product, status="manual_review")
+            renewal.kind = "renewal"
+            await s.commit()
+        body = {
+            "destination_id": str(destination.id),
+            "username": "u_second",
+            "panel_ref": "ref-2",
+            "subscription_url": "https://sub/y",
+            "reason": "by hand",
+        }
+        listed = (await c.get(f"{ADMIN}/orders", headers=h)).json()
+        assert [o["kind"] for o in listed if o["id"] == str(renewal.id)] == ["renewal"]  # the panel hides the form by it
+        refused = await c.post(f"{ADMIN}/orders/{renewal.id}/attach-account", headers=h, json=body)
+        assert refused.status_code == 409 and _err(refused) == "ATTACH_NOT_FOR_RENEWAL"
+        async with maker() as s:
+            order = await s.get(Order, renewal.id)
+            assert (order.status, order.vpn_account_id) == ("manual_review", None)
+            assert await s.scalar(select(VpnAccount).where(VpnAccount.order_id == renewal.id)) is None
 
 
 # --- payments -------------------------------------------------------------------------------------------------------

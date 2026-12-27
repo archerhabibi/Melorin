@@ -221,3 +221,13 @@ virtualenv در `/opt/melorin-venv`، متغیرها در `/root/melorin-work/te
 - **اثر بر داده:** ندارد.
 - **آزمون پنل واقعی PasarGuard** (روی کلون دیتابیس، کد محصول `f6513eaa`): خرید و تمدید `completed`، رزرو `consumed`، اکانت فقط در گروه همان مقصد؛ اکانت آزمایشی پس از آزمون از پنل حذف شد.
 - **تست:** `pytest -m "not integration"`: 4014 passed، 65 skipped، 1 شکست محیطی (`git` در container تست نبود)؛ admin-web: lint، typecheck، format، test و build سبز؛ api-client سبز.
+
+## Phase 9 — بازبینی مستقل: سفارش تمدید با اتصال دستی بسته نمی‌شود (2026-12-27)
+
+- **خطا (از v0.5.0، در بازطراحی مانده بود):** `POST /admin/orders/{id}/attach-account` سفارش تمدید را هم می‌پذیرفت؛ اکانت دومی برای
+  همان مشتری ثبت می‌شد و سفارش می‌توانست به مقصد دیگری برود. اکنون `409 ATTACH_NOT_FOR_RENEWAL` است، فهرست سفارش‌ها `kind`
+  دارد و پنل فرم اتصال دستی را برای تمدید نشان نمی‌دهد.
+- **اثر بر داده:** ندارد (این نصب سفارشی ندارد).
+- **تست:** ابتدا تست تازه با پاسخ 200 شکست خورد؛ پس از اصلاح `test_admin_ops_http` و `test_destination_reservation_db`: 49 passed؛
+  admin-web: typecheck، lint، format و 618 test سبز؛ ruff سبز.
+- **بررسی پنل واقعی (فقط خواندن):** هر ۴۸ گروه PasarGuard مقدار `total_users` دارند؛ مقصد گروهی با منبع ظرفیت `panel` قابل سنجش است.

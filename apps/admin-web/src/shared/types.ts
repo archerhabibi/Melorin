@@ -12,6 +12,7 @@ export interface AdminOrderRow {
   user_id: string;
   store_id: string;
   status: string;
+  kind: string;
   total: number;
   currency: string;
   needs_review: boolean;

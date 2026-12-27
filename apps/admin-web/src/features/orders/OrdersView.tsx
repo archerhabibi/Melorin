@@ -311,7 +311,7 @@ export default function OrdersView({ api, toast }: { api?: Json; toast: Toast })
           onClose={() => setSelId(null)}
           act={act}
           attach={
-            RETRYABLE.includes(sel.status) ? (
+            RETRYABLE.includes(sel.status) && sel.kind !== 'renewal' ? (
               <AttachAccountForm
                 call={call}
                 orderId={sel.id}

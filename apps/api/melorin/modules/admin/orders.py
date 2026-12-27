@@ -38,6 +38,7 @@ async def orders(
             "number": o.number,
             "user_id": o.user_id,
             "store_id": o.store_id,
+            "kind": o.kind,
             "status": o.status,
             "total": o.total,
             "currency": o.currency,
@@ -83,6 +84,8 @@ async def attach_account(order_id: uuid.UUID, body: AttachExistingAccount, admin
         raise NotFound("سفارش یا مقصد")
     if o.status not in ("provisioning_failed", "manual_review"):
         raise AppError("INVALID_ORDER_STATE", "سفارش در وضعیت بررسی دستی نیست.", 409)
+    if o.kind == "renewal":  # it already has an account on its own destination; attaching would record a second one
+        raise AppError("ATTACH_NOT_FOR_RENEWAL", "سفارش تمدید اکانت دارد؛ آن را دوباره تلاش یا مسترد کنید.", 409)
     product = await session.get(Product, o.product_id)
     if not product:
         raise NotFound("محصول")
