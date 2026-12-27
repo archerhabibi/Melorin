@@ -184,7 +184,7 @@ async def panel_targets(panel_id: uuid.UUID, _: AdminUser, session: Session):
     return {"panel_id": panel.id, "panel_kind": panel.kind, "capacity_default": DEFAULT_CAPACITY, **listing}
 
 
-class ServersFromTargets(BaseModel):
+class DestinationsFromTargets(BaseModel):
     """Wizard / sync: one destination per chosen group, template or inbound."""
 
     kind: str = Field(pattern="^(group|template|inbound)$")
@@ -203,7 +203,7 @@ def _target_for(kind: str, value: int, limits_from: str | None) -> dict:
 
 
 @router.post("/panels/{panel_id}/destinations/from-targets", status_code=201)
-async def create_servers_from_targets(panel_id: uuid.UUID, body: ServersFromTargets, admin: AdminUser, session: Session):
+async def create_destinations_from_targets(panel_id: uuid.UUID, body: DestinationsFromTargets, admin: AdminUser, session: Session):
     panel = await session.get(Panel, panel_id)
     if not panel:
         raise NotFound("پنل")

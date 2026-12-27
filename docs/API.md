@@ -129,7 +129,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | DELETE | `/api/v1/admin/panels/{panel_id}` | Delete Panel |
 | GET | `/api/v1/admin/panels/{panel_id}/capacity` | Panel Capacity |
 | POST | `/api/v1/admin/panels/{panel_id}/capacity/refresh` | Refresh Capacity |
-| POST | `/api/v1/admin/panels/{panel_id}/destinations/from-targets` | Create Servers From Targets |
+| POST | `/api/v1/admin/panels/{panel_id}/destinations/from-targets` | Create Destinations From Targets |
 | GET | `/api/v1/admin/panels/{panel_id}/events` | Panel Events List |
 | POST | `/api/v1/admin/panels/{panel_id}/events/connect` | Panel Events Connect |
 | POST | `/api/v1/admin/panels/{panel_id}/events/disconnect` | Panel Events Disconnect |

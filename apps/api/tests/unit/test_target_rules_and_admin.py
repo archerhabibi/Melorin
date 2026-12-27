@@ -156,13 +156,13 @@ async def test_wizard_creates_one_destination_per_group_skips_existing_and_uses_
         return {"kind": "pasarguard", "groups": [{"id": i, "name": f"g{i}", "disabled": False} for i in range(1, 25)], "templates": []}
 
     monkeypatch.setattr(admin_targets, "fetch_listing", listing)
-    body = admin_targets.ServersFromTargets(kind="group", ids=[1, 2, 3])
-    out = await admin_targets.create_servers_from_targets(p.id, body, ADMIN, session)
+    body = admin_targets.DestinationsFromTargets(kind="group", ids=[1, 2, 3])
+    out = await admin_targets.create_destinations_from_targets(p.id, body, ADMIN, session)
     assert [c["target"] for c in out["created"]] == [{"group_ids": [1]}, {"group_ids": [2]}, {"group_ids": [3]}]
     rows = (await session.scalars(select(Destination))).all()
     assert {s.capacity for s in rows} == {admin_targets.DEFAULT_CAPACITY}
-    again = await admin_targets.create_servers_from_targets(
-        p.id, admin_targets.ServersFromTargets(kind="group", ids=[3, 4]), ADMIN, session
+    again = await admin_targets.create_destinations_from_targets(
+        p.id, admin_targets.DestinationsFromTargets(kind="group", ids=[3, 4]), ADMIN, session
     )
     assert len(again["created"]) == 1 and len(again["skipped"]) == 1  # sync: only the new group is added
 
@@ -170,14 +170,16 @@ async def test_wizard_creates_one_destination_per_group_skips_existing_and_uses_
 async def test_wizard_refuses_a_kind_the_panel_does_not_have(session, no_panel_listing):
     p = await _panel(session)
     with pytest.raises(AppError) as exc:
-        await admin_targets.create_servers_from_targets(p.id, admin_targets.ServersFromTargets(kind="inbound", ids=[1]), ADMIN, session)
+        await admin_targets.create_destinations_from_targets(
+            p.id, admin_targets.DestinationsFromTargets(kind="inbound", ids=[1]), ADMIN, session
+        )
     assert exc.value.status == 422
 
 
 async def test_sanaei_wizard_makes_one_destination_per_inbound(session, no_panel_listing):
     p = await _panel(session, kind="sanaei", config={"inbound_ids": [1]})
-    out = await admin_targets.create_servers_from_targets(
-        p.id, admin_targets.ServersFromTargets(kind="inbound", ids=[4, 5, 4]), ADMIN, session
+    out = await admin_targets.create_destinations_from_targets(
+        p.id, admin_targets.DestinationsFromTargets(kind="inbound", ids=[4, 5, 4]), ADMIN, session
     )
     assert [c["target"] for c in out["created"]] == [{"inbound_ids": [4]}, {"inbound_ids": [5]}]
 
@@ -202,8 +204,8 @@ async def test_a_legacy_destination_covers_a_group_without_owning_it(session, mo
     assert seen == {2: ([], ["inherits"]), 3: (["own"], ["inherits", "several"]), 4: ([], ["several"])}
     assert out["templates"][0]["legacy_of"] == []  # template 2 is not group 2
     # a covered but unowned group can still be registered on its own
-    made = await admin_targets.create_servers_from_targets(
-        p.id, admin_targets.ServersFromTargets(kind="group", ids=[2, 3, 4]), ADMIN, session
+    made = await admin_targets.create_destinations_from_targets(
+        p.id, admin_targets.DestinationsFromTargets(kind="group", ids=[2, 3, 4]), ADMIN, session
     )
     assert [c["target"] for c in made["created"]] == [{"group_ids": [2]}, {"group_ids": [4]}]
 

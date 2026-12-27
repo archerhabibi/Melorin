@@ -1760,8 +1760,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Servers From Targets */
-        post: operations["create_servers_from_targets_api_v1_admin_panels__panel_id__destinations_from_targets_post"];
+        /** Create Destinations From Targets */
+        post: operations["create_destinations_from_targets_api_v1_admin_panels__panel_id__destinations_from_targets_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9147,6 +9147,28 @@ export interface components {
             /** Warnings */
             warnings?: string[];
         };
+        /**
+         * DestinationsFromTargets
+         * @description Wizard / sync: one destination per chosen group, template or inbound.
+         */
+        DestinationsFromTargets: {
+            /**
+             * Allow Test
+             * @default true
+             */
+            allow_test: boolean;
+            /**
+             * Capacity
+             * @default 500
+             */
+            capacity: number;
+            /** Ids */
+            ids: number[];
+            /** Kind */
+            kind: string;
+            /** Limits From */
+            limits_from?: string | null;
+        };
         /** DeviceOut */
         DeviceOut: {
             /** First Seen */
@@ -10847,28 +10869,6 @@ export interface components {
             store_id?: string | null;
             /** Usernames */
             usernames?: string[];
-        };
-        /**
-         * ServersFromTargets
-         * @description Wizard / sync: one destination per chosen group, template or inbound.
-         */
-        ServersFromTargets: {
-            /**
-             * Allow Test
-             * @default true
-             */
-            allow_test: boolean;
-            /**
-             * Capacity
-             * @default 500
-             */
-            capacity: number;
-            /** Ids */
-            ids: number[];
-            /** Kind */
-            kind: string;
-            /** Limits From */
-            limits_from?: string | null;
         };
         /** ServiceAccessIn */
         ServiceAccessIn: {
@@ -15228,7 +15228,7 @@ export interface operations {
             };
         };
     };
-    create_servers_from_targets_api_v1_admin_panels__panel_id__destinations_from_targets_post: {
+    create_destinations_from_targets_api_v1_admin_panels__panel_id__destinations_from_targets_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -15239,7 +15239,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ServersFromTargets"];
+                "application/json": components["schemas"]["DestinationsFromTargets"];
             };
         };
         responses: {

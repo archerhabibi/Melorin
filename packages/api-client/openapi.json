@@ -4315,6 +4315,57 @@
         "title": "DestinationOut",
         "type": "object"
       },
+      "DestinationsFromTargets": {
+        "description": "Wizard / sync: one destination per chosen group, template or inbound.",
+        "properties": {
+          "allow_test": {
+            "default": true,
+            "title": "Allow Test",
+            "type": "boolean"
+          },
+          "capacity": {
+            "default": 500,
+            "exclusiveMinimum": 0,
+            "maximum": 100000,
+            "title": "Capacity",
+            "type": "integer"
+          },
+          "ids": {
+            "items": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          },
+          "kind": {
+            "pattern": "^(group|template|inbound)$",
+            "title": "Kind",
+            "type": "string"
+          },
+          "limits_from": {
+            "anyOf": [
+              {
+                "pattern": "^(product|template)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limits From"
+          }
+        },
+        "required": [
+          "kind",
+          "ids"
+        ],
+        "title": "DestinationsFromTargets",
+        "type": "object"
+      },
       "DeviceOut": {
         "properties": {
           "first_seen": {
@@ -9085,57 +9136,6 @@
           "panel_id"
         ],
         "title": "SelectionIn",
-        "type": "object"
-      },
-      "ServersFromTargets": {
-        "description": "Wizard / sync: one destination per chosen group, template or inbound.",
-        "properties": {
-          "allow_test": {
-            "default": true,
-            "title": "Allow Test",
-            "type": "boolean"
-          },
-          "capacity": {
-            "default": 500,
-            "exclusiveMinimum": 0,
-            "maximum": 100000,
-            "title": "Capacity",
-            "type": "integer"
-          },
-          "ids": {
-            "items": {
-              "maximum": 2147483647,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "maxItems": 200,
-            "minItems": 1,
-            "title": "Ids",
-            "type": "array"
-          },
-          "kind": {
-            "pattern": "^(group|template|inbound)$",
-            "title": "Kind",
-            "type": "string"
-          },
-          "limits_from": {
-            "anyOf": [
-              {
-                "pattern": "^(product|template)$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Limits From"
-          }
-        },
-        "required": [
-          "kind",
-          "ids"
-        ],
-        "title": "ServersFromTargets",
         "type": "object"
       },
       "ServiceAccessIn": {
@@ -17341,7 +17341,7 @@
     },
     "/api/v1/admin/panels/{panel_id}/destinations/from-targets": {
       "post": {
-        "operationId": "create_servers_from_targets_api_v1_admin_panels__panel_id__destinations_from_targets_post",
+        "operationId": "create_destinations_from_targets_api_v1_admin_panels__panel_id__destinations_from_targets_post",
         "parameters": [
           {
             "in": "path",
@@ -17358,7 +17358,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ServersFromTargets"
+                "$ref": "#/components/schemas/DestinationsFromTargets"
               }
             }
           },
@@ -17389,7 +17389,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Create Servers From Targets",
+        "summary": "Create Destinations From Targets",
         "tags": [
           "admin"
         ]

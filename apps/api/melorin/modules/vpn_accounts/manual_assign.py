@@ -59,7 +59,7 @@ async def _destination_for(session: AsyncSession, panel_id: uuid.UUID, destinati
     if destination_id is not None:
         destination = await session.get(Destination, destination_id)
         if not destination or destination.panel_id != panel_id:
-            raise AppError("SERVER_NOT_ON_PANEL", "این مقصد متعلق به پنل این کاربر نیست.", 422)
+            raise AppError("DESTINATION_NOT_ON_PANEL", "این مقصد متعلق به پنل این کاربر نیست.", 422)
         return destination.id
     rows = (
         await session.scalars(select(Destination.id).where(Destination.panel_id == panel_id, Destination.is_enabled.is_(True)).limit(2))
