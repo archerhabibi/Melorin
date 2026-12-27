@@ -48,10 +48,11 @@ class PlansMixin:
         await self.screen(ctx, "📍 یکی از گزینه‌ها را انتخاب کنید:", rows)
 
     async def cb_bundle(self, ctx, bundle_id):
-        bundle = next((p for p in await self.bundles() if p["id"] == bundle_id), None)
+        bundles = await self.bundles()
+        bundle = next((p for p in bundles if p["id"] == bundle_id), None)
         if bundle is None:
             return await self.cmd_plans(ctx, "")
-        await self.choose_bundle(ctx, bundle, multi=True)
+        await self.choose_bundle(ctx, bundle, multi=len(bundles) > 1)
 
     async def cb_destination(self, ctx, choice_id):
         flow = self._flow(ctx)
@@ -59,7 +60,7 @@ class PlansMixin:
         choice = next((x for x in (bundle or {}).get("destinations") or [] if x["id"] == choice_id), None)
         if choice is None:
             return await self.cmd_plans(ctx, "")
-        self._merge_state(ctx.chat_id, flow={**flow, "destination": choice["id"], "plabel": choice["label"]})
+        self._merge_state(ctx.chat_id, flow={**flow, "destination": choice["id"], "plabel": choice["label"], "picked": True})
         await self.show_plans(ctx, 0)
 
     async def cb_plans(self, ctx, page):
@@ -96,9 +97,9 @@ class PlansMixin:
         if renew:
             rows.append([("↩︎ بازگشت به اکانت", f"account:{unb64(renew)}")])
         else:
-            rows.append(
-                [("↩︎ بازگشت", f"bundle:{flow['bundle']}" if flow.get("destination") else "menu:plans" if flow.get("multi") else "menu:home")]
-            )
+            # back to the destination list only if the customer picked from one: re-opening a single choice shows this again
+            back = f"bundle:{flow['bundle']}" if flow.get("picked") else "menu:plans" if flow.get("multi") else "menu:home"
+            rows.append([("↩︎ بازگشت", back)])
         head = f"\n📦 {esc(flow.get('pname'))}" if flow.get("pname") and not renew else ""
         title = (
             "🔄 <b>تمدید اکانت</b>\nسرویس موردنظر برای تمدید را انتخاب کنید:"
