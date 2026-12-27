@@ -18,6 +18,17 @@ interface Props {
   isReady: (id: string) => boolean;
 }
 
+/** The core's labels: the given name, else the position; a repeated name is numbered so no two buttons look alike. */
+function customerLabels(ids: string[], labels: Record<string, string>) {
+  const seen = new Map<string, number>();
+  return ids.map((id, i) => {
+    const label = (labels[id] || '').trim() || `گزینه ${i + 1}`;
+    const n = (seen.get(label) || 0) + 1;
+    seen.set(label, n);
+    return { id, label: n === 1 ? label : `${label} (${n})` };
+  });
+}
+
 /** What a customer goes through when buying from this bundle, worked out from the form as it stands now. */
 export function SalesPath(props: Props) {
   const {
@@ -37,10 +48,10 @@ export function SalesPath(props: Props) {
     return m?.sales_limit != null && (m.sold_count || 0) >= m.sales_limit;
   };
   // Same fallback label as the core: the position in the bundle, never the destination's or panel's own name.
-  const ready = destinationIds
-    .filter((id) => saved.get(id)?.is_enabled !== false)
-    .map((id, i) => ({ id, label: (labels[id] || '').trim() || `گزینه ${i + 1}` }))
-    .filter((d) => !full(d.id) && isReady(d.id));
+  const ready = customerLabels(
+    destinationIds.filter((id) => saved.get(id)?.is_enabled !== false),
+    labels,
+  ).filter((d) => !full(d.id) && isReady(d.id));
   const manual = selectionMode === 'manual';
   const hidden = !enabled
     ? 'بسته خاموش است و به مشتری نشان داده نمی‌شود.'

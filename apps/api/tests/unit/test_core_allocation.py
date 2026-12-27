@@ -1,6 +1,7 @@
 import uuid
 
 from melorin.modules.catalog.allocation import Candidate, select_allocation
+from melorin.modules.catalog.allocation.eligibility import customer_labels
 
 
 def cand(name, **kw):
@@ -147,3 +148,9 @@ def test_live_accounts_follow_the_capacity_source():
     assert live_accounts(d, 3) is None  # stale
     d.target_type = "template"
     assert live_accounts(d, 3) == 3  # a template has no count of its own on the panel
+
+
+def test_customer_labels_never_show_two_identical_choices():
+    rows = [cand("a", label="آلمان"), cand("b"), cand("c", label="آلمان"), cand("d", member_enabled=False, label="آلمان"), cand("e")]
+
+    assert list(customer_labels(rows).values()) == ["آلمان", "گزینه 2", "آلمان (2)", "گزینه 4"]

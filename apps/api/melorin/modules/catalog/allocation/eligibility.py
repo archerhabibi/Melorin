@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import uuid
+from collections import Counter
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -197,6 +198,12 @@ def eligible(candidates: list[Candidate], *, is_test: bool = False) -> list[Cand
 
 
 def customer_labels(candidates: list[Candidate]) -> dict[uuid.UUID, str]:
-    """The names a customer picks between. Numbered over ALL enabled members, so a full one does not renumber the rest."""
-    members = [c for c in candidates if c.member_enabled]
-    return {c.destination_id: c.label or f"گزینه {i + 1}" for i, c in enumerate(members)}
+    """The names a customer picks between. Numbered over ALL enabled members, so a full one does not renumber the rest.
+    Two destinations given the same name get a number too: two identical buttons cannot be told apart."""
+    out: dict[uuid.UUID, str] = {}
+    seen: Counter[str] = Counter()
+    for i, c in enumerate(c for c in candidates if c.member_enabled):
+        label = c.label or f"گزینه {i + 1}"
+        seen[label] += 1
+        out[c.destination_id] = label if seen[label] == 1 else f"{label} ({seen[label]})"
+    return out
