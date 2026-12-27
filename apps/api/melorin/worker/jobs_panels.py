@@ -65,7 +65,9 @@ async def panel_health_job(ctx=None):
             await panel_notices.notify_panel_health(s, p, previous)
             await panel_notices.notify_panel_nodes(s, p, result.node_changes)
             await panel_notices.notify_destination_capacity(s, p, capacity_changes)
-        await s.commit()
+            # Per panel: the capacity write locks this panel's destinations, and a buyer's reservation waits on that
+            # lock. It must not be held while the NEXT panel is read over the network.
+            await s.commit()
 
 
 @tracked_job
