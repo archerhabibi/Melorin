@@ -109,6 +109,7 @@ class TelegramRunner(
             "qr": self.cb_qr,
             "bundle": self.cb_bundle,
             "dst": self.cb_destination,
+            "dsts": self.cb_destination_page,
             "qt": self.cb_quote,
             "an": self.cb_autoname,
             "rtn": self.cb_return,

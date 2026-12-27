@@ -144,3 +144,26 @@ def _record_text(runner):
         runner.shown_text.append(text)
 
     return screen
+
+
+MANY = [{"id": f"d{i}", "label": f"گزینه {i}"} for i in range(1, 121)]  # every group of a large panel
+
+
+@pytest.mark.asyncio
+async def test_many_destinations_are_shown_in_pages(runner):
+    _offer(runner, MANY)
+    await runner.cmd_plans(_ctx(), "")
+    assert runner.shown[-1] == [f"dst:d{i}" for i in range(1, 9)] + ["noop", "noop", "dsts:1", "menu:home"]
+    await _press(runner, "dsts:14")
+    assert runner.shown[-1] == [f"dst:d{i}" for i in range(113, 121)] + ["dsts:13", "noop", "noop", "menu:home"]
+    await _press(runner, "dst:d120")
+    assert runner._flow(_ctx())["destination"] == "d120"
+
+
+@pytest.mark.asyncio
+async def test_a_page_of_a_list_that_shrank_shows_what_is_left(runner):
+    _offer(runner, MANY)
+    await runner.cmd_plans(_ctx(), "")
+    _offer(runner, [A, B])
+    await _press(runner, "dsts:5")
+    assert runner.shown[-1] == ["dst:d1", "dst:d2", "menu:home"]

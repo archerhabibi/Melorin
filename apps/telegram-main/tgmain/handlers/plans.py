@@ -48,9 +48,34 @@ class PlansMixin:
         if len(choices) == 1:  # nothing to choose: do not ask
             self._merge_state(ctx.chat_id, flow={**flow, "destination": choices[0]["id"], "plabel": choices[0]["label"]})
             return await self.show_plans(ctx, 0)
-        rows = [[(str(x["label"]), f"dst:{x['id']}")] for x in choices]
+        await self.show_destinations(ctx, choices, 0, multi=multi)
+
+    async def show_destinations(self, ctx, choices: list, page: int, *, multi: bool):
+        """One button per destination, in pages: a bundle may offer every group of a large panel, and Telegram refuses
+        a keyboard of much more than a hundred buttons."""
+        pages = max(1, -(-len(choices) // PAGE_SIZE))
+        page = min(max(page, 0), pages - 1)
+        rows = [[(str(x["label"]), f"dst:{x['id']}")] for x in choices[page * PAGE_SIZE : (page + 1) * PAGE_SIZE]]
+        if pages > 1:
+            rows.append(self._pager("dsts", page, pages))
         rows.append([("↩︎ بازگشت", "menu:plans" if multi else "menu:home")])
         await self.screen(ctx, "📍 یکی از گزینه‌ها را انتخاب کنید:", rows)
+
+    async def cb_destination_page(self, ctx, page):
+        bundles = await self.bundles()
+        bundle = next((p for p in bundles if p["id"] == self._flow(ctx).get("bundle")), None)
+        choices = (bundle or {}).get("destinations") or []
+        if len(choices) < 2:  # the list changed under the customer: start from what is sold now
+            return await (self.choose_bundle(ctx, bundle, multi=len(bundles) > 1) if bundle else self.cmd_plans(ctx, ""))
+        await self.show_destinations(ctx, choices, int(page) if page.isdigit() else 0, multi=len(bundles) > 1)
+
+    @staticmethod
+    def _pager(prefix: str, page: int, pages: int) -> list:
+        return [
+            ("‹ قبلی", f"{prefix}:{page - 1}") if page else ("·", "noop"),
+            (f"{page + 1}/{pages}", "noop"),
+            ("بعدی ›", f"{prefix}:{page + 1}") if page < pages - 1 else ("·", "noop"),
+        ]
 
     async def cb_bundle(self, ctx, bundle_id):
         bundles = await self.bundles()
@@ -94,13 +119,7 @@ class PlansMixin:
         pick = (lambda pid: f"rnq:{renew}:{b64(pid)}") if renew else (lambda pid: f"plan:{pid}")
         rows = [[(f"{p['name']} · {fmt(p['price'], p['currency'])}", pick(p["product_id"]))] for p in chunk]
         if pages > 1 and not renew:
-            rows.append(
-                [
-                    ("‹ قبلی", f"plans:{page - 1}") if page else ("·", "noop"),
-                    (f"{page + 1}/{pages}", "noop"),
-                    ("بعدی ›", f"plans:{page + 1}") if page < pages - 1 else ("·", "noop"),
-                ]
-            )
+            rows.append(self._pager("plans", page, pages))
         if renew:
             rows.append([("↩︎ بازگشت به اکانت", f"account:{unb64(renew)}")])
         else:
