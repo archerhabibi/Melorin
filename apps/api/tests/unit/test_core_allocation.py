@@ -125,7 +125,9 @@ def test_least_active_skips_a_full_destination_and_respects_the_manual_choice():
     open_one = cand("open", live_accounts=8)
     other = cand("other", live_accounts=1)
     assert select_allocation([full, open_one, other], is_test=False, balancing="least_active")[0] is other
-    chosen, _ = select_allocation([open_one, other], is_test=False, balancing="least_active", selected_destination_id=open_one.destination_id)
+    chosen, _ = select_allocation(
+        [open_one, other], is_test=False, balancing="least_active", selected_destination_id=open_one.destination_id
+    )
     assert chosen is open_one
 
 
