@@ -14,7 +14,7 @@ from _http import PASSWORD, add_user, api_client, totp_now
 from melorin.core import storage
 from melorin.core.security import create_access_token
 from melorin.kernel.models.identity import User
-from melorin.kernel.models.orders import Order
+from melorin.kernel.models.orders import Order, OrderStateTransition
 from melorin.kernel.models.payments import Payment
 from melorin.kernel.models.system import AuditEvent, BackupRun, FileObject
 from melorin.kernel.models.vpn import Panel, Destination, VpnAccount
@@ -215,6 +215,9 @@ async def test_admin_attach_account_completes_a_failed_order_with_a_manually_cre
         async with maker() as s:
             order = await s.get(Order, failed.id)
             assert (order.status, order.needs_review, str(order.vpn_account_id)) == ("completed", False, str(ok.json()["vpn_account_id"]))
+            assert order.completed_at is not None  # the sales report counts a sale by when it was completed
+            steps = (await s.scalars(select(OrderStateTransition).where(OrderStateTransition.order_id == failed.id))).all()
+            assert [(t.from_status, t.to_status) for t in steps] == [("provisioning_failed", "completed")]
         assert await _audit_actions(maker, "provisioning.account_attached")
 
 

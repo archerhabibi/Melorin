@@ -290,3 +290,13 @@ virtualenv در `/opt/melorin-venv`، متغیرها در `/root/melorin-work/te
 - **اثر بر داده:** ندارد.
 - **تست:** تست تازه ابتدا شکست خورد (`DID NOT RAISE`) و پس از اصلاح سبز شد؛ `pytest -m "not integration"`: 4050 passed، 62 skipped؛
   ربات‌ها 173؛ admin-web 623؛ ruff، mypy، lint-imports و `check_*`/`gen_*` سبز.
+
+## Phase 9 — بازبینی: اتصال دستی اکانت زمان تکمیل و سابقه نداشت (2026-12-27)
+
+- **خطا (از v0.5.0):** `POST /admin/orders/{id}/attach-account` سفارش را `completed` می‌کرد ولی `completed_at` و ردیف سابقهٔ
+  وضعیت ثبت نمی‌شد؛ گزارش‌هایی که فروش را با زمان تکمیل می‌شمارند آن را نمی‌دیدند. اکنون هر دو ثبت می‌شوند.
+- **تغییر داده نشد (تصمیم مالک):** این مسیر هنوز `order.completed` و `order.delivery` منتشر نمی‌کند؛ پس پورسانت/امتیاز،
+  webhook و پیام تحویل به مشتری ندارد.
+- **اثر بر داده:** ندارد (این نصب سفارشی ندارد).
+- **تست:** تست تازه ابتدا شکست خورد (`completed_at` خالی)؛ پس از اصلاح `test_admin_ops_http` و `test_destination_reservation_db`:
+  51 passed؛ ruff و mypy سبز.

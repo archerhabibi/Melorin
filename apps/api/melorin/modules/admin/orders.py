@@ -105,7 +105,9 @@ async def attach_account(order_id: uuid.UUID, body: AttachExistingAccount, admin
     )
     session.add(a)
     await session.flush()
-    o.vpn_account_id, o.status, o.needs_review = a.id, "completed", False
+    why = (body.reason or "")[:500] or None  # the history column holds 500
+    await order_service.transition(session, o, order_service.S.COMPLETED, reason=why, actor_id=admin.id)
+    o.vpn_account_id, o.needs_review, o.completed_at = a.id, False, utcnow()
     o.destination_id = s.id
     await allocation.fulfil_place(session, o, s.id)  # the account takes the place the order was holding
     audit.record(
