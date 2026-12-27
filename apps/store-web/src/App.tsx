@@ -15,7 +15,7 @@ import { parseHandoffHash } from './linkingTab.ts';
 import GoogleConfirm from './GoogleConfirm.tsx';
 import { GOOGLE_CONFIRM_HASH, googleReturnMessage, takeGoogleReturn } from './googleRedirect.ts';
 import { Modal, Toast } from './ui.tsx';
-import { NAME_RE, TG_ERRORS, TG_RETRY, errOf } from './landing.tsx';
+import { NAME_RE, TG_ERRORS, TG_RETRY, errOf, refusedChoice } from './landing.tsx';
 import { SiteHeader } from './SiteHeader.tsx';
 import { HeroSection } from './HeroSection.tsx';
 import { PlansSection } from './PlansSection.tsx';
@@ -188,7 +188,12 @@ export default function App() {
   const customName = bundle?.naming_mode === 'custom';
   // With a single possible destination there is nothing to choose: it is taken without asking.
   const choices: Json[] = bundle?.destinations || [];
-  const destinationId = choices.length === 1 ? choices[0].id : pickedDestinationId;
+  const destinationId =
+    choices.length === 1
+      ? choices[0].id
+      : choices.some((x: Json) => x.id === pickedDestinationId)
+        ? pickedDestinationId
+        : '';
   const destinationLabel = choices.find((x: Json) => x.id === destinationId)?.label;
   const bundleBody = () => ({ bundle_id: bundleId, ...(manual ? { selected_destination_id: destinationId } : {}) });
   async function buySelected() {
@@ -204,7 +209,10 @@ export default function App() {
         ...(customName && accountName.trim() ? { account_name: accountName.trim() } : {}),
       },
     });
-    if (!response.ok) throw Error(await errOf(response, 'order failed'));
+    if (!response.ok) {
+      if (await refusedChoice(response)) chooseAgain();
+      throw Error(await errOf(response, 'order failed'));
+    }
     if (!order) throw Error('نتیجه سفارش مشخص نیست.');
     setPurchasedOrder(order.id);
     setModal('delivery');
@@ -337,6 +345,14 @@ export default function App() {
     setSelectedQuote(null);
     setActive('');
   };
+  // Forget the refused choice and read the list again, so the customer picks from what Core sells now.
+  const chooseAgain = () => {
+    setDestinationId('');
+    setSelectedQuote(null);
+    setActive('');
+    setModal('');
+    setReloadKey((k: number) => k + 1);
+  };
   const choose = async (product: Json) => {
     const name = product.name || product.title || product.code;
     setActive(name);
@@ -360,6 +376,7 @@ export default function App() {
         body: JSON.stringify({ product_id: product.product_id || product.id, ...bundleBody() }),
       });
       if (!r.ok) {
+        if (await refusedChoice(r)) chooseAgain();
         setNotice(await errOf(r, 'پیش‌فاکتور از Core دریافت نشد'));
         return;
       }
