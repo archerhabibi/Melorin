@@ -124,6 +124,19 @@ async def test_bundle_that_does_not_sell_the_package_is_rejected(session):
     assert e.value.code == "PRODUCT_NOT_IN_BUNDLE"
 
 
+async def test_a_package_hidden_in_the_bundle_is_refused_before_payment(session):
+    """Hiding it from the list alone did not stop an old bot button or a request that named it."""
+    group, _ = await make_group(session)
+    product = await sell(session, make_product(group), group)
+    row = await session.scalar(select(BundleProduct).where(BundleProduct.bundle_id == group.id))
+    row.is_listed = False
+    await session.flush()
+    for named in (group.id, None):  # named by the client, or reached through the product's default bundle
+        with pytest.raises(AppError) as e:
+            await resolve_order_group(session, store_id=None, product=product, bundle_id=named)
+        assert e.value.code == "PRODUCT_NOT_IN_BUNDLE"
+
+
 async def test_manual_default_group_is_rejected_before_payment(session):
     group, _ = await make_group(session, mode="manual", destinations=(("S1", "P1", {}), ("S2", "P1", {})))
     product = await sell(session, make_product(group), group)

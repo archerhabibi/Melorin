@@ -171,8 +171,10 @@ async def resolve_order_group(
     if why:
         raise AppError("BUNDLE_UNAVAILABLE", why, 409)
     if not is_test:
-        sold_here = await session.scalar(
-            select(BundleProduct.id).where(BundleProduct.bundle_id == group_id, BundleProduct.product_id == product.id)
+        sold_here = await session.scalar(  # a package hidden in the bundle is not sold in it, whatever the client names
+            select(BundleProduct.id).where(
+                BundleProduct.bundle_id == group_id, BundleProduct.product_id == product.id, BundleProduct.is_listed.is_(True)
+            )
         )
         if sold_here is None:
             raise AppError("PRODUCT_NOT_IN_BUNDLE", "این پکیج در بسته انتخاب‌شده فروخته نمی‌شود.", 422)
