@@ -1,5 +1,6 @@
 """PasarGuard infrastructure listings: groups, user templates, destination picker (and, below, nodes)."""
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 from melorin.modules.panel_integrations.adapters.base import ErrorKind, PanelError
 from melorin.modules.panel_integrations.adapters.pasarguard.core import as_rows
@@ -110,6 +111,32 @@ class NodesMixin:
     async def list_groups_full(self) -> list[dict]:
         """Every group with ``total_users``, ``is_disabled`` and its ``inbound_tags`` (what ``/groups/simple`` leaves out)."""
         return [g for g in await self._paged("/api/groups", "groups", "items") if g.get("id") is not None]
+
+    async def live_group_users(self, group_ids: list[int]) -> dict[int, int]:
+        """Users of each group that are in service or wait for their first connection (``active`` + ``on_hold``). The group
+        list only has ``total_users``, which keeps expired and used-up ones. A group without an answer is left out."""
+        gate = asyncio.Semaphore(4)
+
+        async def count(group_id: int) -> int | None:
+            total = 0
+            async with gate:
+                for status in ("active", "on_hold"):
+                    params: dict[str, str | int] = {"group": group_id, "status": status, "limit": 1, "load_sub": "false"}
+                    data = await self._req("GET", "/api/users", params=params)
+                    found = data.get("total") if isinstance(data, dict) else None
+                    if not isinstance(found, int):
+                        return None
+                    total += found
+            return total
+
+        tasks = [asyncio.ensure_future(count(g)) for g in group_ids]
+        try:
+            counts = await asyncio.gather(*tasks)
+        finally:  # one failure ends the reading: do not leave the other requests running
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+        return {g: n for g, n in zip(group_ids, counts, strict=True) if n is not None}
 
     async def list_hosts(self) -> list[dict]:
         """Every host (``inbound_tag``, ``is_disabled``, ...): a group serves customers only through an enabled host."""

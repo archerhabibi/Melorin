@@ -39,6 +39,11 @@ describe('sales path preview', () => {
     expect(text()).toContain('نام کاربری دلخواه');
   });
 
+  it('names the distribution method of an automatic bundle', () => {
+    show({ selectionMode: 'automatic', balancing: 'least_active' });
+    expect(text()).toContain('با روش «کمترین اکانت فعال»');
+  });
+
   it('neither offers nor numbers a membership that is switched off', () => {
     show({ labels: {}, members: [{ destination_id: 'd1', is_enabled: false }], destinationIds: ['d1', 'd2', 'd3'] });
     expect(text()).toContain('مقصد را خودش انتخاب می‌کند: گزینه 1، گزینه 2');

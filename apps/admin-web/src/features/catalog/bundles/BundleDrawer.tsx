@@ -321,6 +321,7 @@ export function GroupDrawer({
       </Section>
 
       <SalesPath
+        balancing={f.balancing}
         selectionMode={f.selection_mode}
         namingMode={f.naming_mode}
         enabled={f.is_enabled}

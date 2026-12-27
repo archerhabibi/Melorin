@@ -17,7 +17,7 @@ class Bundle(IdMixin, TimestampMixin, Base):
     selection_mode: Mapped[str] = mapped_column(String(20), default="automatic")  # automatic | manual
     balancing: Mapped[str] = mapped_column(
         String(20), default="round_robin", server_default="round_robin"
-    )  # how an automatic bundle spreads NEW sales over its destinations: round_robin | least_fill | fill_first
+    )  # how an automatic bundle spreads NEW sales over its destinations: round_robin | least_active | least_fill | fill_first
     naming_mode: Mapped[str] = mapped_column(String(20), default="automatic")  # automatic | custom
     kind_label: Mapped[str] = mapped_column(
         String(40), default="", server_default=""

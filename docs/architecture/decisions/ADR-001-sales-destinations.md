@@ -44,14 +44,25 @@ value is null today only because the one existing slot inherits all groups. It h
 9. **Manual** bundles: the customer picks a destination (bundle label, never the panel name). With exactly one eligible
    option the server accepts no selection. **Automatic** bundles refuse a selection.
 10. A bundle is offered only while it has at least one eligible destination.
+11. **Distribution** (automatic bundles only). Eligibility is applied first and is the same for every method: a full,
+    disabled, unhealthy, missing or unknown-usage destination is never chosen. Then `bundle.balancing` orders the rest:
+    - `round_robin`: oldest `last_assigned_at` first. The turn belongs to the destination, so bundles sharing it share it.
+    - `least_active`: fewest accounts in service (`active` + `on_hold`; expired and used-up ones do not count) plus paid
+      places on their way. `capacity_source=panel` uses the panel's per-group count, read every 2 minutes (2 requests per
+      group), plus sales completed since; `melorin` uses Melorin's own accounts. An unknown count goes last (round_robin
+      order among them). Do not mix capacity sources in one bundle if the numbers have to be comparable.
+    - `least_fill`: lowest filled / capacity (counts expired users where the panel's total fills the place).
+    - `fill_first`: bundle order until full.
+    Choosing and reserving happen under the same locks, so simultaneous buyers see each other's places.
 
-## Migrations 0006–0009 (details: ../../implementation/sales-destination-migration-plan.md)
+## Migrations 0006–0010 (details: ../../implementation/sales-destination-migration-plan.md)
 1. Rename `servers` -> `destinations`; add identity and remote-usage columns.
 2. Backfill identity from an explicit single target; anything else becomes `legacy` (no guessing). Duplicates: the oldest keeps the identity.
 3. `vpn_accounts.server_id` and `orders.allocated_server_id` -> `destination_id`; `orders.selected_panel_id` -> `selected_destination_id`.
 4. `bundle_members` -> `bundle_destinations`: a panel membership expands to each destination of that panel;
    the sold counter stays on one row only.
 5. Create `destination_reservations`.
+6. 0010 adds `destinations.remote_active`; downgrade moves `least_active` bundles back to `round_robin`.
 
 Rollback of the data mapping is a restore of the pre-migration dump; a pg_dump is mandatory before upgrade.
 

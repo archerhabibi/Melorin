@@ -119,6 +119,7 @@ export default function PanelCapacityTab({
                     : `${c.used} از ${c.capacity} (${c.percent}٪) — ${FILL_LABEL[c.state]}`}
               </span>
               <span className="text-[var(--mu)]">Melorin: {c.melorin_accounts}</span>
+              {c.live_accounts != null && <span className="text-[var(--mu)]">اکانت فعال: {c.live_accounts}</span>}
               {c.panel_users != null && <span className="text-[var(--mu)]">کاربران پنل: {c.panel_users}</span>}
               {c.outside_melorin > 0 && <span className="text-[var(--wn)]">خارج از Melorin: {c.outside_melorin}</span>}
               <span className="text-[var(--mu)]">مبنا: {SOURCE_LABEL[c.source] || c.source || '—'}</span>

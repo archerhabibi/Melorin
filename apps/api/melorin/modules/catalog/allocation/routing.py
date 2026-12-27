@@ -17,7 +17,7 @@ from melorin.modules.catalog.allocation.offers import sellable_bundles
 from melorin.modules.panel_integrations.targets import effective_destination
 from melorin.domain.timeutil import aware as _aware
 
-BALANCING_MODES = ("round_robin", "least_fill", "fill_first")
+BALANCING_MODES = ("round_robin", "least_active", "least_fill", "fill_first")
 DEFAULT_BALANCING = "round_robin"
 _MIN_DT = dt.datetime.min.replace(tzinfo=dt.UTC)
 
@@ -26,6 +26,12 @@ def _rr_key(c: Candidate):
     """Oldest ``last_assigned_at`` first (never assigned = first). Ties: bundle order, then id."""
     at = _aware(c.last_assigned_at)
     return (at is not None, at or _MIN_DT, c.member_sort, str(c.destination_id))
+
+
+def _least_active_key(c: Candidate):
+    """Fewest accounts in service (expired and used-up ones do not count; paid places on their way do). A destination
+    whose count is not known goes after every known one; ties and unknowns follow the round_robin order."""
+    return (c.live_accounts is None, c.live_accounts or 0, *_rr_key(c))
 
 
 def _fill_ratio(c: Candidate) -> float:
@@ -42,7 +48,12 @@ def _fill_first_key(c: Candidate):
     return (c.member_sort, _aware(c.destination_created_at) or _MIN_DT, str(c.destination_id))
 
 
-_BALANCING_KEYS = {"round_robin": _rr_key, "least_fill": _least_fill_key, "fill_first": _fill_first_key}
+_BALANCING_KEYS = {
+    "round_robin": _rr_key,
+    "least_active": _least_active_key,
+    "least_fill": _least_fill_key,
+    "fill_first": _fill_first_key,
+}
 
 
 def select_allocation(

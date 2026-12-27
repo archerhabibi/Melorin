@@ -3568,7 +3568,7 @@
         "properties": {
           "balancing": {
             "default": "round_robin",
-            "pattern": "^(round_robin|least_fill|fill_first)$",
+            "pattern": "^(round_robin|least_active|least_fill|fill_first)$",
             "title": "Balancing",
             "type": "string"
           },
@@ -11241,7 +11241,7 @@
           "balancing": {
             "anyOf": [
               {
-                "pattern": "^(round_robin|least_fill|fill_first)$",
+                "pattern": "^(round_robin|least_active|least_fill|fill_first)$",
                 "type": "string"
               },
               {

@@ -108,7 +108,7 @@ class PanelState(BaseModel):
 class CreateBundle(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     selection_mode: str = Field(default="automatic", pattern="^(automatic|manual)$")
-    balancing: str = Field(default="round_robin", pattern="^(round_robin|least_fill|fill_first)$")
+    balancing: str = Field(default="round_robin", pattern="^(round_robin|least_active|least_fill|fill_first)$")
     naming_mode: str = Field(default="automatic", pattern="^(automatic|custom)$")
     kind_label: str = Field(default="", max_length=40)
     is_enabled: bool = True
@@ -121,7 +121,7 @@ class CreateBundle(BaseModel):
 class UpdateBundle(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=120)
     selection_mode: str | None = Field(default=None, pattern="^(automatic|manual)$")
-    balancing: str | None = Field(default=None, pattern="^(round_robin|least_fill|fill_first)$")
+    balancing: str | None = Field(default=None, pattern="^(round_robin|least_active|least_fill|fill_first)$")
     naming_mode: str | None = Field(default=None, pattern="^(automatic|custom)$")
     kind_label: str | None = Field(default=None, max_length=40)
     is_enabled: bool | None = None

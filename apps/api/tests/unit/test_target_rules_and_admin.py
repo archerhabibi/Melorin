@@ -155,7 +155,11 @@ async def test_wizard_creates_one_destination_per_group_skips_existing_and_uses_
     async def listing(_panel):
         return {"kind": "pasarguard", "groups": [{"id": i, "name": f"g{i}", "disabled": False} for i in range(1, 25)], "templates": []}
 
+    async def live(_panel, ids):
+        return {}
+
     monkeypatch.setattr(admin_targets, "fetch_listing", listing)
+    monkeypatch.setattr(admin_targets, "fetch_live_users", live)
     body = admin_targets.DestinationsFromTargets(kind="group", ids=[1, 2, 3])
     out = await admin_targets.create_destinations_from_targets(p.id, body, ADMIN, session)
     assert [c["target"] for c in out["created"]] == [{"group_ids": [1]}, {"group_ids": [2]}, {"group_ids": [3]}]
@@ -247,3 +251,31 @@ async def test_panel_targets_endpoint_marks_groups_already_used_and_reports_an_u
 )
 def test_identity_exists_only_for_exactly_one_panel_object(kind, target, identity):
     assert identity_of(kind, target) == identity
+
+
+async def test_wizard_stores_the_users_in_service_of_a_new_group_destination(session, monkeypatch):
+    p = await _panel(session)
+
+    async def listing(_panel):
+        return {"kind": "pasarguard", "groups": [{"id": 1, "name": "g1", "total_users": 9}], "templates": []}
+
+    async def live(_panel, ids):
+        return {1: 4}
+
+    monkeypatch.setattr(admin_targets, "fetch_listing", listing)
+    monkeypatch.setattr(admin_targets, "fetch_live_users", live)
+    await admin_targets.create_destinations_from_targets(p.id, admin_targets.DestinationsFromTargets(kind="group", ids=[1]), ADMIN, session)
+    row = (await session.scalars(select(Destination))).one()
+    assert (row.remote_usage, row.remote_active) == (9, 4)
+
+
+def test_every_distribution_method_the_core_knows_is_accepted_by_the_admin_api():
+    from pydantic import ValidationError
+
+    from melorin.modules.admin.schemas import CreateBundle, UpdateBundle
+    from melorin.modules.catalog.allocation import BALANCING_MODES
+
+    for mode in BALANCING_MODES:
+        assert CreateBundle(name="bundle", balancing=mode).balancing == UpdateBundle(balancing=mode).balancing == mode
+    with pytest.raises(ValidationError):
+        UpdateBundle(balancing="weighted")

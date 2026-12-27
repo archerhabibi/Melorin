@@ -341,7 +341,14 @@ async def update_destination(destination_id: uuid.UUID, body: UpdateDestination,
     for k in changed:
         setattr(s, k, patch[k])
     if identity:  # another object: whatever the panel said about the old one no longer applies
-        for k, v in {**identity, "remote_name": None, "remote_state": "unknown", "remote_usage": None, "remote_usage_at": None}.items():
+        for k, v in {
+            **identity,
+            "remote_name": None,
+            "remote_state": "unknown",
+            "remote_usage": None,
+            "remote_usage_at": None,
+            "remote_active": None,
+        }.items():
             setattr(s, k, v)
     if changed:
         audit.record(

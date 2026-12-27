@@ -93,6 +93,7 @@ class Destination(IdMixin, TimestampMixin, Base):
     remote_state: Mapped[str] = mapped_column(String(10), default="unknown", server_default="unknown")  # present | missing | unknown
     remote_usage: Mapped[int | None] = mapped_column(Integer)  # the panel's own user count, dated by remote_usage_at
     remote_usage_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    remote_active: Mapped[int | None] = mapped_column(Integer)  # of those, serving now (active + on_hold); same date
     last_assigned_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))  # round_robin key; written once per new order
     # PG-08: the destination's REAL state on the panel (group/host/node), refreshed by the health job. ``sellable`` is the sell-guard:
     # False removes this destination from new-order selection (existing accounts are untouched). A check that could not run keeps the old value.

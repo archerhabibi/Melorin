@@ -46,6 +46,7 @@ def test_revisions_form_one_linear_chain_on_top_of_the_baseline():
         "0007_destination_identity",
         "0008_bundle_destinations",
         "0009_destination_reservations",
+        "0010_destination_live_users",
     ]
 
 

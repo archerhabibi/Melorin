@@ -21,7 +21,8 @@ from melorin.core.errors import AppError, NotFound
 from melorin.core.limits import INT32_MAX
 from melorin.kernel.models.vpn import Panel, Destination
 from melorin.modules.panelops import panel_preview, queries
-from melorin.modules.panelops.panel_probes import fetch_listing, live_group_health
+from melorin.modules.panelops.panel_probes import fetch_listing, fetch_live_users, live_group_health
+from melorin.modules.panel_integrations.capacity import store_usage
 from melorin.modules.panel_integrations.targets import effective_destination, identity_of, normalize_target, validate_target
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -212,6 +213,7 @@ async def create_destinations_from_targets(panel_id: uuid.UUID, body: Destinatio
     if body.kind == "inbound" and "inbound" not in providers.target_kinds(panel.kind):
         raise AppError("INVALID_TARGET", "اینباند فقط برای پنل سنایی است.", 422)
     read_at = utcnow()  # before the call: a sale completing during it is counted twice for one round, never missed
+    live = await fetch_live_users(panel, list(dict.fromkeys(body.ids))) if body.kind == "group" else {}
     listing = await fetch_listing(panel) or {}
     group_users = {g["id"]: g.get("total_users") for g in listing.get("groups", [])}
     names = {
@@ -243,7 +245,7 @@ async def create_destinations_from_targets(panel_id: uuid.UUID, body: Destinatio
         if body.kind == "group" and remote_id in names:  # the listing just read is the first dated reading of this group
             destination.remote_name, destination.remote_state = str(names[remote_id])[:120], "present"
             if isinstance(users := group_users.get(remote_id), int):
-                destination.remote_usage, destination.remote_usage_at = users, read_at
+                store_usage(destination, users, live.get(remote_id), read_at)
         session.add(destination)
         await session.flush()
         existing.append(target)

@@ -146,3 +146,18 @@ def test_0009_holds_a_place_only_for_orders_still_waiting_for_their_account():
         alembic(url, "downgrade", "0008_bundle_destinations")
         assert len(query(url, "select id from orders")) == len(planted) + 2
         alembic(url, "upgrade", "0009_destination_reservations")
+
+
+def test_0010_adds_an_unknown_live_count_and_downgrade_leaves_no_unknown_method():
+    with scratch_database() as url:
+        alembic(url, "upgrade", "0009_destination_reservations")
+        panel = insert(url, "panels", kind="pasarguard")
+        destination = insert(url, "destinations", panel_id=panel, name="d", remote_usage=7)
+
+        alembic(url, "upgrade", "0010_destination_live_users")
+        assert query(url, "select id, remote_usage, remote_active from destinations") == [(destination, 7, None)]
+
+        bundle = insert(url, "bundles", name="G", balancing="least_active")
+        alembic(url, "downgrade", "0009_destination_reservations")
+        assert query(url, "select id, balancing from bundles") == [(bundle, "round_robin")]
+        alembic(url, "upgrade", "0010_destination_live_users")

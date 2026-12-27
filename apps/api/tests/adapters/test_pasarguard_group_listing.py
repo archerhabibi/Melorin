@@ -124,3 +124,33 @@ async def test_a_key_that_cannot_go_into_a_header_is_reported_not_crashed_on():
 
     with pytest.raises(PanelError, match="cannot be sent"):
         await panel.list_targets()
+
+
+# ---------------------------------------------------------------------------------------------- users in service per group
+def counting_adapter(totals: dict, seen: list | None = None, status: int = 200) -> PasarGuardAdapter:
+    def handle(request: httpx.Request) -> httpx.Response:
+        q = request.url.params
+        if seen is not None:
+            seen.append(dict(q))
+        return httpx.Response(status, json={"users": [], "total": totals.get((int(q["group"]), q["status"]))})
+
+    return PasarGuardAdapter(base_url="https://panel.example.com", credentials={"api_key": "k"}, transport=httpx.MockTransport(handle))
+
+
+async def test_users_in_service_are_the_active_and_the_waiting_ones():
+    seen: list = []
+    totals = {(1, "active"): 5, (1, "on_hold"): 2, (4, "active"): 0, (4, "on_hold"): 0}
+
+    assert await counting_adapter(totals, seen).live_group_users([1, 4]) == {1: 7, 4: 0}
+    assert {q["status"] for q in seen} == {"active", "on_hold"} and {q["limit"] for q in seen} == {"1"}
+
+
+async def test_a_group_the_panel_gives_no_number_for_is_left_out():
+    totals = {(1, "active"): 5, (1, "on_hold"): 2, (4, "active"): 3}  # no on_hold total for group 4
+
+    assert await counting_adapter(totals).live_group_users([1, 4]) == {1: 7}
+
+
+async def test_a_role_that_may_not_list_users_gets_an_error_not_a_zero():
+    with pytest.raises(PanelError):
+        await counting_adapter({}, status=403).live_group_users([1])

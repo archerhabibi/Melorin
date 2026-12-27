@@ -295,6 +295,28 @@ async def test_templates_that_cannot_be_listed_do_not_block_template_destination
         assert srv.sellable and srv.remote_state == "unknown"
 
 
+@pytest.mark.parametrize(
+    ("answer", "stored"),
+    [({1: 3}, 3), ({1: 70}, None), ({}, None), (PanelError(ErrorKind.PERMANENT, "403"), None)],
+    ids=["read", "filter-ignored-more-than-total", "no-answer", "refused"],
+)
+async def test_refresh_stores_the_users_in_service_beside_the_total(maker, answer, stored):
+    class Counting(FakeAdapter):
+        async def live_group_users(self, ids):
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+    async with maker() as s:
+        panel, (one,) = await _panel_with_servers(s, {"group_ids": [1]})
+        one.remote_active = 99  # an older reading never survives a newer total
+        await cap.refresh_panel(s, panel, Counting())
+        await s.commit()
+        await s.refresh(one)
+        assert (one.remote_usage, one.remote_active) == (7, stored)
+        assert cap.live_accounts(one, 0) == stored and one.sellable  # an unknown live count never stops a sale
+
+
 async def test_capacity_alerts_climb_once_per_threshold_and_reset_when_load_falls(maker):
     async with maker() as s:
         panel, (srv,) = await _panel_with_servers(s, {"group_ids": [1]}, capacity=10)

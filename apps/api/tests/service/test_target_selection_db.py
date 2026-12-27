@@ -15,7 +15,7 @@ from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.stores import Store
 from melorin.kernel.models.vpn import Panel, Destination, VpnAccount
-from melorin.modules.catalog.allocation import resolve_allocation
+from melorin.modules.catalog.allocation import consume_place, resolve_allocation
 from melorin.modules.orders import provisioning as vpn
 from melorin.modules.panel_integrations.adapters.base import PanelError
 from test_provisioning_db import ScriptedPanel, _world, panel_factory  # noqa: F401,F811
@@ -108,6 +108,50 @@ async def test_least_fill_follows_the_ratio_not_the_turn():
         picked = await _sell(s, group, product, 40)
         counts = {x.id: picked.count(x.id) for x in destinations}
         assert counts[destinations[0].id] > counts[destinations[1].id]
+
+
+async def _sell_one(s, group, product) -> uuid.UUID:
+    """One sale the way production ends it: the place is held, the account is made, the hold is consumed."""
+    order = await _order(s, group, product)
+    destination, panel, _g = await resolve_allocation(s, order, product)
+    s.add(
+        VpnAccount(
+            user_id=order.user_id,
+            store_id=order.store_id,
+            order_id=order.id,
+            product_id=product.id,
+            username=f"u{uuid.uuid4().hex[:10]}",
+            destination_id=destination.id,
+            panel_id=panel.id,
+            status="active",
+        )
+    )
+    await s.flush()
+    await consume_place(s, order.id)
+    await s.flush()
+    return destination.id
+
+
+async def test_least_active_levels_the_destinations_by_accounts_in_service():
+    async with open_session() as s:
+        group, _p, destinations, product = await _pool(s, targets=3, balancing="least_active")
+        a, b, c = destinations
+        for d, live, total in ((a, 4, 4), (b, 1, 9), (c, 2, 2)):  # b has many ended users, few in service
+            d.capacity_source, d.remote_usage, d.remote_active, d.remote_usage_at = "panel", total, live, dt.datetime.now(dt.UTC)
+        await s.flush()
+        picked = [await _sell_one(s, group, product) for _ in range(8)]
+        names = {d.id: d.name for d in destinations}
+        assert names[picked[0]] == b.name  # fewest in service, although it holds the most users
+        counts = {d.name: picked.count(d.id) for d in destinations}
+        assert counts == {a.name: 1, b.name: 4, c.name: 3}  # 4+1 = 1+4 = 2+3: level
+        assert [names[x] for x in picked[:3]].count(a.name) == 0  # the busiest waits until the others reach it
+
+
+async def test_least_active_counts_a_paid_place_before_its_account_exists():
+    async with open_session() as s:
+        group, _p, destinations, product = await _pool(s, targets=3, balancing="least_active")
+        picked = [(await resolve_allocation(s, await _order(s, group, product), product))[0].id for _ in range(3)]
+        assert sorted(picked) == sorted(d.id for d in destinations)  # three waiting orders, three destinations
 
 
 async def test_round_robin_without_account_rows_still_rotates():

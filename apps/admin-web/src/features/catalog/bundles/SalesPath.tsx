@@ -1,8 +1,11 @@
 import { num } from '../../../shared/kit.tsx';
+import { balancingText } from '../../panels/targets.ts';
 import type { Rec } from '../../../shared/types.ts';
 
 interface Props {
   selectionMode: string;
+  /** The distribution method of an automatic bundle. */
+  balancing?: string;
   namingMode: string;
   enabled: boolean;
   destinationIds: string[];
@@ -17,7 +20,7 @@ interface Props {
 
 /** What a customer goes through when buying from this bundle, worked out from the form as it stands now. */
 export function SalesPath(props: Props) {
-  const { selectionMode, namingMode, enabled, destinationIds, labels, members = [], soldOut, isReady } = props;
+  const { selectionMode, balancing, namingMode, enabled, destinationIds, labels, members = [], soldOut, isReady } = props;
   const saved = new Map(members.map((m) => [m.destination_id, m]));
   const full = (id: string) => {
     const m = saved.get(id);
@@ -37,7 +40,7 @@ export function SalesPath(props: Props) {
         ? 'مقصد آماده‌ای در این بسته نیست؛ تا رفع آن، بسته به مشتری نشان داده نمی‌شود.'
         : null;
   const where = !manual
-    ? `مقصد خودکار از میان ${num(ready.length)} مقصد آماده انتخاب می‌شود.`
+    ? `مقصد خودکار از میان ${num(ready.length)} مقصد آماده و با روش «${balancingText(balancing)}» انتخاب می‌شود.`
     : ready.length === 1
       ? `چیزی درباره مقصد پرسیده نمی‌شود؛ تنها گزینه آماده «${ready[0].label}» است.`
       : `مقصد را خودش انتخاب می‌کند: ${ready.map((d) => d.label).join('، ')}`;

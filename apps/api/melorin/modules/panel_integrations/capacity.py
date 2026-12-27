@@ -234,6 +234,16 @@ def panel_users(destination: Destination) -> int | None:
     return destination.remote_usage if reports_usage(destination) else None
 
 
+def live_accounts(destination: Destination, melorin_active: int, held: int = 0, unseen: int = 0) -> int | None:
+    """Accounts in service now plus the sales still on their way: what ``least_active`` compares. Expired and used-up
+    accounts do not count. Whose accounts count follows the capacity source; None = the panel has to say and has not."""
+    if capacity_source_of(destination) != "panel":
+        return melorin_active + held
+    if destination.remote_active is None or usage_unknown(destination):
+        return None
+    return max(melorin_active, destination.remote_active + unseen) + held
+
+
 def usage_unknown(destination: Destination, now: dt.datetime | None = None) -> bool:
     """The panel's count decides this destination's fill and there is no fresh one: how full it is, is not known."""
     if capacity_source_of(destination) != "panel":
@@ -261,6 +271,7 @@ def capacity_view(destination: Destination, melorin_active: int, held: int = 0, 
     return {
         "capacity": int(destination.capacity or 0),
         "melorin_accounts": melorin_active,
+        "live_accounts": live_accounts(destination, melorin_active, held, unseen),
         "reserved": held,
         "panel_users": panel_users(destination),
         "outside_melorin": None if (pu := panel_users(destination)) is None else max(0, pu - max(melorin_active, on_panel or 0)),
@@ -373,7 +384,40 @@ async def _group_facts(adapter) -> dict[int, Assessment] | None:
     }
 
 
-def record_remote(destination: Destination, groups: dict[int, Assessment] | None, templates: dict[int, dict] | None, now) -> None:
+def store_usage(destination: Destination, users: int, in_service: int | None, at) -> None:
+    """One reading of a group: its users and, of those, the ones in service. A panel that ignores the group filter answers
+    with everybody, so more in service than in total is no answer."""
+    destination.remote_usage, destination.remote_usage_at = users, at
+    destination.remote_active = in_service if in_service is not None and in_service <= users else None
+
+
+async def count_live_users(adapter, group_ids: list[int]) -> dict[int, int]:
+    """Users in service per group; {} when the panel cannot say (= unknown, never zero). Does not raise for a panel that is
+    down, refuses the request or answers in another shape."""
+    if not group_ids or not hasattr(adapter, "live_group_users"):
+        return {}
+    try:
+        return await adapter.live_group_users(group_ids)
+    except PanelError as exc:
+        log.info("live user count failed: %s", exc.message)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        log.warning("live user count: unexpected answer from the panel", exc_info=True)
+    return {}
+
+
+async def read_live_users(adapter, destinations) -> dict[int, int]:
+    """``count_live_users`` for every group destination that sells."""
+    ids = sorted({int(d.remote_target_id) for d in destinations if d.is_enabled and reports_usage(d) and d.remote_target_id})
+    return await count_live_users(adapter, ids)
+
+
+def record_remote(
+    destination: Destination,
+    groups: dict[int, Assessment] | None,
+    templates: dict[int, dict] | None,
+    now,
+    live: dict[int, int] | None = None,
+) -> None:
     """Store what the panel says about the destination's own object. Identity is the panel's id, so a rename keeps the
     destination and only changes ``remote_name``. A listing that could not be read (None) changes nothing."""
     pool = {"group": groups, "template": templates}.get(destination.target_type)
@@ -388,7 +432,7 @@ def record_remote(destination: Destination, groups: dict[int, Assessment] | None
     destination.remote_name = name[:120] or destination.remote_name
     users = found.total_users if isinstance(found, Assessment) else None
     if users is not None:
-        destination.remote_usage, destination.remote_usage_at = users, now
+        store_usage(destination, users, (live or {}).get(int(destination.remote_target_id)), now)
 
 
 @dataclass
@@ -413,6 +457,7 @@ async def refresh_panel(session: AsyncSession, panel: Panel, adapter, *, now: dt
     templates: dict[int, dict] | None = None
     facts: dict[int, Assessment] | None = None
     check = "skipped"
+    live = await read_live_users(adapter, destinations)  # before the totals: a sale in between raises the total, not this
     if allowed and supports(adapter, "capacity_ops"):
         try:
             assessed, templates = await fetch_assessments(adapter)
@@ -430,7 +475,7 @@ async def refresh_panel(session: AsyncSession, panel: Panel, adapter, *, now: dt
     changes: list[Change] = []
     for s in destinations:
         s.capacity_checked_at = now
-        record_remote(s, facts, templates, now)
+        record_remote(s, facts, templates, now, live)
     unseen = await unseen_counts(session, [s.id for s in destinations])  # after record_remote: against the new reading
     for s in destinations:
         verdict = assess_destination(panel, s, assessed, templates) if check == "ok" else None

@@ -31,7 +31,7 @@ def test_candidate_has_no_server_level_product_filter():
 
 
 def test_default_balancing_is_round_robin_not_least_loaded():
-    """D2/D8: the old "least active" rule is gone. A busier destination that waited longer is chosen first."""
+    """The default stays the rotation: a busier destination that waited longer is chosen first (least_active is opt-in)."""
     import datetime as dt
 
     now = dt.datetime(2026, 11, 5, tzinfo=dt.UTC)
@@ -93,3 +93,55 @@ def test_group_policy_is_one_shared_rule():
     assert group_policy_violation(g, store_access_enabled=None, selected_destination_id=None)  # manual needs a choice
     g.sales_limit, g.sold_count = 2, 2
     assert group_policy_violation(g, store_access_enabled=None, selected_destination_id=uuid.uuid4())
+
+
+# ------------------------------------------------------------------------------------------------------------- least_active
+def test_least_active_takes_the_fewest_accounts_in_service_not_the_emptiest_place_count():
+    """Expired and used-up accounts fill places but are not in service: they must not decide."""
+    worn_out = cand("many-ended", active_on_destination=9, live_accounts=1)
+    busy = cand("busy", active_on_destination=4, live_accounts=4)
+    assert select_allocation([busy, worn_out], is_test=False, balancing="least_active")[0] is worn_out
+    assert select_allocation([busy, worn_out], is_test=False, balancing="least_fill")[0] is busy
+
+
+def test_least_active_never_reads_an_unknown_count_as_zero():
+    unknown = cand("unknown", live_accounts=None)
+    known = cand("known", live_accounts=50, capacity=100)
+    assert select_allocation([unknown, known], is_test=False, balancing="least_active")[0] is known
+    assert select_allocation([unknown], is_test=False, balancing="least_active")[0] is unknown  # still sellable on its own
+
+
+def test_least_active_breaks_ties_by_turn():
+    import datetime as dt
+
+    now = dt.datetime(2026, 11, 5, tzinfo=dt.UTC)
+    recent = cand("recent", live_accounts=2, last_assigned_at=now)
+    waiting = cand("waiting", live_accounts=2, last_assigned_at=now - dt.timedelta(hours=1))
+    assert select_allocation([recent, waiting], is_test=False, balancing="least_active")[0] is waiting
+
+
+def test_least_active_skips_a_full_destination_and_respects_the_manual_choice():
+    full = cand("full", live_accounts=0, capacity=5, active_on_destination=5)
+    open_one = cand("open", live_accounts=8)
+    other = cand("other", live_accounts=1)
+    assert select_allocation([full, open_one, other], is_test=False, balancing="least_active")[0] is other
+    chosen, _ = select_allocation([open_one, other], is_test=False, balancing="least_active", selected_destination_id=open_one.destination_id)
+    assert chosen is open_one
+
+
+def test_live_accounts_follow_the_capacity_source():
+    from melorin.core.db import utcnow
+    from melorin.kernel.models.vpn import Destination
+    from melorin.modules.panel_integrations.capacity import live_accounts
+
+    d = Destination(name="d", capacity=10, capacity_source="melorin", target_type="group")
+    assert live_accounts(d, 3, held=2) == 5  # Melorin's own accounts, the panel is not asked
+    d.capacity_source = "panel"
+    assert live_accounts(d, 3) is None  # never read
+    d.remote_usage, d.remote_usage_at, d.remote_active = 9, utcnow(), 6
+    assert live_accounts(d, 3, held=1, unseen=2) == 9  # panel's live + sales since the reading + paid places
+    assert live_accounts(d, 8) == 8  # never below what Melorin itself knows is active
+    d.remote_usage_at = utcnow().replace(year=2000)
+    assert live_accounts(d, 3) is None  # stale
+    d.target_type = "template"
+    assert live_accounts(d, 3) == 3  # a template has no count of its own on the panel

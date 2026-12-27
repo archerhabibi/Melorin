@@ -18,7 +18,9 @@ function fill(d: Json) {
   const info = d.capacity_info || {};
   if (info.usage_unknown) return `نامعلوم از ${num(d.capacity)}`;
   const reserved = info.reserved ? ` (${num(info.reserved)} رزرو در انتظار ساخت)` : '';
-  return `${num(used(d))} از ${num(d.capacity)}${reserved}`;
+  // What «کمترین اکانت فعال» compares; absent until the panel has been asked.
+  const live = info.live_accounts == null ? '' : ` · ${num(info.live_accounts)} فعال`;
+  return `${num(used(d))} از ${num(d.capacity)}${reserved}${live}`;
 }
 
 export function DestinationsView({

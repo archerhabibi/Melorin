@@ -19,7 +19,14 @@ from melorin.kernel.models.bundles import BundleDestination
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.vpn import Destination, DestinationReservation, Panel
 from melorin.modules.panel_integrations.adapters import providers
-from melorin.modules.panel_integrations.capacity import active_counts, effective_load, held_counts, unseen_counts, usage_unknown
+from melorin.modules.panel_integrations.capacity import (
+    active_counts,
+    effective_load,
+    held_counts,
+    live_accounts,
+    unseen_counts,
+    usage_unknown,
+)
 from melorin.modules.panel_integrations.targets import normalize_target, validate_target
 
 LOAD_STATUSES = (VpnStatus.ACTIVE, VpnStatus.PROVISIONING)  # an account in one of these may exist on its panel
@@ -52,6 +59,7 @@ class Candidate:
     destination_sellable: bool = True  # PG-08 sell-guard: the group/host/node state on the panel
     destination_reason: str | None = None
     usage_unknown: bool = False
+    live_accounts: int | None = None  # least_active key: accounts in service now; None = not known (never read as zero)
 
 
 def unready_reason(c: Candidate) -> str | None:
@@ -141,6 +149,7 @@ def candidate_of(
         remote_missing=destination.remote_state == "missing",
         destination_sellable=bool(destination.sellable) if destination.sellable is not None else True,
         usage_unknown=usage_unknown(destination),
+        live_accounts=live_accounts(destination, accounts, held, unseen),
         destination_reason=destination.sellable_reason,
         target_error="؛ ".join(
             validate_target(panel.kind, normalize_target(destination.target), api_style=(panel.config or {}).get("api_style"))
