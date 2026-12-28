@@ -7,23 +7,26 @@ failure leaves the account disabled and retries final panel cleanup through the 
 from __future__ import annotations
 
 import datetime as dt
+import sys
 import uuid
 from typing import Any
 
+import httpx
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from melorin.core import audit, events
 from melorin.core.db import utcnow
 from melorin.core.errors import AppError, NotFound
 from melorin.core.scope import StoreScope
-from melorin.domain.order_state import OrderStatus, VpnSource, VpnStatus, set_vpn_status
+from melorin.domain.order_state import InvalidTransition, OrderStatus, VpnSource, VpnStatus, set_vpn_status
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.vpn import AccountReturn, Panel, VpnAccount
 from melorin.modules.catalog import allocation, service as catalog
 from melorin.modules.panel_integrations import capabilities as panel_caps
-from melorin.modules.panel_integrations.adapters.base import supports
+from melorin.modules.panel_integrations.adapters.base import PanelError, supports
 from melorin.modules.panel_integrations.adapters.lifecycle import close_adapter
 from melorin.modules.panel_integrations.adapters.registry import build_adapter, seed_adapter
 from melorin.modules.vpn_accounts import returns as return_policy
@@ -33,6 +36,11 @@ from melorin.modules.orders.service.base import S, transition
 REASONS = {"not_connecting", "slow_speed", "wrong_purchase", "other"}
 PENDING_STATES = {"requested", "disabling", "pending_admin", "refunding", "restoring", "restore_failed"}
 _TERMINAL_STATES = {"refunded", "rejected"}
+# What a failing restore can realistically raise. Anything else is a bug: it propagates, and recover_stranded_returns
+# picks the row up later.
+_RESTORE_ERRORS = (AppError, PanelError, InvalidTransition, SQLAlchemyError, httpx.HTTPError, OSError, ValueError)
+# A saga still between its commits after this long belongs to a process that is gone.
+STRANDED_AFTER = dt.timedelta(minutes=15)
 _PANEL_STATUS_TO_VPN = {
     "active": VpnStatus.ACTIVE,
     "disabled": VpnStatus.SUSPENDED,
@@ -259,7 +267,7 @@ async def _restore_or_queue(session: AsyncSession, return_id: uuid.UUID, *, targ
         )
         await session.commit()
         return row
-    except Exception as exc:
+    except _RESTORE_ERRORS as exc:
         await session.rollback()
         row = await session.get(AccountReturn, return_id, with_for_update=True, populate_existing=True)
         if row is None:
@@ -365,6 +373,7 @@ async def request_return(session: AsyncSession, scope: StoreScope, account_id: u
         await session.commit()
         return_id = row.id
 
+        settled = False  # True once the saga reached a committed resting state
         try:
             await adapter.suspend_account(account.username)
             disabled = await adapter.get_account(account.username)
@@ -424,31 +433,34 @@ async def request_return(session: AsyncSession, scope: StoreScope, account_id: u
                     dedup_key=f"ec:account-return-pending:{row.id}",
                 )
                 await session.commit()
+                settled = True
                 return row
 
             async with session.begin_nested():
                 await _commit_refund(session, row, account, order, refund_amount, deduction, actor_id=None)
             await session.commit()
+            settled = True
             return row
-        except Exception as exc:
-            await session.rollback()
-            current = await session.get(AccountReturn, return_id, populate_existing=True)
-            if current is not None and current.status not in {
-                "pending_admin",
-                "refunding",
-                "refunded",
-                "rejected",
-                "failed",
-                "restore_failed",
-            }:
-                await _restore_or_queue(
-                    session,
-                    return_id,
-                    target_status="failed",
-                    reason=f"return failed before refund: {type(exc).__name__}: {str(exc)[:400]}",
-                    adapter=adapter,
-                )
-            raise
+        finally:
+            if not settled:
+                exc = sys.exc_info()[1]
+                await session.rollback()
+                current = await session.get(AccountReturn, return_id, populate_existing=True)
+                if current is not None and current.status not in {
+                    "pending_admin",
+                    "refunding",
+                    "refunded",
+                    "rejected",
+                    "failed",
+                    "restore_failed",
+                }:
+                    await _restore_or_queue(
+                        session,
+                        return_id,
+                        target_status="failed",
+                        reason=f"return failed before refund: {type(exc).__name__}: {str(exc)[:400]}",
+                        adapter=adapter,
+                    )
     finally:
         await close_adapter(adapter)
 
@@ -464,6 +476,11 @@ async def _commit_refund(
     actor_id: uuid.UUID | None,
 ) -> None:
     """Atomic financial step. Called only after a fresh post-disable usage reading passed every rule."""
+    # The saga commits between its steps, so read again, locked, before any money moves.
+    for stale in (row, account, order):
+        await session.refresh(stale, with_for_update=True)
+    if row.status != "disabling":
+        raise AppError("RETURN_STATE_CHANGED", "وضعیت درخواست مرجوعی تغییر کرده است.", 409)
     if order.status != OrderStatus.COMPLETED:
         raise AppError("RETURN_ORDER_STATE_CHANGED", "وضعیت سفارش تغییر کرده و مرجوعی قابل انجام نیست.", 409)
     if account.status != VpnStatus.SUSPENDED:
@@ -598,20 +615,23 @@ async def approve_return(session: AsyncSession, return_id: uuid.UUID, admin: Use
         row.used_bytes, row.amount, row.deducted_amount = used, refund_amount, deduction
         row.status, row.updated_at = "disabling", utcnow()
         await session.commit()
+        settled = False
         try:
             async with session.begin_nested():
                 await _commit_refund(session, row, account, order, refund_amount, deduction, actor_id=admin.id)
             await session.commit()
+            settled = True
             return row
-        except Exception as exc:
-            await _restore_or_queue(
-                session,
-                row.id,
-                target_status="failed",
-                reason=f"admin-approved refund failed before commit: {type(exc).__name__}: {str(exc)[:400]}",
-                adapter=adapter,
-            )
-            raise
+        finally:
+            if not settled:
+                exc = sys.exc_info()[1]
+                await _restore_or_queue(
+                    session,
+                    row.id,
+                    target_status="failed",
+                    reason=f"admin-approved refund failed before commit: {type(exc).__name__}: {str(exc)[:400]}",
+                    adapter=adapter,
+                )
     finally:
         await close_adapter(adapter)
 
@@ -671,6 +691,44 @@ async def restore_return(session: AsyncSession, return_id: uuid.UUID) -> Account
         return row
     finally:
         await close_adapter(adapter)
+
+
+async def recover_stranded_returns(session: AsyncSession, *, limit: int = 50) -> int:
+    """Queue the restore of returns whose process stopped between two commits (restart, lost connection).
+
+    Money moves in the same commit that takes a row out of ``disabling``, so a row still there was not refunded."""
+    now = utcnow()
+    rows = (
+        await session.scalars(
+            select(AccountReturn)
+            .where(AccountReturn.status.in_(("disabling", "restoring")), AccountReturn.updated_at < now - STRANDED_AFTER)
+            .order_by(AccountReturn.updated_at)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+    ).all()
+    for row in rows:
+        if row.status == "disabling":
+            row.restore_target_status = "failed"  # nobody rejected it, so the customer may ask again
+        row.status, row.updated_at = "restore_failed", now
+        row.error = "return interrupted before any money moved; restore queued"
+        await events.emit(
+            session,
+            events.ACCOUNT_RETURN_RESTORE,
+            {"account_return_id": row.id},
+            dedup_key=f"account-return-recover:{row.id}:{row.attempts}",
+        )
+        audit.record(
+            session,
+            "account_return.recovery_queued",
+            actor_type="system",
+            entity_type="account_return",
+            entity_id=row.id,
+            store_id=row.store_id,
+            data={},
+        )
+    await session.commit()
+    return len(rows)
 
 
 async def finalize_return(session: AsyncSession, return_id: uuid.UUID) -> AccountReturn:

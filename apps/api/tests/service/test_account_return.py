@@ -248,3 +248,72 @@ async def test_customer_return_fully_reverses_points_with_future_earning_clawbac
         ).all()
         assert len(reversals) == 1
         assert reversals[0].amount == -5
+
+
+class _ProcessDied(BaseException):
+    """Stands in for a restart: nothing in the request gets to compensate."""
+
+
+@pytest.mark.asyncio
+async def test_a_return_stranded_mid_saga_is_restored_without_moving_money(monkeypatch):
+    _allow_mock(monkeypatch)
+    async with open_session() as s:
+        user, store, _product, order, _panel, account, remote, scope = await _account_world(s)
+        customer = await _seed_order_payment(s, user, store, order)
+        await s.commit()
+        account_id = account.id
+
+        async def die(*_args, **_kwargs):
+            raise _ProcessDied
+
+        async def no_compensation(*_args, **_kwargs):
+            return None
+
+        with monkeypatch.context() as dead:
+            dead.setattr(account_return, "_commit_refund", die)
+            dead.setattr(account_return, "_restore_or_queue", no_compensation)
+            with pytest.raises(_ProcessDied):
+                await account_return.request_return(s, scope, account_id, reason="not_connecting", confirm=True)
+        await s.rollback()
+        row = await s.scalar(select(AccountReturn).where(AccountReturn.vpn_account_id == account_id))
+        assert row.status == "disabling"
+        assert remote.status == "disabled"
+
+        assert await account_return.recover_stranded_returns(s) == 0  # a live request is left alone
+        row.updated_at = utcnow() - account_return.STRANDED_AFTER - dt.timedelta(minutes=1)
+        await s.commit()
+        assert await account_return.recover_stranded_returns(s) == 1
+        assert row.status == "restore_failed"
+
+        restored = await account_return.restore_return(s, row.id)
+        await s.commit()
+        assert restored.status == "failed"
+        assert remote.status == "active"
+        await s.refresh(account)
+        assert account.status == VpnStatus.ACTIVE
+        await s.refresh(customer)
+        assert customer.balance == 0
+
+
+@pytest.mark.asyncio
+async def test_a_failure_before_the_refund_restores_the_account_and_still_raises(monkeypatch):
+    _allow_mock(monkeypatch)
+    async with open_session() as s:
+        user, store, _product, order, _panel, account, remote, scope = await _account_world(s)
+        customer = await _seed_order_payment(s, user, store, order)
+        await s.commit()
+        account_id = account.id
+
+        async def boom(*_args, **_kwargs):
+            raise RuntimeError("ledger unavailable")
+
+        monkeypatch.setattr(account_return, "_commit_refund", boom)
+        with pytest.raises(RuntimeError):
+            await account_return.request_return(s, scope, account_id, reason="other", confirm=True)
+        row = await s.scalar(
+            select(AccountReturn).where(AccountReturn.vpn_account_id == account_id).execution_options(populate_existing=True)
+        )
+        assert row.status == "failed"
+        assert remote.status == "active"
+        await s.refresh(customer)
+        assert customer.balance == 0
