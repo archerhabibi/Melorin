@@ -503,6 +503,23 @@ Never write secrets (tokens, passwords, keys, `.env` values) in this file.
 
 <!-- AUTO-ENTRIES-BELOW (newest first) -->
 
+### 2026-12-28 05:51 UTC - melorin-dev-bot - store-web  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** test(store-web): wait for the document title effect in the brand test - The store name is on screen before the effect that writes the title runs, so the test could still see the previous test's title. It failed twice on the release branch CI. Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `apps/store-web/tests/store-brand.test.jsx`
+- **Ref:** `0a71626`
+
+### 2026-12-28 05:03 UTC - archerhabibi - release  _(auto)_
+- **Before:** version 0.5.0
+- **Problem:** the sales destination redesign was merged but not part of a release
+- **Action:** bump the canonical version to 0.6.0 and write the changelog section
+- **After:** check_release_version.py v0.6.0 passes
+- **Files (6):** `CHANGELOG.md`, `README.fa.md`, `README.md`, `apps/api/pyproject.toml`, `docs/STATUS.md`, `packages/api-client/openapi.json`
+- **Ref:** `f6815d3`
+
+
 ### 2026-12-27 14:46 UTC - melorin-dev-bot - api, tests, docs  _(auto)_
 - **Before:** _not provided by the author_
 - **Problem:** _not provided by the author_
