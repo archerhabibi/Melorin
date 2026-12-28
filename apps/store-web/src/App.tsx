@@ -25,6 +25,12 @@ import { SiteFooter } from './SiteFooter.tsx';
 import { MobileNav } from './MobileNav.tsx';
 import { AccountDialog, CheckoutDialog, CodeDialog, GoogleLinkDialog, LoginDialog } from './StoreDialogs.tsx';
 import { googleLinkedNotice } from './googleLink.ts';
+import {
+  forgetPendingPurchase,
+  openWalletOnDashboard,
+  readPendingPurchase,
+  savePendingPurchase,
+} from './pendingPurchase.ts';
 import type { Json } from './types';
 
 // Account and reseller consoles are only needed after navigating away from the landing page.
@@ -48,13 +54,7 @@ export default function App() {
   const [orders, setOrders] = useState<Json>([]);
   const [tgCfg, setTgCfg] = useState<Json>(null); // which Telegram login buttons the admin enabled (null = unknown -> legacy behaviour)
   const [selectedQuote, setSelectedQuote] = useState<Json>(null);
-  const [pendingPurchase, setPendingPurchase] = useState<Json>(() => {
-    try {
-      return JSON.parse(sessionStorage.getItem('melorin:pending-purchase') || 'null');
-    } catch {
-      return null;
-    }
-  });
+  const [pendingPurchase, setPendingPurchase] = useState<Json>(readPendingPurchase);
   const [hash, setHash] = useState(window.location.hash);
   const [menu, setMenu] = useState(false);
   const [askGoogle, setAskGoogle] = useState(false);
@@ -74,12 +74,7 @@ export default function App() {
   }, []);
   const clearPendingPurchase = () => {
     setPendingPurchase(null);
-    try {
-      sessionStorage.removeItem('melorin:pending-purchase');
-      sessionStorage.removeItem('melorin:dashboard-tab');
-    } catch {
-      /* Session storage is optional; the server-side payment intent remains owner-scoped. */
-    }
+    forgetPendingPurchase();
   };
   const logout = () => {
     clearPendingPurchase();
@@ -423,13 +418,11 @@ export default function App() {
       return;
     }
     const envelope = { account_id: account.id, store_id: storeId, intent };
-    try {
-      sessionStorage.setItem('melorin:pending-purchase', JSON.stringify(envelope));
-      sessionStorage.setItem('melorin:dashboard-tab', 'wallet');
-    } catch {
+    if (!savePendingPurchase(envelope)) {
       notify('ذخیره موقت سفارش در مرورگر ممکن نیست؛ لطفاً صفحه را نبندید.');
       return;
     }
+    openWalletOnDashboard();
     setPendingPurchase(envelope);
     setModal('');
     window.location.hash = '#/dashboard';
@@ -454,11 +447,7 @@ export default function App() {
     setActive(product.name || product.title || product.code || 'سرویس');
     const approvedEnvelope = { account_id: account.id, store_id: storeId, intent, approved: true };
     setPendingPurchase(approvedEnvelope);
-    try {
-      sessionStorage.setItem('melorin:pending-purchase', JSON.stringify(approvedEnvelope));
-    } catch {
-      /* The approved payment still retains its server-side intent. */
-    }
+    savePendingPurchase(approvedEnvelope); // on refusal the approved payment still keeps its server-side intent
     try {
       const quoteBody = {
         product_id: intent.product_id,

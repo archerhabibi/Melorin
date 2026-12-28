@@ -9,6 +9,7 @@ import { PendingPurchases } from './dashboard/PendingPurchases.tsx';
 import { Tickets, msgOf } from './dashboard/DashboardTickets.tsx';
 import { LINKING_TAB_KEY } from './linkingTab.ts';
 import type { Json } from './types';
+import { readPendingPurchase, takeDashboardTab } from './pendingPurchase.ts';
 
 // Rarely opened tab: keep it (and its Google/e-mail forms) out of the first-load chunk (bundle budget).
 const LinkedAccounts = lazy(() => import('./dashboard/DashboardLinking.tsx'));
@@ -335,9 +336,8 @@ export default function Dashboard({
 }) {
   const [tab, setTab] = useState(() => {
     try {
-      const dashboardTab = localStorage.getItem('melorin:dashboard-tab');
-      localStorage.removeItem('melorin:dashboard-tab');
-      const pending = JSON.parse(localStorage.getItem('melorin:pending-purchase') || 'null');
+      const dashboardTab = takeDashboardTab();
+      const pending = readPendingPurchase();
       const hasPendingPurchase = pending?.account_id === account?.id && pending?.store_id === storeId;
       const want = sessionStorage.getItem(LINKING_TAB_KEY); // set by the landing page entry point, used once
       sessionStorage.removeItem(LINKING_TAB_KEY);
