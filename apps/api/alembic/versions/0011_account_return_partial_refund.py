@@ -60,9 +60,7 @@ def upgrade() -> None:
 
     # Legacy full refunds already reversed the whole order. Backfill the new accounting columns so historical net
     # revenue and reseller-cost reports do not accidentally count a fully refunded order as a sale.
-    op.execute(
-        "UPDATE orders SET refunded_total = total, reseller_cost_refunded = COALESCE(reseller_cost, 0) WHERE status = 'refunded'"
-    )
+    op.execute("UPDATE orders SET refunded_total = total, reseller_cost_refunded = COALESCE(reseller_cost, 0) WHERE status = 'refunded'")
     op.execute(
         "UPDATE account_returns SET requested_at = created_at, completed_at = created_at, updated_at = created_at, attempts = 1, deducted_amount = 0"
     )
