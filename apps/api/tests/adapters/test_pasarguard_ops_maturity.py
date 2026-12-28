@@ -666,3 +666,9 @@ def test_worker_image_can_dump_the_newer_panel_database():
     assert "postgresql-client-16" in dockerfile and "postgresql-client-17" in dockerfile
     env_example = (ROOT / ".env.example").read_text(encoding="utf-8")
     assert "MELORIN_PANEL_BACKUP_DATABASE_URL" in env_example and "MELORIN_PANEL_BACKUP_PATHS" in env_example
+
+
+def test_aligned_cleanup_policy_uses_the_configured_grace_period():
+    assert settings_drift.evaluate_cleanup({"expired_users_retention_days": 15}, "aligned", grace_days=15)["state"] == "ok"
+    too_short = settings_drift.evaluate_cleanup({"expired_users_retention_days": 15}, "aligned", grace_days=30)
+    assert too_short["state"] == "drift" and "30 روز" in too_short["message"]

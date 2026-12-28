@@ -312,3 +312,44 @@ async def test_callback_rejects_unknown_provider_garbage_ids_and_unparsable_post
             headers={"content-type": "multipart/form-data; boundary=zzz"},
         )
         assert weird.status_code == 404 and _err(weird) == "PAYMENT_NOT_FOUND"
+
+
+async def test_purchase_intent_is_owner_scoped_and_available_only_after_topup_success(gateway):
+    import uuid
+
+    async with api_client() as (c, maker, main):
+        await _enable(maker, main)
+        h, sid = await _login(c, maker, "intent-owner@example.com")
+        intent = {
+            "kind": "purchase",
+            "product_id": str(uuid.uuid4()),
+            "bundle_id": str(uuid.uuid4()),
+            "selected_destination_id": str(uuid.uuid4()),
+            "account_name": "vpn_user_1",
+            "coupon_code": "WELCOME",
+        }
+        created = await c.post(
+            f"/api/v1/stores/{sid}/wallet/topups",
+            json={"amount": 5_000, "provider": "fake_gw", "purchase_intent": intent},
+            headers={**h, "Idempotency-Key": "purchase-intent-http-1"},
+        )
+        assert created.status_code == 200, created.text
+        pid = created.json()["id"]
+        before = await c.get(f"/api/v1/stores/{sid}/payments/{pid}/purchase-intent", headers=h)
+        assert before.status_code == 409 and _err(before) == "TOPUP_NOT_CONFIRMED"
+        async with maker() as s:
+            payment = await s.get(Payment, uuid.UUID(pid))
+            external_ref = payment.external_ref
+        callback = await c.get(
+            f"/api/v1/payments/callbacks/fake_gw?pid={pid}&Status=OK&Authority={external_ref}",
+            follow_redirects=False,
+        )
+        assert callback.status_code == 303
+        resumed = await c.get(f"/api/v1/stores/{sid}/payments/{pid}/purchase-intent", headers=h)
+        assert resumed.status_code == 200
+        returned_intent = resumed.json()["purchase_intent"]
+        assert {key: returned_intent[key] for key in intent} == intent
+        assert returned_intent["vpn_account_id"] is None and returned_intent["renewal_mode"] == "replace"
+        other, _ = await _login(c, maker, "intent-other@example.com")
+        hidden = await c.get(f"/api/v1/stores/{sid}/payments/{pid}/purchase-intent", headers=other)
+        assert hidden.status_code == 404

@@ -1,21 +1,7 @@
-"""Account return (مرجوعی): the ONE place that decides whether a purchased account may be returned, and does it.
+"""Core-owned customer account-return policy and refund arithmetic.
 
-Business rules (owner's words, enforced here and nowhere else; bot and website only show Core's answer):
-
-* only a VOLUME account can be returned; unlimited accounts are NOT returnable for now;
-* within ``RETURN_MAX_DAYS`` (3) days of the purchase, and at most ``RETURN_MAX_USAGE_PERCENT`` (5 %) of the account's
-  volume used (the usage is re-read from the VPN panel first; if the panel cannot answer, the return is refused: fail closed);
-* at most ``RETURN_DAILY_LIMIT`` (3) returns per customer in any rolling 24 hours;
-* the account must be a normal paid purchase that is still unrenewed (a renewal makes the original order impossible to
-  take back on its own); test, revoked and archived accounts cannot be returned;
-* the customer sees and returns ONLY his own accounts of the store he is using (``core.scope.StoreScope``).
-
-A return is a normal order refund (money back to the customer's wallet of this store, the reseller's cost reversed, the
-referral reward reversed, the account revoked in the panel) plus one ``account_returns`` row for the audit trail and the
-daily counter.
-
-Layering: this module sits in the ``vpn`` layer, which may not import ``orders``. It therefore only DECIDES (``prepare_return``
-validates and stages the audit row); the refund itself is executed by ``melorin.modules.orders.service.account_return``.
+This module decides eligibility only. The cross-domain saga (panel disable, partial ledger refund, reward reversal and
+panel deletion) lives in ``modules.orders.service.account_return`` so no channel can bypass the shared workflow.
 """
 
 from __future__ import annotations
@@ -23,29 +9,64 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import uuid
+from decimal import Decimal, ROUND_HALF_UP
 
 from sqlalchemy import func, select
 
-from melorin.core.invariants import require
+from melorin.core import settings_store
 from melorin.core.db import utcnow
-from melorin.core.errors import AppError, NotFound
+from melorin.core.errors import AppError
 from melorin.core.scope import StoreScope
 from melorin.domain.order_state import OrderStatus, VpnStatus
-from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.vpn import AccountReturn, VpnAccount
-from melorin.modules.vpn_accounts import inquiry, live
-from melorin.modules.vpn_accounts.renewal import _aware
+from melorin.modules.vpn_accounts import inquiry
 
 RETURN_MAX_DAYS = 3
 RETURN_MAX_USAGE_PERCENT = 5
-RETURN_DAILY_LIMIT = 3
+RETURN_FREE_MB = 200
+RETURN_AUTO_LIMIT = 2
+RETURN_WINDOW_DAYS = 30
 RULES_TEXT = (
-    f"شرایط مرجوعی: فقط اکانت‌های حجمی؛ حداکثر {RETURN_MAX_DAYS} روز از زمان خرید و حداکثر {RETURN_MAX_USAGE_PERCENT} درصد حجم مصرف‌شده؛ "
-    f"اکانت‌های نامحدود فعلاً قابل مرجوع نیستند؛ حداکثر {RETURN_DAILY_LIMIT} مرجوعی در روز. مبلغ به کیف پول همین فروشگاه برمی‌گردد."
+    "مرجوعی فقط برای اکانت حجمیِ خریداری‌شده با پول، حداکثر تا ۳ روز پس از خرید و با مصرف حداکثر ۵٪ حجم پلن ممکن است. "
+    "۲۰۰ مگابایت مصرف اولیه رایگان است و مبلغ باقی‌مانده طبق مصرف نهایی از مبلغ برگشتی کسر می‌شود. "
+    "دو مرجوعی در هر ۳۰ روز به‌صورت خودکار انجام می‌شود؛ درخواست‌های بیشتر برای بررسی مدیر ثبت می‌شوند. مبلغ به کیف پول همین فروشگاه برمی‌گردد."
 )
-# A renewal order in one of these states no longer counts against the account.
 _DEAD_ORDER = (OrderStatus.CANCELLED, OrderStatus.REFUNDED, OrderStatus.PAYMENT_FAILED)
+_ACTIVE_RETURN_STATES = {
+    "requested",
+    "disabling",
+    "pending_admin",
+    "refunding",
+    "restoring",
+    "restore_failed",
+    "refunded",
+    "rejected",
+}
+_COUNTED_RETURN_STATES = {"requested", "disabling", "pending_admin", "refunding", "restoring", "restore_failed", "refunded"}
+
+
+@dataclasses.dataclass(frozen=True)
+class ReturnPolicy:
+    max_days: int = RETURN_MAX_DAYS
+    max_usage_percent: int = RETURN_MAX_USAGE_PERCENT
+    free_mb: int = RETURN_FREE_MB
+    auto_limit: int = RETURN_AUTO_LIMIT
+    window_days: int = RETURN_WINDOW_DAYS
+
+    @property
+    def free_bytes(self) -> int:
+        return self.free_mb * 1024 * 1024
+
+    def snapshot(self) -> dict[str, int]:
+        return {
+            "max_days": self.max_days,
+            "max_usage_percent": self.max_usage_percent,
+            "free_mb": self.free_mb,
+            "free_bytes": self.free_bytes,
+            "auto_limit": self.auto_limit,
+            "window_days": self.window_days,
+        }
 
 
 @dataclasses.dataclass(frozen=True)
@@ -63,46 +84,89 @@ def _no(code: str, message: str) -> Eligibility:
     return Eligibility(False, code, message)
 
 
+def _setting_int(value, default: int, low: int, high: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        return default
+    return value
+
+
+async def configured_policy(session) -> ReturnPolicy:
+    """Return the validated global return policy; the database values are admin-controlled SystemSettings."""
+    values = {
+        key: await settings_store.get(session, f"returns.{key}")
+        for key in ("max_days", "max_usage_percent", "free_mb", "auto_limit", "window_days")
+    }
+    return ReturnPolicy(
+        max_days=_setting_int(values["max_days"], RETURN_MAX_DAYS, 1, 3650),
+        max_usage_percent=_setting_int(values["max_usage_percent"], RETURN_MAX_USAGE_PERCENT, 1, 100),
+        free_mb=_setting_int(values["free_mb"], RETURN_FREE_MB, 0, 100_000),
+        auto_limit=_setting_int(values["auto_limit"], RETURN_AUTO_LIMIT, 0, 100),
+        window_days=_setting_int(values["window_days"], RETURN_WINDOW_DAYS, 1, 3650),
+    )
+
+
 def evaluate(
     account: VpnAccount,
     order: Order | None,
     *,
     renewed: bool,
-    returns_last_day: int,
     now: dt.datetime | None = None,
     used_bytes: int | None = None,
+    policy: ReturnPolicy = ReturnPolicy(),
 ) -> Eligibility:
-    """Pure rule: may ``account`` (bought with ``order``) be returned right now? Ownership/store checks belong to the caller.
-
-    ``used_bytes`` is the PANEL's usage, passed by the caller (Melorin stores none). ``None`` = not known: the usage rule is then only
-    advisory-skipped (list badges); ``prepare_return`` always passes a fresh strict reading, so the money decision never skips it."""
-    now = _aware(now) or utcnow()
+    """Pure eligibility rule. ``used_bytes=None`` is list-only/advisory; money decisions always pass a fresh panel reading."""
+    now = now or utcnow()
     if account.is_test:
-        return _no("ACCOUNT_NOT_RETURNABLE", "اکانت تست قابل مرجوع نیست.")
+        return _no("ACCOUNT_NOT_RETURNABLE", "اکانت تست قابل مرجوعی نیست.")
     if account.status in (VpnStatus.REVOKED, VpnStatus.ARCHIVED) or account.archived_at is not None:
-        return _no("ACCOUNT_NOT_RETURNABLE", "این اکانت قابل مرجوع نیست.")
-    if order is None or order.kind != "purchase" or order.status != OrderStatus.COMPLETED or (order.total or 0) <= 0:
-        return _no("ACCOUNT_NOT_RETURNABLE", "این اکانت قابل مرجوع نیست.")
-    limit = int(account.sold_traffic_bytes or 0)  # the package that was sold
+        return _no("ACCOUNT_NOT_RETURNABLE", "این اکانت قابل مرجوعی نیست.")
+    if account.status not in (VpnStatus.ACTIVE, VpnStatus.SUSPENDED, VpnStatus.EXPIRED, VpnStatus.LIMITED):
+        return _no("ACCOUNT_NOT_RETURNABLE", "وضعیت فعلی اکانت برای مرجوعی مناسب نیست.")
+    if (
+        order is None
+        or order.kind != "purchase"
+        or order.status != OrderStatus.COMPLETED
+        or order.payment_method == "free"
+        or int(order.total or 0) <= 0
+    ):
+        return _no("ACCOUNT_NOT_RETURNABLE", "فقط اکانت خریداری‌شده با پرداخت موفق قابل مرجوعی است.")
+    limit = int(account.sold_traffic_bytes or 0)
     if limit <= 0:
-        return _no("RETURN_UNLIMITED", "اکانت‌های نامحدود فعلاً قابل مرجوع نیستند.")
+        return _no("RETURN_UNLIMITED", "اکانت نامحدود قابل مرجوعی نیست.")
     if renewed:
-        return _no("RETURN_RENEWED", "اکانتی که تمدید شده قابل مرجوع نیست.")
-    bought = _aware(order.paid_at) or _aware(order.created_at) or _aware(account.created_at)
-    if bought is not None and now - bought > dt.timedelta(days=RETURN_MAX_DAYS):
-        return _no("RETURN_TOO_OLD", f"مهلت مرجوعی ({RETURN_MAX_DAYS} روز از زمان خرید) تمام شده است.")
-    if used_bytes is not None and int(used_bytes) * 100 > limit * RETURN_MAX_USAGE_PERCENT:
-        return _no("RETURN_TOO_MUCH_USED", f"بیش از {RETURN_MAX_USAGE_PERCENT} درصد حجم این اکانت مصرف شده و قابل مرجوع نیست.")
-    if returns_last_day >= RETURN_DAILY_LIMIT:
-        return _no("RETURN_DAILY_LIMIT", f"سقف مرجوعی ({RETURN_DAILY_LIMIT} مورد در روز) پر شده است؛ بعداً دوباره تلاش کنید.")
+        return _no("RETURN_RENEWED", "اکانتی که تمدیدِ مستردنشده دارد قابل مرجوعی نیست.")
+    bought = order.paid_at or order.created_at or account.created_at
+    if bought is not None:
+        if bought.tzinfo is None:
+            bought = bought.replace(tzinfo=dt.UTC)
+        if now - bought > dt.timedelta(days=policy.max_days):
+            return _no("RETURN_TOO_OLD", f"مهلت مرجوعی ({policy.max_days} روز از زمان خرید) تمام شده است.")
+    if used_bytes is not None and int(used_bytes) * 100 > limit * policy.max_usage_percent:
+        return _no("RETURN_TOO_MUCH_USED", f"مصرف اکانت بیش از {policy.max_usage_percent} درصد حجم پلن است.")
     return Eligibility(True)
 
 
-async def _returns_last_day(session, user_id: uuid.UUID, now: dt.datetime) -> int:
-    since = now - dt.timedelta(days=1)
+def calculate_refund(*, paid_amount: int, used_bytes: int, limit_bytes: int, free_bytes: int) -> tuple[int, int]:
+    """Return (deducted, refunded) using half-up rounding in the store's currency unit."""
+    paid_amount, used_bytes, limit_bytes, free_bytes = map(int, (paid_amount, used_bytes, limit_bytes, free_bytes))
+    if paid_amount < 0 or used_bytes < 0 or limit_bytes <= 0 or free_bytes < 0:
+        raise AppError("BAD_RETURN_AMOUNT", "اطلاعات محاسبه مرجوعی معتبر نیست.", 409)
+    billable = max(0, used_bytes - free_bytes)
+    deduction = int((Decimal(paid_amount) * Decimal(billable) / Decimal(limit_bytes)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    deduction = min(paid_amount, max(0, deduction))
+    return deduction, paid_amount - deduction
+
+
+async def recent_return_count(session, user_id: uuid.UUID, store_id: uuid.UUID, *, now: dt.datetime, policy: ReturnPolicy) -> int:
+    since = now - dt.timedelta(days=policy.window_days)
     return int(
         await session.scalar(
-            select(func.count()).select_from(AccountReturn).where(AccountReturn.user_id == user_id, AccountReturn.created_at >= since)
+            select(func.count(AccountReturn.id)).where(
+                AccountReturn.user_id == user_id,
+                AccountReturn.store_id == store_id,
+                AccountReturn.requested_at >= since,
+                AccountReturn.status.in_(_COUNTED_RETURN_STATES),
+            )
         )
         or 0
     )
@@ -111,81 +175,43 @@ async def _returns_last_day(session, user_id: uuid.UUID, now: dt.datetime) -> in
 async def eligibility_for(
     session, scope: StoreScope, accounts: list[VpnAccount], *, used: dict[uuid.UUID, int | None] | None = None
 ) -> dict[uuid.UUID, Eligibility]:
-    """Eligibility of a page of the customer's accounts (three small queries, no per-account round trip). ``used`` = the live usage the
-    list already read (account id -> bytes); an account without a reading skips the usage rule (the real return re-checks strictly)."""
+    """Batch eligibility for account cards. Quota affects auto-vs-admin routing, not customer eligibility."""
     if not accounts:
         return {}
-    used_by = used or {}
+    policy = await configured_policy(session)
     now = utcnow()
     ids = [a.id for a in accounts]
-    orders = {o.id: o for o in await session.scalars(select(Order).where(Order.id.in_([a.order_id for a in accounts])))}
+    order_ids = [a.order_id for a in accounts]
+    orders = {o.id: o for o in await session.scalars(select(Order).where(Order.id.in_(order_ids)))}
     renewed = set(
         await session.scalars(
             select(Order.vpn_account_id).where(Order.vpn_account_id.in_(ids), Order.kind == "renewal", Order.status.not_in(_DEAD_ORDER))
         )
     )
-    used_today = await _returns_last_day(session, scope.user_id, now)
-    return {
-        a.id: evaluate(
-            a, orders.get(a.order_id), renewed=a.id in renewed, returns_last_day=used_today, now=now, used_bytes=used_by.get(a.id)
-        )
-        for a in accounts
+    existing = {
+        r.vpn_account_id: r.status for r in await session.scalars(select(AccountReturn).where(AccountReturn.vpn_account_id.in_(ids)))
     }
+    used_by = used or {}
+    result = {}
+    for account in accounts:
+        eligibility = evaluate(
+            account,
+            orders.get(account.order_id),
+            renewed=account.id in renewed,
+            now=now,
+            used_bytes=used_by.get(account.id),
+            policy=policy,
+        )
+        prior_status = existing.get(account.id)
+        if eligibility.ok and prior_status in _ACTIVE_RETURN_STATES:
+            eligibility = _no("RETURN_ALREADY_REQUESTED", "برای این اکانت قبلاً درخواست مرجوعی ثبت شده است.")
+        result[account.id] = eligibility
+    return result
 
 
-def account_view(account: VpnAccount, elig: Eligibility | None):
-    """``VpnAccountOut`` with the return fields filled from ``elig`` (``None`` leaves them closed)."""
-    out = inquiry.account_out(account)
+def account_view(account: VpnAccount, elig: Eligibility | None, *, grace_days: int = 30):
+    """``VpnAccountOut`` with the return fields filled from Core eligibility."""
+    out = inquiry.account_out(account, grace_days=grace_days)
     if elig is not None:
         out.can_return, out.return_note = elig.ok, None if elig.ok else elig.message
     return out
-
-
-async def prepare_return(session, scope: StoreScope, account_id: uuid.UUID) -> tuple[VpnAccount, Order]:
-    """Lock and validate the customer's own account of THIS store and stage its ``AccountReturn`` audit row.
-
-    Raises a 409 ``AppError`` with Core's words when the return is not allowed. The caller (orders layer) performs the refund,
-    which commits the staged row together with the money movement.
-    """
-    account = await scope.lock(session, VpnAccount, account_id)  # row lock; other users'/stores' ids are never touched
-    if account is None:
-        raise NotFound("اکانت VPN")
-    # the daily limit is counted under a lock on the user row, so parallel taps cannot jump over it
-    await session.scalar(select(User.id).where(User.id == scope.user_id).with_for_update())
-    # mediator rule: usage belongs to the panel. A refund is decided ONLY on a fresh live read; a panel that cannot answer
-    # means "try again later" (fail closed), never a decision on the last synced copy.
-    await inquiry.refresh_from_panel(session, account, strict=True)
-    reading = await live.strict_reading(session, account)  # fresh, uncached; raises PanelUnavailable when the panel cannot answer
-    used_now = int(reading.traffic_used_bytes) if reading is not None else 0
-    now = utcnow()
-    order = await session.get(Order, account.order_id, with_for_update=True, populate_existing=True)
-    if order is not None and not scope.owns(order):
-        order = None
-    renewed = bool(
-        await session.scalar(
-            select(func.count())
-            .select_from(Order)
-            .where(Order.vpn_account_id == account.id, Order.kind == "renewal", Order.status.not_in(_DEAD_ORDER))
-        )
-    )
-    evaluate(
-        account,
-        order,
-        renewed=renewed,
-        returns_last_day=await _returns_last_day(session, scope.user_id, now),
-        now=now,
-        used_bytes=used_now,
-    ).raise_if_not_ok()
-    order = require(order, "order")  # evaluate() refuses a missing order
-    session.add(
-        AccountReturn(
-            user_id=scope.user_id,
-            store_id=scope.store_id,
-            order_id=order.id,
-            vpn_account_id=account.id,
-            used_bytes=used_now,  # audit snapshot at the moment of the refund (the only place a usage number is kept)
-            limit_bytes=int(account.sold_traffic_bytes or 0),
-            amount=int(order.total),
-        )
-    )
-    return account, order

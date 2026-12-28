@@ -17,6 +17,9 @@ ORDER_PAID = "order.paid"
 ORDER_COMPLETED = "order.completed"
 ORDER_DELIVERY = "order.delivery"
 ORDER_REFUNDED = "order.refunded"
+ACCOUNT_RETURNED = "account.returned"
+ACCOUNT_RETURN_FINALIZE = "account.return.finalize"
+ACCOUNT_RETURN_RESTORE = "account.return.restore"
 PROVISIONING_FAILED = "provisioning.failed"
 PAYMENT_SUCCEEDED = "payment.succeeded"
 PAYMENT_REVIEW = "payment.awaiting_review"
@@ -45,6 +48,12 @@ PAYLOAD_SCHEMA: dict[str, tuple[frozenset[str], frozenset[str] | None]] = {
     ORDER_COMPLETED: (frozenset({"order_id", "store_id", "vpn_account_id"}), frozenset()),
     ORDER_DELIVERY: (frozenset({"order_id", "store_id"}), frozenset()),
     ORDER_REFUNDED: (frozenset({"order_id", "store_id"}), frozenset()),
+    ACCOUNT_RETURNED: (
+        frozenset({"account_return_id", "order_id", "store_id", "user_id", "refund_amount", "deducted_amount", "reason"}),
+        frozenset(),
+    ),
+    ACCOUNT_RETURN_FINALIZE: (frozenset({"account_return_id", "store_id", "vpn_account_id"}), frozenset()),
+    ACCOUNT_RETURN_RESTORE: (frozenset({"account_return_id"}), frozenset()),
     PROVISIONING_FAILED: (frozenset({"auto_refund", "error", "order_id", "store_id"}), frozenset()),
     PAYMENT_SUCCEEDED: (frozenset({"payment_id", "store_id"}), frozenset()),
     PAYMENT_REVIEW: (frozenset(), None),
@@ -53,7 +62,7 @@ PAYLOAD_SCHEMA: dict[str, tuple[frozenset[str], frozenset[str] | None]] = {
     VPN_NEAR_EXPIRY: (frozenset(), None),
     WALLET_CHANGED: (frozenset({"amount", "balance", "kind", "store_id", "user_id", "wallet_id"}), frozenset()),
     RESELLER_DEBT: (frozenset({"state", "store_id"}), frozenset({"balance", "limit"})),
-    NOTIFY: (frozenset({"body", "kind", "title", "user_id"}), frozenset({"store_id", "dedup_key"})),
+    NOTIFY: (frozenset({"body", "kind", "title", "user_id"}), frozenset({"store_id", "dedup_key", "reply_markup"})),
     EVENT_CENTER: (frozenset({"store_id", "text", "topic"}), frozenset({"kind"})),
     EVENT_CENTER_DELIVER: (frozenset({"destination_id", "text", "topic"}), frozenset()),
     ADMIN_ALERT: (frozenset({"kind", "text"}), frozenset({"store_id"})),
@@ -170,6 +179,7 @@ async def emit_user_notice(
     payload_dedup_key: str | None = None,
     dedup_key: str | None = None,
     delay_seconds: float = 0,
+    reply_markup: dict | None = None,
 ) -> None:
     """The one way to raise a customer/reseller notification (T04). Builds the ``notification.send`` payload.
 
@@ -179,4 +189,6 @@ async def emit_user_notice(
     payload = {"user_id": user_id, "store_id": store_id, "kind": kind, "title": title, "body": body}
     if payload_dedup_key:
         payload["dedup_key"] = payload_dedup_key
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
     await emit(session, NOTIFY, payload, dedup_key=dedup_key, delay_seconds=delay_seconds)

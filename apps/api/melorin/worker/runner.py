@@ -110,6 +110,29 @@ async def _on_order_refunded(session, p: dict):
     await _webhook(session, "order.refunded", p, f"order.refunded:{p.get('order_id')}")
 
 
+async def _on_account_returned(session, p: dict):
+    """Customer returns reverse referral and loyalty rewards with the customer-return-specific no-negative-points rule."""
+    from melorin.modules.loyalty import service as loyalty
+    from melorin.modules.referral import service as referral
+
+    order_id = _oid(p)
+    await referral.on_order_refunded(session, order_id)
+    await loyalty.on_order_returned(session, order_id)
+    await _webhook(session, "account.returned", p, f"account.returned:{p.get('account_return_id')}")
+
+
+async def _on_account_return_finalize(session, p: dict):
+    from melorin.modules.orders.service.account_return import finalize_return
+
+    await finalize_return(session, _oid(p, "account_return_id"))
+
+
+async def _on_account_return_restore(session, p: dict):
+    from melorin.modules.orders.service.account_return import restore_return
+
+    await restore_return(session, _oid(p, "account_return_id"))
+
+
 async def _on_vpn_revoke(session, p: dict):
     await revoke_account(session, _oid(p, "vpn_account_id"))
 
@@ -172,6 +195,9 @@ _TOPIC_HANDLERS = {
     events.ORDER_COMPLETED: _on_order_completed,
     events.ORDER_DELIVERY: _on_order_delivery,
     events.ORDER_REFUNDED: _on_order_refunded,
+    events.ACCOUNT_RETURNED: _on_account_returned,
+    events.ACCOUNT_RETURN_FINALIZE: _on_account_return_finalize,
+    events.ACCOUNT_RETURN_RESTORE: _on_account_return_restore,
     events.VPN_REVOKE: _on_vpn_revoke,
     events.VPN_RENEWAL_ROLLBACK: _on_vpn_renewal_rollback,
     events.NOTIFY: _on_notify,
@@ -275,7 +301,8 @@ async def _notify(session, p: dict, kind: str, title: str, body: str = ""):
         return
     channel, chat_id = target
     try:
-        await channel.send_message(chat_id, f"{title}\n{body}")
+        kwargs = {"reply_markup": p["reply_markup"]} if isinstance(p.get("reply_markup"), dict) else {}
+        await channel.send_message(chat_id, f"{title}\n{body}", **kwargs)
         n.telegram_status = "sent"
         inc("melorin_notifications_total", channel="telegram", result="sent")
     except Exception:

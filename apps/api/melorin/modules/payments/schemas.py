@@ -4,12 +4,36 @@ from typing import Literal
 
 from melorin.domain import bank_sms as _dom
 from melorin.modules.payments.redaction import strip_secrets
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
+
+
+class PurchaseIntentIn(BaseModel):
+    """The customer's selected purchase, not a price/order authorization. Core re-quotes before any wallet debit."""
+
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["purchase", "renewal"] = "purchase"
+    product_id: uuid.UUID
+    bundle_id: uuid.UUID | None = None
+    selected_destination_id: uuid.UUID | None = None
+    account_name: str | None = Field(default=None, max_length=40)
+    coupon_code: str | None = Field(default=None, max_length=50)
+    vpn_account_id: uuid.UUID | None = None
+    renewal_mode: Literal["replace", "queue"] = "replace"
+
+    @model_validator(mode="after")
+    def validate_kind(self):
+        if self.kind == "renewal" and self.vpn_account_id is None:
+            raise ValueError("renewal purchase intent requires vpn_account_id")
+        if self.kind == "purchase" and self.vpn_account_id is not None:
+            raise ValueError("purchase intent cannot include vpn_account_id")
+        return self
 
 
 class TopupRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     amount: int = Field(gt=0)
     provider: str = "manual_card"
+    purchase_intent: PurchaseIntentIn | None = None
 
 
 class PaymentOut(BaseModel):

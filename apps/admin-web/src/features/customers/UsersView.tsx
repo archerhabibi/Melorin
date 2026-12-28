@@ -1,7 +1,7 @@
 // Users screen — KPI filters, search, sorting and a detail drawer (incl. the stores a user owns).
-// Data: GET /api/v1/admin/users (latest 500) and /stores for ownership. Read-only.
-import { useMemo, useState } from 'react';
-import { ShieldCheck, Store, UserCheck, UserX, Users } from 'lucide-react';
+// Data: GET /api/v1/admin/users and /stores; Main Store wallet adjustments are permission-gated.
+import { useEffect, useMemo, useState } from 'react';
+import { MinusCircle, PlusCircle, ShieldCheck, Store, UserCheck, UserX, Users, Wallet } from 'lucide-react';
 import {
   Drawer,
   Empty,
@@ -14,7 +14,7 @@ import {
   tint,
   useRows,
 } from '../../shared/kit.tsx';
-import { Badge, dt } from '../../shared/ui.tsx';
+import { Badge, confirmDialog, dt, promptDialog } from '../../shared/ui.tsx';
 import {
   Avatar,
   Cell2,
@@ -26,10 +26,12 @@ import {
   When,
   downloadCsv,
   matches,
+  money,
   pageOf,
   useCall,
 } from '../../shared/dataKit.tsx';
-import type { Json, Rec } from '../../shared/types.ts';
+import type { Json, Rec, Toast } from '../../shared/types.ts';
+import { can } from '../../app/adminAccess.ts';
 
 const CAP = 500;
 const FILTERS: Rec = {
@@ -56,7 +58,7 @@ const Role = ({ u }: { u?: Json }) =>
     <span className="badge b-mu">کاربر</span>
   );
 
-export default function UsersView({ api }: { api?: Json }) {
+export default function UsersView({ api, toast }: { api?: Json; toast?: Toast }) {
   const call = useCall(api);
   const users = useRows(call, '/api/v1/admin/users');
   const stores = useRows(call, '/api/v1/admin/stores');
@@ -241,12 +243,133 @@ export default function UsersView({ api }: { api?: Json }) {
           فقط {CAP.toLocaleString('fa-IR')} کاربر اخیر نمایش داده می‌شود.
         </p>
       )}
-      {sel && <UserDrawer u={sel} stores={owned[sel.id] || []} onClose={() => setSelId(null)} />}
+      {sel && (
+        <UserDrawer
+          u={sel}
+          stores={owned[sel.id] || []}
+          api={api}
+          toast={toast}
+          canAdjust={can(api?.perms as string[] | undefined, 'payments', true)}
+          onClose={() => setSelId(null)}
+        />
+      )}
     </div>
   );
 }
 
-function UserDrawer({ u, stores, onClose }: { u?: Json; stores?: Json; onClose?: Json }) {
+function UserDrawer({
+  u,
+  stores,
+  api,
+  toast,
+  canAdjust,
+  onClose,
+}: {
+  u?: Json;
+  stores?: Json;
+  api?: Json;
+  toast?: Toast;
+  canAdjust: boolean;
+  onClose?: Json;
+}) {
+  const call = useCall(api);
+  const notify = toast || (() => undefined);
+  const [wallet, setWallet] = useState<Json>(null);
+  const [walletState, setWalletState] = useState('loading');
+  const [walletBusy, setWalletBusy] = useState(false);
+
+  const loadWallet = async () => {
+    setWalletState('loading');
+    try {
+      const r = await call(`/api/v1/admin/users/${u.id}/wallet`);
+      if (!r.ok) {
+        setWalletState(r.status === 404 ? 'not-member' : 'error');
+        return;
+      }
+      setWallet(await r.json());
+      setWalletState('ready');
+    } catch {
+      setWalletState('error');
+    }
+  };
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const r = await call(`/api/v1/admin/users/${u.id}/wallet`);
+        if (!alive) return;
+        if (!r.ok) {
+          setWalletState(r.status === 404 ? 'not-member' : 'error');
+          return;
+        }
+        setWallet(await r.json());
+        setWalletState('ready');
+      } catch {
+        if (alive) setWalletState('error');
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [call, u.id]);
+
+  const adjustWallet = async (direction: 1 | -1) => {
+    const raw = await promptDialog('مبلغ را در واحد پول فروشگاه اصلی وارد کنید. فقط عدد مثبت بنویسید.', {
+      title: direction > 0 ? 'شارژ دستی کیف پول' : 'کسر دستی از کیف پول',
+      ok: 'مرحله بعد',
+      help: { slug: 'users', anchor: 'user-drawer' },
+    });
+    if (raw === null) return;
+    const normalised = raw.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٬,\s]/g, '');
+    const amount = Number(normalised);
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      notify('مبلغ باید یک عدد صحیح مثبت باشد.');
+      return;
+    }
+    const reason = await promptDialog('دلیل این تغییر موجودی را وارد کنید.', {
+      title: 'ثبت دلیل عملیات مالی',
+      ok: 'ادامه',
+      help: { slug: 'users', anchor: 'user-drawer' },
+    });
+    if (reason === null) return;
+    const signedAmount = direction * amount;
+    if (
+      !(await confirmDialog(
+        `${money(amount, wallet?.currency)} ${direction > 0 ? 'به کیف پول اضافه' : 'از کیف پول کسر'} شود؟\nدلیل: ${reason}`,
+        {
+          title: 'تأیید عملیات مالی',
+          danger: direction < 0,
+          ok: direction > 0 ? 'شارژ کیف پول' : 'کسر موجودی',
+          help: { slug: 'users', anchor: 'user-drawer' },
+        },
+      ))
+    )
+      return;
+    setWalletBusy(true);
+    try {
+      const idempotencyKey =
+        globalThis.crypto?.randomUUID?.() || `admin-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const r = await call(`/api/v1/admin/users/${u.id}/wallet`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount: signedAmount, reason, idempotency_key: idempotencyKey }),
+      });
+      if (!r.ok) {
+        const body = await r.json().catch(() => null);
+        notify(body?.error?.message || body?.detail || 'تغییر موجودی ناموفق بود.');
+        return;
+      }
+      const result = await r.json();
+      setWallet((current: Json) => ({ ...current, balance: result.balance, currency: result.currency }));
+      notify(direction > 0 ? 'کیف پول با موفقیت شارژ شد.' : 'موجودی کیف پول با موفقیت کسر شد.');
+    } catch {
+      notify('ارتباط با سرور برقرار نشد. وضعیت کیف پول را دوباره بررسی کنید.');
+    } finally {
+      setWalletBusy(false);
+    }
+  };
+
   return (
     <Drawer
       help={{ slug: 'users', anchor: 'user-drawer' }}
@@ -267,6 +390,48 @@ function UserDrawer({ u, stores, onClose }: { u?: Json; stores?: Json; onClose?:
           { label: 'شناسه کاربر', value: u.id, ltr: true, copy: true },
         ]}
       />
+      <section className="card space-y-3 p-4">
+        <h3 className="flex items-center gap-2 text-[13px] font-extrabold">
+          <span className="tile h-8 w-8" style={tint('ok')}>
+            <Wallet size={15} />
+          </span>
+          کیف پول فروشگاه اصلی
+        </h3>
+        {walletState === 'loading' ? <p className="text-xs text-[var(--mu)]">در حال دریافت موجودی…</p> : null}
+        {walletState === 'not-member' ? (
+          <p className="text-xs text-[var(--mu)]">این کاربر مشتری فعال فروشگاه اصلی نیست.</p>
+        ) : null}
+        {walletState === 'error' ? (
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-[var(--mu)]">دریافت موجودی ناموفق بود.</span>
+            <button className="btn btn-g !py-1.5" onClick={loadWallet}>
+              تلاش دوباره
+            </button>
+          </div>
+        ) : null}
+        {walletState === 'ready' ? (
+          <>
+            <div className="rounded-xl bg-[var(--sf2)] px-3 py-3">
+              <span className="block text-[11px] text-[var(--mu)]">موجودی فعلی</span>
+              <strong className="num mt-1 block text-xl">{money(wallet?.balance, wallet?.currency)}</strong>
+            </div>
+            {canAdjust ? (
+              <div className="flex flex-wrap gap-2">
+                <button className="btn btn-p" disabled={walletBusy} onClick={() => adjustWallet(1)}>
+                  <PlusCircle size={15} />
+                  شارژ دستی
+                </button>
+                <button className="btn btn-g" disabled={walletBusy} onClick={() => adjustWallet(-1)}>
+                  <MinusCircle size={15} />
+                  کسر دستی
+                </button>
+              </div>
+            ) : (
+              <p className="text-[11px] text-[var(--mu)]">برای تغییر موجودی، دسترسی نوشتن در بخش مالی لازم است.</p>
+            )}
+          </>
+        ) : null}
+      </section>
       <section className="card p-4">
         <h3 className="mb-3 flex items-center gap-2 text-[13px] font-extrabold">
           <span className="tile h-8 w-8" style={tint('in')}>

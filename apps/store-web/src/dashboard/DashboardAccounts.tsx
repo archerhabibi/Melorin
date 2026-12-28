@@ -77,7 +77,7 @@ function Renew({
   reload?: Json;
   onClose?: Json;
 }) {
-  // The core decides everything (10-day window, package, current price); this card only shows its answer and pays.
+  // Core decides everything (admin-configured grace window, package and current price); this card only shows its answer and pays.
   const [info, setInfo] = useState<Json>(null);
   const [quote, setQuote] = useState<Json>(null);
   const [busy, setBusy] = useState(false);
@@ -212,7 +212,7 @@ function Renew({
   );
 }
 
-// مرجوعی: Core decides (volume account, <= 3 days, <= 5 % used, 3 per day); the card only asks, confirms and shows Core's words.
+// Customer return: Core supplies the live estimate and owns the final disable/read/refund/delete saga.
 function ReturnAccount({
   account,
   coreFetch,
@@ -229,37 +229,99 @@ function ReturnAccount({
   onClose?: Json;
 }) {
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<Json>(null);
   const [rules, setRules] = useState('');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
   useEffect(() => {
-    coreFetch(`/api/v1/stores/${storeId}/vpn-accounts/return-rules`)
-      .then((r: Json) => (r.ok ? r.json() : null))
-      .then((d: Json) => d && setRules(d.text))
-      .catch(() => {});
-  }, [coreFetch, storeId]);
+    let live = true;
+    (async () => {
+      try {
+        const [p, r] = await Promise.all([
+          coreFetch(`/api/v1/stores/${storeId}/vpn-accounts/${account.id}/return-preview`),
+          coreFetch(`/api/v1/stores/${storeId}/vpn-accounts/return-rules`),
+        ]);
+        const policy = r.ok ? await r.json() : null;
+        if (!p.ok) {
+          const d = await p.json().catch(() => ({}));
+          throw new Error(d?.error?.message || 'این اکانت در حال حاضر قابل مرجوعی نیست.');
+        }
+        const estimate = await p.json();
+        if (live) {
+          setPreview(estimate);
+          setRules(policy?.text || '');
+        }
+      } catch (e: Json) {
+        if (live) setError(e?.message || 'بررسی شرایط مرجوعی ناموفق بود.');
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [account.id, coreFetch, storeId]);
   const go = async () => {
+    if (!reason || !preview) return;
     setBusy(true);
     try {
-      const r = await coreFetch(`/api/v1/stores/${storeId}/vpn-accounts/${account.id}/return`, { method: 'POST' });
+      const r = await coreFetch(`/api/v1/stores/${storeId}/vpn-accounts/${account.id}/return`, {
+        method: 'POST',
+        headers: J,
+        body: JSON.stringify({ reason, confirm: true }),
+      });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d?.error?.message || 'مرجوعی انجام نشد');
-      notify?.(d.message || 'اکانت مرجوع شد');
+      notify?.(d.message || 'درخواست مرجوعی ثبت شد');
       onClose();
       reload?.();
     } catch (e: Json) {
       notify?.(e.message || 'مرجوعی انجام نشد');
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   };
   return (
     <div className="mt-2 rounded-xl bg-surface2 p-3 text-xs leading-6" role="alertdialog" aria-label="مرجوعی اکانت">
-      <p className="font-bold text-ink">اکانت «{account.username}» مرجوع شود؟</p>
-      <p className="mt-1 text-muted">
-        اکانت بلافاصله غیرفعال می‌شود و مبلغ پرداختی به کیف پول همین فروشگاه برمی‌گردد. این کار قابل بازگشت نیست.
-      </p>
-      {rules && <p className="mt-1 text-muted">{rules}</p>}
+      <p className="font-bold text-ink">مرجوعی اکانت «{account.username}»</p>
+      {error ? (
+        <p role="alert" className="mt-2 text-danger">{error}</p>
+      ) : !preview ? (
+        <p role="status" className="mt-2 text-muted">در حال بررسی وضعیت پنل و محاسبه مبلغ تقریبی…</p>
+      ) : (
+        <>
+          <div className="mt-3 rounded-xl border border-line bg-surface p-3">
+            <div className="flex justify-between gap-3">
+              <span className="text-muted">مبلغ تقریبی برگشت</span>
+              <b className="text-mint">{fa(preview.estimated_refund)} {preview.currency}</b>
+            </div>
+            <div className="mt-2 flex justify-between gap-3">
+              <span className="text-muted">کسر بابت مصرف</span>
+              <b>{fa(preview.estimated_deduction)} {preview.currency}</b>
+            </div>
+          </div>
+          <p className="mt-2 text-muted">{preview.notice}</p>
+          {rules && <p className="mt-2 text-muted">{rules}</p>}
+          <label className="mt-3 block font-bold text-ink" htmlFor="account-return-reason">دلیل مرجوعی</label>
+          <select
+            id="account-return-reason"
+            className={`${inp} mt-1 w-full`}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          >
+            <option value="">انتخاب کنید…</option>
+            <option value="not_connecting">وصل نشد</option>
+            <option value="slow_speed">سرعت کم</option>
+            <option value="wrong_purchase">اشتباه خرید</option>
+            <option value="other">سایر</option>
+          </select>
+          <p className="mt-2 text-muted">
+            با تأیید، اکانت ابتدا در پنل غیرفعال و مصرف نهایی دوباره بررسی می‌شود. در صورت خطا پیش از استرداد، وضعیت قبلی اکانت
+            بازیابی می‌شود و مبلغی جابه‌جا نخواهد شد.
+          </p>
+        </>
+      )}
       <div className="mt-3 flex gap-2">
-        <button onClick={go} disabled={busy} className="btn-primary flex-1 !py-2 text-xs">
-          {busy ? <Loader2 size={14} className="animate-spin" /> : <Undo2 size={14} />}بله، مرجوع کن
+        <button onClick={go} disabled={busy || !preview || !reason || Boolean(error)} className="btn-primary flex-1 !py-2 text-xs">
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <Undo2 size={14} />}تأیید و ثبت مرجوعی
         </button>
         <button onClick={onClose} disabled={busy} className="btn-soft flex-1 !py-2 text-xs">
           انصراف

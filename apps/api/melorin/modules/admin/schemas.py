@@ -237,3 +237,11 @@ class StoreRename(BaseModel):
     """Rename the main store. The name is the brand customers see (website, e-mails, payment page), so it is the operator's choice."""
 
     name: str = Field(min_length=1, max_length=200)
+
+
+class ReturnPolicyUpdate(BaseModel):
+    max_days: int = Field(ge=1, le=3650)
+    max_usage_percent: int = Field(ge=1, le=100)
+    free_mb: int = Field(ge=0, le=100_000)
+    auto_limit: int = Field(ge=0, le=100)
+    window_days: int = Field(ge=1, le=3650)

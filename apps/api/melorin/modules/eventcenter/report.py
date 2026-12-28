@@ -59,9 +59,9 @@ async def build(session, store_id: uuid.UUID | None, start: dt.datetime, end: dt
     sales_n, sales = await _by_currency(
         session,
         Order.id,
-        Order.total,
+        (Order.total - Order.refunded_total).label("net_total"),
         Order.currency,
-        Order.status == OrderStatus.COMPLETED.value,
+        Order.status.in_((OrderStatus.COMPLETED.value, OrderStatus.PARTIALLY_REFUNDED.value)),
         revenue_only(Order.kind),
         Order.completed_at >= start,
         Order.completed_at < end,

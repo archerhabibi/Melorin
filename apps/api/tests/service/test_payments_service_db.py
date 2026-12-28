@@ -1,109 +1,4 @@
-"""M7.1: payment service against real tables - intent idempotency, callbacks (success, duplicate, tampered),
-review approval, failure and refund. A fake gateway adapter is plugged in through the registry."""
-
-import datetime as dt
-import uuid
-
-import pytest
-from sqlalchemy import func, select
-
-from _db import make_store, make_user, open_session
-from melorin.core import events
-from melorin.core.errors import AppError
-from melorin.modules.payments import service as payments
-from melorin.modules.payments.adapters import registry
-from melorin.modules.payments.adapters.base import (
-    CallbackResult,
-    IntentResult,
-    RefundResult,
-)
-from melorin.kernel.models.payments import Payment, PaymentAttempt
-from melorin.kernel.models.stores import StorePaymentConfiguration
-from melorin.kernel.models.system import AuditEvent, FeatureFlag, FileObject, OutboxEvent
-from melorin.modules.wallet import service as wallet
-from melorin.kernel.models.wallet import LedgerTransaction
-
-
-class FakeGateway:
-    name = "fake_gw"
-    requires_review = False
-
-    def __init__(self):
-        self.refunds = 0
-        self.fail_refund = False
-        self.refund_unsupported = False
-        self.intents = 0
-
-    async def create_payment_intent(self, payment, *, callback_url, settings):
-        self.intents += 1
-        return IntentResult(
-            instructions={"type": "redirect", "url": callback_url},
-            external_ref=f"AUTH-{payment.id.hex[:8]}",
-        )
-
-    async def verify_callback(self, params, payment, *, settings):
-        ok = params.get("Status") == "OK" and params.get("Authority") == payment.external_ref
-        return CallbackResult(str(payment.id), params.get("Authority"), ok, dict(params))
-
-    async def query_payment_status(self, payment, *, settings):
-        return payment.status
-
-    async def refund(self, payment, *, settings):
-        if self.refund_unsupported:
-            raise NotImplementedError("no automatic refund")
-        if self.fail_refund:
-            raise RuntimeError("gateway down")
-        self.refunds += 1
-        return RefundResult(external_ref="RF-1", status="succeeded", raw={"ok": True})
-
-    def normalize_status(self, raw):
-        return raw
-
-
-@pytest.fixture
-def gateway(monkeypatch):
-    gw = FakeGateway()
-    monkeypatch.setitem(registry._ADAPTERS, gw.name, gw)
-    return gw
-
-
-async def _setup(s, *, enabled=True, public=None):
-    store = await make_store(s)
-    user = await make_user(s)
-    s.add(
-        StorePaymentConfiguration(
-            store_id=store.id,
-            provider="fake_gw",
-            is_enabled=enabled,
-            public_config=public or {},
-        )
-    )
-    await s.flush()
-    return store, user
-
-
-async def _intent(s, store, user, *, amount=5_000, key="idem-1", provider="fake_gw"):
-    return await payments.create_intent(
-        s,
-        user=user,
-        store=store,
-        amount=amount,
-        provider=provider,
-        idempotency_key=key,
-        callback_base="https://shop.test",
-    )
-
-
-async def _balance(s, user, store):
-    return (await wallet.get_wallet(s, user.id, store.id)).balance
-
-
-async def test_create_intent_persists_pending_payment_with_external_ref_and_callback_url(
-    gateway,
-):
-    async with open_session() as s:
-        store, user = await _setup(s)
-        p, instructions = await _intent(s, store, user)
+, user)
         assert p.status == "pending" and p.amount == 5_000 and p.currency == "IRT"
         assert p.external_ref.startswith("AUTH-")
         assert instructions["url"] == f"https://shop.test/api/v1/payments/callbacks/fake_gw?pid={p.id}"
@@ -907,3 +802,50 @@ async def test_finalize_is_idempotent_for_the_ledger(gateway):
         await payments.finalize_refund(s, p.id)
         count = await s.scalar(select(func.count()).select_from(LedgerTransaction).where(LedgerTransaction.payment_id == p.id))
         assert count == 2 and await _balance(s, user, store) == 0
+
+
+async def test_purchase_intent_survives_topup_creation_and_approval_adds_resume_button(gateway):
+    async with open_session() as s:
+        store, user = await _setup(s)
+        intent = {
+            "kind": "purchase",
+            "product_id": str(uuid.uuid4()),
+            "bundle_id": str(uuid.uuid4()),
+            "selected_destination_id": str(uuid.uuid4()),
+            "account_name": "my-vpn-user",
+            "coupon_code": "WELCOME",
+        }
+        p, _ = await payments.create_intent(
+            s, user=user, store=store, amount=5_000, provider="fake_gw",
+            idempotency_key="purchase-intent-topup-1", callback_base="https://shop.test", purchase_intent=intent
+        )
+        pid = p.id
+        assert (p.meta or {}).get("purchase_intent") == intent
+        assert (p.meta or {}).get("purchase_intent_expires_at")
+        await payments.mark_succeeded(s, pid, actor_id=user.id, actor_type="admin")
+        row = await s.scalar(select(Payment).where(Payment.id == pid))
+        assert row.status == "succeeded" and row.meta["purchase_intent"] == intent
+        notice = await s.scalar(select(OutboxEvent).where(OutboxEvent.topic == events.NOTIFY))
+        assert notice is not None
+        assert notice.payload["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == f"resume:{pid}"
+
+
+async def test_topup_idempotency_key_cannot_be_reused_for_another_purchase_intent(gateway):
+    async with open_session() as s:
+        store, user = await _setup(s)
+        first = {
+            "kind": "purchase", "product_id": str(uuid.uuid4()), "bundle_id": None,
+            "selected_destination_id": None, "account_name": None, "coupon_code": None,
+            "vpn_account_id": None, "renewal_mode": "replace",
+        }
+        await payments.create_intent(
+            s, user=user, store=store, amount=5_000, provider="fake_gw",
+            idempotency_key="purchase-intent-topup-2", callback_base="https://shop.test", purchase_intent=first
+        )
+        with pytest.raises(AppError) as exc:
+            await payments.create_intent(
+                s, user=user, store=store, amount=5_000, provider="fake_gw",
+                idempotency_key="purchase-intent-topup-2", callback_base="https://shop.test",
+                purchase_intent={**first, "product_id": str(uuid.uuid4())}
+            )
+        assert exc.value.code == "IDEMPOTENCY_KEY_REUSE"

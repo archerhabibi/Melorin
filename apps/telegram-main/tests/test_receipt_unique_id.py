@@ -70,3 +70,17 @@ async def test_document_receipt_sends_its_file_unique_id(runner):
 async def test_missing_unique_id_sends_no_form_field(runner):
     await runner.on_file(ctx(), {"chat": {"id": 42}, "photo": [{"file_id": "b"}]})
     assert runner.api_calls[0][2]["data"] is None
+
+
+@pytest.mark.asyncio
+async def test_receipt_upload_preserves_pending_purchase_flow(runner):
+    runner._set_state(42, {
+        "receipt_payment": "pay-1",
+        "flow": {"bundle": "bundle-1", "name": "vpn_user"},
+        "purchase_intent": {"kind": "purchase", "product_id": "product-1"},
+    })
+    msg = {"chat": {"id": 42}, "photo": [{"file_id": "b", "file_unique_id": "u-big"}]}
+    await runner.on_file(ctx(), msg)
+    assert runner.state["42"]["flow"] == {"bundle": "bundle-1", "name": "vpn_user"}
+    assert runner.state["42"]["purchase_intent"] == {"kind": "purchase", "product_id": "product-1"}
+    assert "receipt_payment" not in runner.state["42"]

@@ -5,5 +5,6 @@ accepted so a panel is never allowed to auto-delete an account earlier. Keeping 
 read it without importing the account-lifecycle module (see the ``panelops`` import contract in ``pyproject.toml``).
 """
 
+# Default only; the live value is admin-editable via SystemSetting ``renewal.grace_days``.
 # An account can be renewed until this many days after its expiry date; after that a new account must be bought.
-GRACE_DAYS = 10
+GRACE_DAYS = 30

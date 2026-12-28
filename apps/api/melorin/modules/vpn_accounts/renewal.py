@@ -3,7 +3,7 @@
 Rules (business):
 
 * Only an account that exists, belongs to the buyer in this store, is not a test account and is not revoked/archived
-  can be renewed, and only until ``GRACE_DAYS`` (10) days after its expiry date. After that a new account must be bought.
+  can be renewed, and only until the configured grace period (30 days by default) after its expiry date. After that a new account must be bought.
 * A renewal behaves exactly like the package the account was created from: after it the account shows the package's
   own time and volume (``now + duration_days`` and ``traffic_gb`` of unused volume). Nothing is added to what was
   left; the traffic counter starts again from zero. Because the result is absolute, a retried renewal is idempotent.
@@ -20,11 +20,13 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from melorin.core import settings_store
 from melorin.core.db import utcnow
 from melorin.core.errors import AppError
 from melorin.domain.order_state import OrderStatus, VpnStatus
 from melorin.domain.renewal_policy import GRACE_DAYS
 from melorin.domain.timeutil import aware as _aware
+from melorin.kernel.models.vpn import AccountReturn
 
 GIB = 1024**3
 
@@ -45,11 +47,12 @@ class Eligibility:
             raise AppError(self.code or "ACCOUNT_NOT_RENEWABLE", self.message or "این اکانت قابل تمدید نیست.", 409)
 
 
-def eligibility(account, *, now: dt.datetime | None = None) -> Eligibility:
+def eligibility(account, *, now: dt.datetime | None = None, grace_days: int = GRACE_DAYS) -> Eligibility:
     """Pure rule: may ``account`` be renewed right now? (Ownership/store checks belong to the caller.)"""
     now = _aware(now) or utcnow()
+    grace_days = max(1, min(3650, int(grace_days)))
     expires = _aware(account.sold_expires_at)  # R9: the renewal window runs on what Melorin sold
-    until = expires + dt.timedelta(days=GRACE_DAYS) if expires else None
+    until = expires + dt.timedelta(days=grace_days) if expires else None
     if account.is_test:
         return Eligibility(False, "ACCOUNT_NOT_RENEWABLE", "اکانت تست قابل تمدید نیست.", until)
     if account.status in _NOT_RENEWABLE_STATUSES or getattr(account, "archived_at", None) is not None:
@@ -58,7 +61,7 @@ def eligibility(account, *, now: dt.datetime | None = None) -> Eligibility:
         return Eligibility(
             False,
             "RENEWAL_WINDOW_PASSED",
-            f"مهلت تمدید این اکانت ({GRACE_DAYS} روز پس از انقضا) تمام شده است؛ لطفاً اکانت جدید تهیه کنید.",
+            f"مهلت تمدید این اکانت ({grace_days} روز پس از انقضا) تمام شده است؛ لطفاً اکانت جدید تهیه کنید.",
             until,
         )
     if not (account.panel_id and account.destination_id):
@@ -95,18 +98,39 @@ async def has_open_renewal(session: AsyncSession, account_id: uuid.UUID) -> bool
     ) is not None
 
 
-async def check_renewable(session: AsyncSession, account, *, user_id, store_id, now: dt.datetime | None = None) -> Eligibility:
+async def configured_grace_days(session: AsyncSession) -> int:
+    """Current admin-configured grace window, with a safe 30-day fallback."""
+    value = await settings_store.get(session, "renewal.grace_days")
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 3650:
+        return GRACE_DAYS
+    return value
+
+
+async def check_renewable(
+    session: AsyncSession, account, *, user_id, store_id, now: dt.datetime | None = None, grace_days: int | None = None
+) -> Eligibility:
     """Everything the core checks before it takes money for a renewal. Raises ``AppError`` (409) with a Persian message."""
     if account is None or account.user_id != user_id or account.store_id != store_id:
         raise AppError("ACCOUNT_NOT_RENEWABLE", "این اکانت قابل تمدید نیست.", 409)
-    state = eligibility(account, now=now)
+    grace_days = await configured_grace_days(session) if grace_days is None else grace_days
+    state = eligibility(account, now=now, grace_days=grace_days)
     state.raise_if_not_ok()
+    pending_return = await session.scalar(
+        select(AccountReturn.id)
+        .where(
+            AccountReturn.vpn_account_id == account.id,
+            AccountReturn.status.in_(("requested", "disabling", "pending_admin", "refunding", "restoring", "restore_failed")),
+        )
+        .limit(1)
+    )
+    if pending_return:
+        raise AppError("ACCOUNT_RETURN_PENDING", "تا پایان بررسی درخواست مرجوعی، تمدید این اکانت امکان‌پذیر نیست.", 409)
     if await has_open_renewal(session, account.id):
         raise AppError("RENEWAL_IN_PROGRESS", "یک تمدید برای این اکانت در حال انجام است؛ چند لحظه بعد دوباره بررسی کنید.", 409)
     return state
 
 
-def describe(account, product, *, now: dt.datetime | None = None) -> dict:
+def describe(account, product, *, now: dt.datetime | None = None, grace_days: int = GRACE_DAYS) -> dict:
     """The promise shown on every channel before payment: what the account will be after renewal."""
     now = _aware(now) or utcnow()
     t = target(product, now=now)
@@ -118,7 +142,7 @@ def describe(account, product, *, now: dt.datetime | None = None) -> dict:
         "traffic_gb": t.traffic_gb,  # 0 = unlimited
         "current_expires_at": expires,
         "remaining_days_replaced": left,  # days still left now: the renewal restarts the package, it does not add to them
-        "renew_until": eligibility(account, now=now).renew_until,
+        "renew_until": eligibility(account, now=now, grace_days=grace_days).renew_until,
     }
 
 

@@ -31,6 +31,25 @@ async def _refund(
         return
     if order.status not in REFUNDABLE:
         raise AppError("INVALID_ORDER_STATE", "این سفارش قابل استرداد نیست.", 409)
+    acc = (
+        await session.get(VpnAccount, order.vpn_account_id)
+        if order.vpn_account_id
+        else await session.scalar(select(VpnAccount).where(VpnAccount.order_id == order.id))
+    )
+    if acc and order.kind == "purchase":
+        active_renewal = await session.scalar(
+            select(Order.id)
+            .where(
+                Order.vpn_account_id == acc.id,
+                Order.kind == "renewal",
+                Order.status.not_in((S.CANCELLED, S.REFUNDED, S.PAYMENT_FAILED)),
+            )
+            .limit(1)
+        )
+        if active_renewal:
+            raise AppError(
+                "ACCOUNT_HAS_UNREFUNDED_RENEWAL", "ابتدا باید سفارش تمدید این اکانت مسترد شود؛ سپس استرداد خرید اولیه امکان‌پذیر است.", 409
+            )
     await transition(session, order, S.REFUND_PENDING, reason=reason, actor_id=actor_id)
     tx = await wallet.find_tx(session, f"order:{order.id}:payment")
     if tx:
@@ -54,12 +73,9 @@ async def _refund(
         )
     await catalog.release_redemption(session, order.id)
     await allocation.release_place(session, order.id)
+    order.refunded_total = int(order.total or 0)
+    order.reseller_cost_refunded = int(order.reseller_cost or 0)
     await transition(session, order, S.REFUNDED, reason=reason, actor_id=actor_id)
-    acc = (
-        await session.get(VpnAccount, order.vpn_account_id)
-        if order.vpn_account_id
-        else await session.scalar(select(VpnAccount).where(VpnAccount.order_id == order.id))
-    )
     if acc and acc.status not in (VpnStatus.REVOKED, VpnStatus.ARCHIVED):
         if order.kind == "renewal" and (order.pricing_snapshot or {}).get("renewal_before"):
             await events.emit(

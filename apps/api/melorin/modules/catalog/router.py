@@ -218,10 +218,13 @@ async def renewal_info(account_id: uuid.UUID, ctx: StoreCtx, session: Session):
     """Everything a channel needs to offer a renewal: may it be renewed, with which package, at what price, and what the
     account will be afterwards. Same core rules as the order itself, so the offer never promises what checkout refuses."""
     account = await _owned_account(session, ctx, account_id)
+    grace_days = await renewal.configured_grace_days(session)
     try:
-        state = await renewal.check_renewable(session, account, user_id=ctx.user.id, store_id=ctx.store.id)
+        state = await renewal.check_renewable(session, account, user_id=ctx.user.id, store_id=ctx.store.id, grace_days=grace_days)
     except AppError as e:
-        return RenewalOut(renewable=False, code=e.code, message=e.message, renew_until=renewal.eligibility(account).renew_until)
+        return RenewalOut(
+            renewable=False, code=e.code, message=e.message, renew_until=renewal.eligibility(account, grace_days=grace_days).renew_until
+        )
     offers = await allocation.renewal_offers(session, ctx.store, account)
     if not offers:
         return RenewalOut(
@@ -231,7 +234,7 @@ async def renewal_info(account_id: uuid.UUID, ctx: StoreCtx, session: Session):
             renew_until=state.renew_until,
         )
     product, price = offers[0]
-    after = RenewalAfter(**renewal.describe(account, product))
+    after = RenewalAfter(**renewal.describe(account, product, grace_days=grace_days))
     modes = [RenewalModeOut(mode=plans.REPLACE, available=True, replace_after=after)]
     check = await plans.check_queueable(session, account, product)
     modes.append(
@@ -256,7 +259,8 @@ async def renewal_info(account_id: uuid.UUID, ctx: StoreCtx, session: Session):
 async def renewal_packages(account_id: uuid.UUID, ctx: StoreCtx, session: Session):
     """Kept for older clients: a renewal offers exactly one package (the account's own) at its current price."""
     account = await _owned_account(session, ctx, account_id)
-    if not renewal.eligibility(account).ok:
+    grace_days = await renewal.configured_grace_days(session)
+    if not renewal.eligibility(account, grace_days=grace_days).ok:
         return []
     return await _items(session, list(await allocation.renewal_offers(session, ctx.store, account)), ctx.store.currency)
 
@@ -331,13 +335,17 @@ async def checkout_quote(body: QuoteRequest, ctx: StoreCtx, session: Session):
         if body.renewal_mode == plans.QUEUE:
             after_queue = QueueAfter(**plans.describe_queue(owned, product))
         else:
-            after = RenewalAfter(**renewal.describe(owned, product))
+            grace_days = await renewal.configured_grace_days(session)
+            after = RenewalAfter(**renewal.describe(owned, product, grace_days=grace_days))
     await session.commit()
     funds = pricing.project_wallet(w.balance, q.total)
     return QuoteWalletOut(
         renewal=after,
         renewal_queue=after_queue,
         product_id=product.id,
+        product_name=product.name,
+        duration_days=product.duration_days,
+        traffic_gb=product.traffic_gb,
         unit_price=q.unit_price,
         discount=q.discount,
         total=q.total,

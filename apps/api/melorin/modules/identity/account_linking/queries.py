@@ -131,6 +131,8 @@ async def orders(session: AsyncSession, person_id: uuid.UUID, limit: int = 50, o
             "store_id": o.store_id,
             "status": o.status,
             "total": o.total,
+            "refunded_total": o.refunded_total,
+            "net_total": max(0, o.total - o.refunded_total),
             "currency": o.currency,
             "created_at": o.created_at,
         }

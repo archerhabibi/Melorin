@@ -99,6 +99,7 @@ function mockFetch(extra = {}) {
     const path = String(url).replace(/^https?:\/\/[^/]+/, '');
     calls.push([o.method || 'GET', path, o.body]);
     if (extra[path.split('?')[0]]) return extra[path.split('?')[0]](path, o);
+    if (/^\/api\/v1\/admin\/users\/[^/]+\/wallet$/.test(path)) return json({ balance: 125000, currency: 'IRT' });
     if (path.startsWith('/api/v1/admin/users')) return json(USERS);
     if (path.startsWith('/api/v1/admin/stores')) return json(STORES);
     if (path.startsWith('/api/v1/admin/orders') && (o.method || 'GET') === 'GET') return json(ORDERS);
@@ -259,6 +260,8 @@ describe('users screen', () => {
     await userEvent.click(screen.getByText('sara@example.com'));
     const dlg = await screen.findByRole('dialog');
     expect(within(dlg).getByText('نماینده الف')).toBeInTheDocument();
+    expect(within(dlg).getByText('کیف پول فروشگاه اصلی')).toBeInTheDocument();
+    expect(within(dlg).getByText('موجودی فعلی')).toBeInTheDocument();
   });
 });
 

@@ -272,3 +272,13 @@ def test_customer_identity_is_a_customers_screen_support_writes_finance_reads():
     assert area == "customers" and not write
     assert aa.allows([aa.SUPPORT], area, write=True)
     assert aa.allows([aa.FINANCE], area) and not aa.allows([aa.FINANCE], area, write=True)
+
+
+def test_main_store_manual_wallet_adjustment_requires_finance_write():
+    for method in ("GET", "POST"):
+        area, write = aa.area_for("/api/v1/admin/users/00000000-0000-0000-0000-000000000001/wallet", method)
+        assert area == "payments"
+        assert aa.allows([aa.FINANCE], area, write=write)
+        assert aa.allows([aa.OWNER], area, write=write)
+        assert aa.allows([aa.SUPPORT], area, write=write) is (method == "GET")
+        assert aa.allows([aa.VIEWER], area, write=write) is (method == "GET")

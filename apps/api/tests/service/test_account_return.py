@@ -1,224 +1,250 @@
-"""A1: customer account return (مرجوعی). Volume accounts only; <= 3 days since purchase; <= 5 % of the volume used;
-max 3 returns per customer per day; unlimited accounts are not returnable; store isolation; the money goes back to the wallet."""
-
 import datetime as dt
-import types
+import uuid
 
 import pytest
-from fastapi import Response
+from sqlalchemy import select
 
 from _db import make_order, make_product, make_store, make_user, open_session
-from melorin.core.deps import StoreContext
-from melorin.core.errors import AppError
+from melorin.core.db import utcnow
 from melorin.core.scope import StoreScope
+from melorin.domain.order_state import OrderStatus, VpnStatus
+from melorin.kernel.models.loyalty import LoyaltyAccount, LoyaltyTransaction
 from melorin.kernel.models.vpn import AccountReturn, Panel, VpnAccount
-from melorin.modules.orders import service as orders
 from melorin.modules.orders.service import account_return
-from melorin.modules.vpn_accounts import live, reconcile
-from melorin.modules.vpn_accounts import router as vpn_router
+from melorin.modules.panel_integrations.adapters.base import AccountSpec
+from melorin.modules.panel_integrations.adapters.mock import MockPanelAdapter
+from melorin.modules.vpn_accounts import returns
 from melorin.modules.wallet import service as wallet
-from test_pasarguard_service_db import FakePanel, remote
 
-GIB = 1024**3
-NOW = dt.datetime.now(dt.UTC)
-
-# Mediator rule: usage is the panel's, so an account that "has used X" is a panel user that reports X.
-PANEL = FakePanel()
+GB = 1024**3
+MB = 1024**2
 
 
-@pytest.fixture(autouse=True)
-def _panel(monkeypatch):
-    PANEL.users.clear()
-    monkeypatch.setattr(live, "build_adapter", lambda panel: PANEL)
-    monkeypatch.setattr(live, "seed_adapter", lambda adapter, account: adapter)
-    monkeypatch.setattr(reconcile, "build_adapter", lambda panel: PANEL)
-    monkeypatch.setattr(reconcile, "seed_adapter", lambda adapter, account: adapter)
-    live.clear_cache()
-
-
-async def _fund(s, user, store, amount):
-    w = await wallet.get_wallet(s, user.id, store.id, currency="IRT", kind="customer")
-    await wallet.post(
-        s,
-        kind="topup",
-        key=f"fund:{w.id}:{amount}:{__import__('uuid').uuid4().hex}",
-        currency="IRT",
-        postings=[wallet.Posting(-amount, account="gateway:test:clearing"), wallet.Posting(amount, wallet=w)],
+async def _account_world(s, *, used=2 * GB, total=750_000, user=None, store=None):
+    user = user or await make_user(s)
+    store = store or await make_store(s)
+    product = await make_product(s, price=total)
+    order = await make_order(s, user=user, store=store, product=product, total=total, status=OrderStatus.COMPLETED.value)
+    order.paid_at = utcnow()
+    panel = Panel(
+        name=f"return-panel-{uuid.uuid4().hex[:8]}",
+        kind="mock",
+        base_url="http://mock.panel",
+        config={},
+        is_enabled=True,
+        health_status="healthy",
     )
-    return w
-
-
-async def _bought(s, user, store, product, *, limit=10 * GIB, used=0, age_days=0, name=None, is_test=False):
-    """A completed wallet purchase with its account: the customer paid 2 000 out of a 5 000 wallet."""
-    w = await wallet.get_wallet(s, user.id, store.id, currency="IRT", kind="customer")
-    if w.balance < 2_000:
-        w = await _fund(s, user, store, 5_000)
-    order = await make_order(s, user=user, store=store, product=product, total=2_000, status="pending", on_sale=True)
-    await orders.pay_with_wallet(s, order, store)
-    order.status, order.kind = "completed", "purchase"
-    order.paid_at = NOW - dt.timedelta(days=age_days)
-    panel_id = None
-    if used:
-        panel = Panel(name=f"pg_{order.number}", kind="mock", base_url="http://pg", is_enabled=True)
-        s.add(panel)
-        await s.flush()
-        panel_id = panel.id
-    username = name or f"acc_{order.number}"
-    if used:
-        PANEL.users[username] = remote(username, used=used, limit=limit)
-    acc = VpnAccount(
-        delivery_snapshot={"links": []},
+    s.add(panel)
+    await s.flush()
+    username = f"return_{uuid.uuid4().hex[:10]}"
+    account = VpnAccount(
         username=username,
-        panel_id=panel_id,
         user_id=user.id,
         store_id=store.id,
         order_id=order.id,
         product_id=product.id,
-        status="active",
-        is_test=is_test,
-        sold_expires_at=NOW + dt.timedelta(days=20),
-        sold_traffic_bytes=limit,
+        panel_id=panel.id,
+        status=VpnStatus.ACTIVE,
+        is_test=False,
+        sold_traffic_bytes=50 * GB,
+        sold_expires_at=utcnow() + dt.timedelta(days=30),
     )
-    s.add(acc)
+    s.add(account)
     await s.flush()
-    order.vpn_account_id = acc.id
-    await s.commit()
-    return acc, order, w
+    order.vpn_account_id = account.id
+    adapter = MockPanelAdapter(panel.base_url, panel.config or {})
+    remote = await adapter.create_account(AccountSpec(username, account.sold_expires_at, account.sold_traffic_bytes))
+    remote.traffic_used_bytes = used
+    return user, store, product, order, panel, account, remote, StoreScope(store.id, user.id)
 
 
-def _scope(store, user):
-    return StoreScope(store_id=store.id, user_id=user.id)
+def _allow_mock(monkeypatch):
+    monkeypatch.setattr(
+        account_return,
+        "build_adapter",
+        lambda panel: MockPanelAdapter(panel.base_url, panel.config or {}),
+    )
 
 
-async def _world(s):
-    store, user, product = await make_store(s), await make_user(s), await make_product(s)
-    return types.SimpleNamespace(store=store, user=user, product=product, scope=_scope(store, user))
+async def _seed_order_payment(s, user, store, order):
+    customer = await wallet.get_wallet(s, user.id, store.id)
+    await wallet.post(
+        s,
+        kind="topup",
+        key=f"seed:topup:{order.id}",
+        currency=store.currency,
+        store_id=store.id,
+        postings=[
+            wallet.Posting(-int(order.total), account=wallet.acc_store_topup(store.id, "manual_card")),
+            wallet.Posting(int(order.total), wallet=customer),
+        ],
+    )
+    await wallet.post(
+        s,
+        kind="order_payment",
+        key=f"order:{order.id}:payment",
+        currency=store.currency,
+        store_id=store.id,
+        order_id=order.id,
+        postings=[
+            wallet.Posting(-int(order.total), wallet=customer, min_balance=0),
+            wallet.Posting(int(order.total), account=wallet.acc_revenue(store.id)),
+        ],
+    )
+    return customer
 
 
-async def test_returnable_account_is_refunded_to_the_wallet_and_revoked():
+def test_refund_formula_matches_200_mb_allowance_example():
+    deduction, refund = returns.calculate_refund(paid_amount=750_000, used_bytes=2 * GB, limit_bytes=50 * GB, free_bytes=200 * MB)
+    assert deduction == 27_070
+    assert refund == 722_930
+    assert returns.calculate_refund(paid_amount=750_000, used_bytes=100 * MB, limit_bytes=50 * GB, free_bytes=200 * MB) == (0, 750_000)
+
+
+@pytest.mark.asyncio
+async def test_return_is_partially_refunded_once_and_account_is_removed_after_financial_commit(monkeypatch):
+    _allow_mock(monkeypatch)
     async with open_session() as s:
-        w = await _world(s)
-        acc, order, wal = await _bought(s, w.user, w.store, w.product, used=int(0.04 * 10 * GIB), age_days=2)
-        assert wal.balance == 3_000
-        res = await account_return.return_account(s, w.scope, acc.id)
-        assert res["ok"] and res["refunded"] == 2_000
-        await s.refresh(wal)
-        assert wal.balance == 5_000 and order.status == "refunded"
-        row = await s.scalar(__import__("sqlalchemy").select(AccountReturn))
-        assert row.order_id == order.id and row.amount == 2_000 and row.user_id == w.user.id
+        user, store, _product, order, _panel, account, remote, scope = await _account_world(s)
+        customer = await _seed_order_payment(s, user, store, order)
+        row = await account_return.request_return(s, scope, account.id, reason="not_connecting", confirm=True)
+        assert row.status == "refunding"
+        assert row.amount == 722_930
+        assert row.deducted_amount == 27_070
+        assert account.status == VpnStatus.SUSPENDED
+        assert remote.status == "disabled"
+        assert order.status == OrderStatus.PARTIALLY_REFUNDED
+        assert order.refunded_total == 722_930
+        await s.refresh(customer)
+        assert customer.balance == 722_930
+        audit = await wallet.ledger_audit(s)
+        assert audit["ok"] is True
 
+        # A duplicate tap returns the same return row; it cannot reverse the same payment twice.
+        duplicate = await account_return.request_return(s, scope, account.id, reason="other", confirm=True)
+        assert duplicate.id == row.id
+        await s.refresh(customer)
+        assert customer.balance == 722_930
 
-@pytest.mark.parametrize(
-    "kw,code",
-    [
-        ({"limit": 0}, "RETURN_UNLIMITED"),
-        ({"used": int(0.06 * 10 * GIB)}, "RETURN_TOO_MUCH_USED"),
-        ({"age_days": 4}, "RETURN_TOO_OLD"),
-        ({"is_test": True}, "ACCOUNT_NOT_RETURNABLE"),
-    ],
-)
-async def test_rules_refuse_with_core_words_and_change_nothing(kw, code):
-    async with open_session() as s:
-        w = await _world(s)
-        acc, order, wal = await _bought(s, w.user, w.store, w.product, **kw)
-        with pytest.raises(AppError) as exc:
-            await account_return.return_account(s, w.scope, acc.id)
-        assert exc.value.code == code and exc.value.status == 409
-        await s.refresh(wal)
-        assert wal.balance == 3_000 and order.status == "completed"
-
-
-async def test_exactly_five_percent_and_exactly_three_days_are_still_returnable():
-    async with open_session() as s:
-        w = await _world(s)
-        acc, *_ = await _bought(s, w.user, w.store, w.product, used=GIB // 2, age_days=2)  # 0.5 GiB of 10 GiB = 5 %
-        assert (await account_return.return_account(s, w.scope, acc.id))["ok"]
-
-
-async def test_a_renewed_account_cannot_be_returned():
-    async with open_session() as s:
-        w = await _world(s)
-        acc, *_ = await _bought(s, w.user, w.store, w.product)
-        ren = await make_order(s, user=w.user, store=w.store, product=w.product, status="completed")
-        ren.kind, ren.vpn_account_id = "renewal", acc.id
+        completed = await account_return.finalize_return(s, row.id)
         await s.commit()
-        with pytest.raises(AppError) as exc:
-            await account_return.return_account(s, w.scope, acc.id)
-        assert exc.value.code == "RETURN_RENEWED"
+        assert completed.status == "refunded"
+        assert account.status == VpnStatus.REVOKED
+        assert await MockPanelAdapter("http://mock.panel").get_account(account.username) is None
 
 
-async def test_at_most_three_returns_per_day_and_the_fourth_is_refused():
+@pytest.mark.asyncio
+async def test_third_return_waits_for_admin_and_rejection_restores_original_panel_state_without_money_move(monkeypatch):
+    _allow_mock(monkeypatch)
     async with open_session() as s:
-        w = await _world(s)
-        accs = [(await _bought(s, w.user, w.store, w.product))[0] for _ in range(4)]
-        for a in accs[:3]:
-            assert (await account_return.return_account(s, w.scope, a.id))["ok"]
-        with pytest.raises(AppError) as exc:
-            await account_return.return_account(s, w.scope, accs[3].id)
-        assert exc.value.code == "RETURN_DAILY_LIMIT"
-        # yesterday's returns no longer count
-        for r in (await s.scalars(__import__("sqlalchemy").select(AccountReturn))).all():
-            r.created_at = NOW - dt.timedelta(days=2)
+        user, store, _product, order, _panel, account, remote, scope = await _account_world(s, used=100 * MB, total=100_000)
+        # Two successful returns in the rolling 30-day window consume the automatic allowance.
+        for _ in range(2):
+            prior_user, prior_store, prior_product, prior_order, _p, prior_account, _remote, _scope = await _account_world(
+                s, used=100 * MB, total=100_000, user=user, store=store
+            )
+            prior_account.status = VpnStatus.REVOKED
+            prior_order.status = OrderStatus.REFUNDED
+            s.add(
+                AccountReturn(
+                    user_id=prior_user.id,
+                    store_id=prior_store.id,
+                    order_id=prior_order.id,
+                    vpn_account_id=prior_account.id,
+                    status="refunded",
+                    requested_at=utcnow(),
+                    amount=100_000,
+                    deducted_amount=0,
+                    used_bytes=100 * MB,
+                    limit_bytes=50 * GB,
+                )
+            )
+        await s.flush()
+        admin = await make_user(s, super_admin=True)
+
+        pending = await account_return.request_return(s, scope, account.id, reason="slow_speed", confirm=True)
+        assert pending.status == "pending_admin"
+        assert pending.automatic is False
+        assert account.status == VpnStatus.SUSPENDED
+        assert remote.status == "disabled"
+        assert pending.amount == 100_000
+
+        rejected = await account_return.reject_return(s, pending.id, admin, "بررسی فنی نشان داد سرویس سالم است")
         await s.commit()
-        assert (await account_return.return_account(s, w.scope, accs[3].id))["ok"]
+        assert rejected.status == "rejected"
+        assert account.status == VpnStatus.ACTIVE
+        assert remote.status == "active"
+        assert rejected.amount == 100_000  # estimate only; no refund transaction was posted
+        assert await wallet.find_tx(s, f"order:{order.id}:payment") is None
 
 
-async def test_returning_twice_is_refused_and_pays_once():
+@pytest.mark.asyncio
+async def test_recent_return_count_uses_requested_at_and_excludes_failed_or_rejected_requests():
     async with open_session() as s:
-        w = await _world(s)
-        acc, order, wal = await _bought(s, w.user, w.store, w.product)
-        await account_return.return_account(s, w.scope, acc.id)
-        with pytest.raises(AppError):
-            await account_return.return_account(s, w.scope, acc.id)
-        await s.refresh(wal)
-        assert wal.balance == 5_000
+        user, store, _product, _order, _panel, account, _remote, _scope = await _account_world(s)
+        for status in ("refunded", "pending_admin", "restore_failed", "failed", "rejected"):
+            other_user, other_store, other_product, other_order, _p, other_account, _r, _sc = await _account_world(
+                s, user=user, store=store, total=1_000
+            )
+            s.add(
+                AccountReturn(
+                    user_id=other_user.id,
+                    store_id=other_store.id,
+                    order_id=other_order.id,
+                    vpn_account_id=other_account.id,
+                    status=status,
+                    requested_at=utcnow(),
+                    amount=1_000,
+                    deducted_amount=0,
+                )
+            )
+        await s.flush()
+        policy = await returns.configured_policy(s)
+        count = await returns.recent_return_count(s, user.id, store.id, now=utcnow(), policy=policy)
+        assert count == 3
 
 
-async def test_other_store_or_other_customer_account_is_404_and_untouched():
+@pytest.mark.asyncio
+async def test_customer_return_fully_reverses_points_with_future_earning_clawback():
+    from melorin.modules.loyalty.earning import _earn, on_order_returned
+
     async with open_session() as s:
-        w = await _world(s)
-        other_store, other_user = await make_store(s), await make_user(s)
-        mine_elsewhere, o1, w1 = await _bought(s, w.user, other_store, w.product)
-        theirs, o2, w2 = await _bought(s, other_user, w.store, w.product)
-        for acc in (mine_elsewhere, theirs):
-            with pytest.raises(AppError) as exc:
-                await account_return.return_account(s, w.scope, acc.id)
-            assert exc.value.status == 404
-        assert o1.status == "completed" and o2.status == "completed"
-
-
-async def test_listing_marks_can_return_and_explains_why_not():
-    async with open_session() as s:
-        w = await _world(s)
-        ok, *_ = await _bought(s, w.user, w.store, w.product, name="ok_one")
-        unl, *_ = await _bought(s, w.user, w.store, w.product, limit=0, name="unlimited_one")
-        ctx = StoreContext(store=w.store, user=w.user, membership=None)
-        rows = await vpn_router.mine(ctx, s, Response(), q=None, state=None, limit=100, offset=0)
-        by = {r.username: r for r in rows}
-        assert by["ok_one"].can_return is True and by["ok_one"].return_note is None
-        assert by["unlimited_one"].can_return is False and "نامحدود" in by["unlimited_one"].return_note
-
-
-def test_the_return_route_is_store_scoped_and_rules_route_precedes_the_id_route():
-    from melorin.app import app
-    from melorin.modules.orders import router as orders_router
-
-    return_path = "/stores/{store_id}/vpn-accounts/{account_id}/return"
-    # the action lives in the orders layer (a return is an order refund); the public path is unchanged
-    assert return_path in [r.path for r in orders_router.router.routes]
-    assert return_path not in [r.path for r in vpn_router.router.routes]
-    assert "post" in app.openapi()["paths"][f"/api/v1{return_path}"]  # and it is mounted on the app
-    paths = [r.path for r in vpn_router.router.routes]
-    assert paths.index("/stores/{store_id}/vpn-accounts/return-rules") < paths.index("/stores/{store_id}/vpn-accounts/{account_id}")
-
-
-def test_bot_registers_the_return_callbacks_and_the_card_button():
-    from pathlib import Path
-
-    root = Path(__file__).parents[3] / "telegram-main"
-    runner = (root / "tgmain" / "core.py").read_text(encoding="utf-8")
-    handler = (root / "tgmain/handlers/accounts.py").read_text(encoding="utf-8")
-    assert '"rtn": self.cb_return' in runner and '"rtc": self.cb_return_confirm' in runner
-    assert "async def cb_return(" in handler and "async def cb_return_confirm(" in handler
-    assert "f\"rtn:{b64(account['id'])}\"" in handler  # the button on the account card
-    assert "/return" in handler and "return-rules" in handler  # the bot only asks Core; no rule is re-implemented there
+        user, store, _product, order, _panel, _account, _remote, _scope = await _account_world(s, total=1_000)
+        points = LoyaltyAccount(user_id=user.id, store_id=store.id, balance=5, lifetime_earned=100, debt=0)
+        s.add(points)
+        await s.flush()
+        s.add(
+            LoyaltyTransaction(
+                user_id=user.id,
+                store_id=store.id,
+                account_id=points.id,
+                kind="order_earn",
+                amount=100,
+                balance_after=100,
+                order_id=order.id,
+                idempotency_key=f"loyalty:earn:{order.id}",
+                debt_recovered=0,
+            )
+        )
+        await s.flush()
+        await on_order_returned(s, order.id)
+        await on_order_returned(s, order.id)
+        await s.refresh(points)
+        assert points.balance == 0
+        assert points.lifetime_earned == 0
+        assert points.debt == 95
+        future = await _earn(s, points, 100, kind="order_earn", key=f"loyalty:future:{order.id}", order_id=None, memo="future earning")
+        await s.flush()
+        await s.refresh(points)
+        assert future.amount == 5
+        assert future.debt_recovered == 95
+        assert points.balance == 5
+        assert points.debt == 0
+        assert points.lifetime_earned == 100
+        reversals = (
+            await s.scalars(
+                select(LoyaltyTransaction).where(LoyaltyTransaction.order_id == order.id, LoyaltyTransaction.kind == "return_reversal")
+            )
+        ).all()
+        assert len(reversals) == 1
+        assert reversals[0].amount == -5

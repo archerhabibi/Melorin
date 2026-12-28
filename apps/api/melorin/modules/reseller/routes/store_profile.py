@@ -82,7 +82,12 @@ async def logo_delete(ctx: OwnerCtx, session: Session):
 async def report(ctx: OwnerCtx, session: Session):
     rows = (
         await session.execute(
-            select(Order.status, func.count(), func.coalesce(func.sum(Order.total), 0), func.coalesce(func.sum(Order.reseller_cost), 0))
+            select(
+                Order.status,
+                func.count(),
+                func.coalesce(func.sum(Order.total - Order.refunded_total), 0),
+                func.coalesce(func.sum(func.coalesce(Order.reseller_cost, 0) - Order.reseller_cost_refunded), 0),
+            )
             .where(Order.store_id == ctx.store.id, not_manual(Order.kind))
             .group_by(Order.status)
         )

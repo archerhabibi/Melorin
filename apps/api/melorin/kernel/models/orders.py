@@ -31,7 +31,10 @@ class Order(IdMixin, TimestampMixin, Base):
     unit_price: Mapped[int] = mapped_column(BigInteger)
     discount: Mapped[int] = mapped_column(BigInteger, default=0)
     total: Mapped[int] = mapped_column(BigInteger)
+    # Amount already refunded (full or partial); gross ``total`` and the retained sale remain immutable.
+    refunded_total: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     reseller_cost: Mapped[int | None] = mapped_column(BigInteger)
+    reseller_cost_refunded: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     coupon_code: Mapped[str | None] = mapped_column(String(50))
     pricing_snapshot: Mapped[dict] = mapped_column(JSON)  # immutable after finalisation
     product_snapshot: Mapped[dict] = mapped_column(JSON)

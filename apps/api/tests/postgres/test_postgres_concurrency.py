@@ -17,6 +17,7 @@ from melorin.core.errors import AppError
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.stores import Store, StoreMembership
 from melorin.modules.wallet import service as wallet
+from melorin.modules.wallet.manual_adjustment import adjust_customer_wallet
 from melorin.kernel.models.wallet import LedgerEntry, LedgerTransaction, Wallet
 from melorin.modules.reseller.routes.customers import adjust_customer_wallet_core
 from melorin.modules.reseller.schemas import CustomerWalletAdjustment
@@ -206,3 +207,52 @@ async def test_reseller_retry_waits_for_the_original_after_cap_is_lowered(monkey
                 .where(LedgerTransaction.idempotency_key == f"reseller-adjust:{store_id}:cap-race-001")
             )
             assert count == 1
+
+
+async def test_parallel_main_store_manual_debits_never_overdraw():
+    async with open_schema_engine() as engine:
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as s:
+            store, customer = await make_store(s, kind="main"), await make_user(s)
+            s.add(StoreMembership(store_id=store.id, user_id=customer.id, role="customer", status="active"))
+            await s.flush()
+            await adjust_customer_wallet(
+                s,
+                store,
+                customer.id,
+                amount=1_000,
+                reason="seed credit",
+                reference=None,
+                idempotency_key="main-seed-credit",
+                actor_id=customer.id,
+                actor_type="admin",
+            )
+            store_id, customer_id = store.id, customer.id
+
+        async def debit(index: int):
+            async with factory() as s:
+                store = await s.get(Store, store_id)
+                try:
+                    result = await adjust_customer_wallet(
+                        s,
+                        store,
+                        customer_id,
+                        amount=-300,
+                        reason="parallel debit",
+                        reference=None,
+                        idempotency_key=f"main-parallel-debit-{index}",
+                        actor_id=customer_id,
+                        actor_type="admin",
+                    )
+                    return result["created"]
+                except AppError as exc:
+                    await s.rollback()
+                    return exc.code
+
+        results = await asyncio.gather(*(debit(i) for i in range(5)))
+        assert results.count(True) == 3
+        assert results.count("INSUFFICIENT_FUNDS") == 2
+        async with factory() as s:
+            w = await wallet.get_wallet(s, customer_id, store_id)
+            assert w.balance == 100
+            assert await s.scalar(select(func.sum(LedgerEntry.amount))) == 0

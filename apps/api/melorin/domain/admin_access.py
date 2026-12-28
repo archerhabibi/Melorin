@@ -98,6 +98,9 @@ PATH_RULES: tuple[tuple[re.Pattern[str], str, bool], ...] = tuple(
         (r"^admin/audit(/|$)", "audit", False),
         (r"^admin/(dashboard|health)(/|$)", "overview", False),
         (r"^(admin/)?reports(/|$)", "reports", False),
+        (r"^admin/users/[^/]+/wallet$", "payments", False),
+        (r"^admin/account-returns/[^/]+/(approve|reject|retry)$", "payments", True),
+        (r"^admin/account-returns(/|$)", "orders", False),
         (r"^admin/orders(/|$)", "orders", False),
         (r"^admin/(payments|payment-destinations|stores/[^/]+/(bank-sms|receipt-review|receipt-duplicates))(/|$)", "payments", False),
         (

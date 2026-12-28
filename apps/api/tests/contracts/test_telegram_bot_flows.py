@@ -29,7 +29,11 @@ class Fake:
                 self.sent.append(json.loads(body))
             return httpx.Response(200, json={"ok": True, "result": {}})
         path = request.url.path
-        self.core_calls.append((request.method, path, dict(request.headers)))
+        try:
+            request_body = json.loads(body) if "application/json" in request.headers.get("content-type", "") else None
+        except ValueError:
+            request_body = None
+        self.core_calls.append((request.method, path, dict(request.headers), request_body))
         if path == "/api/v1/stores/main":
             return httpx.Response(200, json={"id": "s1", "name": "Main"})
         if path == "/api/v1/auth/telegram/bot":
@@ -124,3 +128,116 @@ def test_reseller_runner_binds_store_by_slug(tmp_path, monkeypatch):
     r.client = httpx.AsyncClient(transport=httpx.MockTransport(h))
     assert asyncio.run(r.store_info())["id"] == "rs1"
     assert seen == ["/api/v1/stores/by-slug/shop1"] and "/report" in r.commands and "rv" in r.callbacks
+
+
+from types import SimpleNamespace
+
+
+def test_topup_preserves_purchase_intent_in_server_request_and_bot_state(runner):
+    r, fake = runner
+    intent = {
+        "kind": "purchase",
+        "product_id": "product-1",
+        "bundle_id": "bundle-1",
+        "selected_destination_id": "destination-1",
+        "account_name": "my-user",
+        "coupon_code": "WELCOME",
+    }
+    r._merge_state(9, flow={"bundle": "bundle-1", "name": "my-user"}, purchase_intent=intent)
+    ctx = SimpleNamespace(chat_id=9, user={"id": 7}, pair={"access_token": "A"}, update_id=88, idem="tg-88")
+    asyncio.run(r.create_topup(ctx, 5_000))
+    request = next(call for call in fake.core_calls if call[1] == "/api/v1/stores/s1/wallet/topups")
+    assert request[3]["purchase_intent"] == intent
+    assert r.state["9"]["purchase_intent"] == intent
+    assert r.state["9"]["flow"] == {"bundle": "bundle-1", "name": "my-user"}
+    assert r.state["9"]["receipt_payment"] == "p1"
+
+
+def test_resume_callback_restores_saved_choices_and_requotes(runner):
+    r, fake = runner
+    intent = {
+        "kind": "purchase",
+        "product_id": "product-1",
+        "bundle_id": "bundle-1",
+        "selected_destination_id": "destination-1",
+        "account_name": "my-user",
+        "coupon_code": "WELCOME",
+    }
+
+    async def api(ctx, method, path, **kw):
+        assert method == "GET" and path.endswith("/payments/payment-1/purchase-intent")
+        return {"purchase_intent": intent}
+
+    async def bundles():
+        return [
+            {"id": "bundle-1", "name": "Bundle", "naming_mode": "custom", "destinations": [{"id": "destination-1", "label": "Panel A"}]}
+        ]
+
+    seen = []
+
+    async def show_quote(ctx, pid, *, coupon=None, renew=None):
+        seen.append((pid, coupon, renew))
+
+    r.api, r.bundles, r.show_quote = api, bundles, show_quote
+    ctx = SimpleNamespace(chat_id=9, user={"id": 7}, pair={"access_token": "A"}, update_id=89, idem="tg-89")
+    asyncio.run(r.cb_resume_purchase(ctx, "payment-1"))
+    assert r.state["9"]["flow"]["destination"] == "destination-1"
+    assert r.state["9"]["flow"]["name"] == "my-user"
+    assert r.state["9"]["coupon"]["code"] == "WELCOME"
+    assert seen == [("product-1", "WELCOME", None)]
+
+
+def test_start_sends_one_welcome_with_the_existing_reply_menu(runner):
+    r, _fake = runner
+    sent = []
+
+    async def send(chat_id, text, rows=None, *, reply=False, html=False):
+        sent.append((chat_id, text, rows, reply, html))
+
+    async def no_logo():
+        return None
+
+    async def forbidden_home(ctx, arg):
+        raise AssertionError("/start must not send a second dashboard message")
+
+    r.send = send
+    r.logo_png = no_logo
+    r.main_menu_rows = lambda chat_id: [["🛒 خرید اکانت", "💰 کیف پول و شارژ حساب"]]
+    r.cmd_home = forbidden_home
+    ctx = SimpleNamespace(chat_id=9, user={"first_name": "Test"}, pair={}, update_id=90, idem="tg-90")
+    asyncio.run(r.cmd_start(ctx, ""))
+    assert len(sent) == 1
+    assert sent[0][2] == [["🛒 خرید اکانت", "💰 کیف پول و شارژ حساب"]]
+    assert sent[0][3] is True
+    assert "خوش آمدید" in sent[0][1]
+
+
+def test_purchase_invoice_displays_volume_and_duration_from_core_quote(runner):
+    r, _fake = runner
+    shown = []
+    r._merge_state(9, flow={"bundle": "bundle-1", "pname": "بسته ویژه", "plabel": "پنل الف", "name": "vpn_user"})
+
+    async def api(ctx, method, path, **kwargs):
+        if path.endswith("/checkout/quote"):
+            return {
+                "currency": "IRT",
+                "unit_price": 750000,
+                "discount": 0,
+                "total": 750000,
+                "wallet_balance": 800000,
+                "sufficient_funds": True,
+                "balance_after": 50000,
+                "traffic_gb": 50,
+                "duration_days": 30,
+            }
+        raise AssertionError(path)
+
+    async def screen(ctx, text, rows=None):
+        shown.append(text)
+
+    r.api = api
+    r.screen = screen
+    ctx = SimpleNamespace(chat_id=9, user={"id": 7}, pair={}, update_id=91, idem="tg-91")
+    asyncio.run(r.show_quote(ctx, "product-1"))
+    assert "حجم سرویس" in shown[0] and "50 GB" in shown[0]
+    assert "مدت سرویس" in shown[0] and "30 روز" in shown[0]

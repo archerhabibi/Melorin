@@ -122,10 +122,10 @@ def delivered_link(a: VpnAccount) -> tuple[str | None, list | None]:
     return snap.get("subscription_url"), snap.get("links")
 
 
-def account_out(a: VpnAccount, now: dt.datetime | None = None) -> VpnAccountOut:
+def account_out(a: VpnAccount, now: dt.datetime | None = None, *, grace_days: int = renewal.GRACE_DAYS) -> VpnAccountOut:
     """The account as Melorin knows it: the SOLD entitlement, no usage, the delivered link and ``live=False``. A channel puts the
     panel's numbers on it with ``live.overlay_page`` (every route does); an account without a panel keeps this view."""
-    state = renewal.eligibility(a, now=now)
+    state = renewal.eligibility(a, now=now, grace_days=grace_days)
     ent = entitlement(a)
     link, links = delivered_link(a)
     return VpnAccountOut(
@@ -164,8 +164,10 @@ def _queued_at(a: VpnAccount) -> dt.datetime | None:
         return None
 
 
-def owner_account_out(a: VpnAccount, user, now: dt.datetime | None = None, *, owner_id: uuid.UUID | None = None) -> OwnerAccountOut:
-    base = account_out(a, now).model_dump()
+def owner_account_out(
+    a: VpnAccount, user, now: dt.datetime | None = None, *, owner_id: uuid.UUID | None = None, grace_days: int = renewal.GRACE_DAYS
+) -> OwnerAccountOut:
+    base = account_out(a, now, grace_days=grace_days).model_dump()
     name = user.display_name or user.email
     own = owner_id is not None and a.user_id == owner_id
     return OwnerAccountOut(

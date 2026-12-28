@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { fa, fd } from '../ui.tsx';
-import { updateStoredAttempt } from '../attemptLock.ts';
+import { listStoredAttempts, updateStoredAttempt } from '../attemptLock.ts';
 import { J, card, btn, inp } from './DashboardAccounts.tsx';
 import type { Json } from '../types';
 
@@ -11,6 +11,9 @@ export function Wallet({
   wallet,
   reload,
   notify,
+  purchaseIntent,
+  purchaseIntentApproved,
+  onResumePurchase,
 }: {
   coreFetch?: Json;
   storeId?: Json;
@@ -18,10 +21,15 @@ export function Wallet({
   wallet?: Json;
   reload?: Json;
   notify?: Json;
+  purchaseIntent?: Json;
+  purchaseIntentApproved?: boolean;
+  onResumePurchase?: (intent: Json) => void;
 }) {
   const [tx, setTx] = useState<Json>([]);
   const [amount, setAmount] = useState('');
   const [pay, setPay] = useState<Json>(null);
+  const [resumeIntentAvailable, setResumeIntentAvailable] = useState<Json>(null);
+  const [resumeIntentError, setResumeIntentError] = useState('');
   const [paymentAttemptKey, setPaymentAttemptKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
@@ -31,7 +39,13 @@ export function Wallet({
       : null;
   // state: 'unknown' = the outcome of the last request is not known (network error / 5xx / unknown-outcome code), so the same
   // key must be reused; 'active' = a payment exists and was received, so a different amount may start a fresh request.
-  type TopupAttempt = { amount?: string; idempotencyKey?: string; state?: 'unknown' | 'active' };
+  type TopupAttempt = {
+    amount?: string;
+    idempotencyKey?: string;
+    state?: 'unknown' | 'active';
+    paymentId?: string;
+    purchaseIntentKey?: string;
+  };
   const updateAttempt = async (expectedKey: string, next: TopupAttempt | null) => {
     if (!topupStorageKey) return;
     try {
@@ -54,6 +68,65 @@ export function Wallet({
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- T-W08: reviewed, dependency list intentionally limited (adding the flagged value risks refetch loops); verify in a browser before changing
   }, [storeId]);
+  useEffect(() => {
+    if (!topupStorageKey || !purchaseIntent) return;
+    let alive = true;
+    (async () => {
+      try {
+        const rows = await listStoredAttempts(topupStorageKey);
+        const raw = rows.find(([key]) => key === topupStorageKey)?.[1];
+        if (!raw) return;
+        const saved: TopupAttempt = JSON.parse(raw);
+        if (saved.purchaseIntentKey !== JSON.stringify(purchaseIntent)) return;
+        if (typeof saved.idempotencyKey === 'string') setPaymentAttemptKey(saved.idempotencyKey);
+        if (typeof saved.paymentId !== 'string' || !saved.paymentId) return;
+        const r = await coreFetch(`/api/v1/stores/${storeId}/payments/${saved.paymentId}`);
+        if (r.ok && alive) setPay(await r.json());
+      } catch {
+        /* A lost local attempt must not be replaced silently; the API still owns the payment state. */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [topupStorageKey, coreFetch, storeId, purchaseIntent]);
+
+  // Keep the pending top-up status current. Once it succeeds, retrieve the server-owned intent for an explicit resume action.
+  useEffect(() => {
+    if (!pay?.id || !purchaseIntent) return;
+    let alive = true;
+    let timer: number | undefined;
+    const check = async () => {
+      try {
+        const r = await coreFetch(`/api/v1/stores/${storeId}/payments/${pay.id}`);
+        if (!r.ok) return;
+        const current = await r.json();
+        if (!alive) return;
+        setPay(current);
+        if (current.status === 'succeeded') {
+          const intentResponse = await coreFetch(`/api/v1/stores/${storeId}/payments/${pay.id}/purchase-intent`);
+          if (intentResponse.ok) {
+            const resumed = await intentResponse.json();
+            if (alive) setResumeIntentAvailable(resumed.purchase_intent);
+          } else {
+            const error = await intentResponse.json().catch(() => ({}));
+            if (alive) setResumeIntentError(error?.error?.message || 'مهلت ادامه خرید قبلی تمام شده است.');
+          }
+          if (timer !== undefined) window.clearInterval(timer);
+        } else if (['failed', 'cancelled', 'refunded'].includes(current.status)) {
+          if (timer !== undefined) window.clearInterval(timer);
+        }
+      } catch {
+        /* A transient network failure is retried on the next poll. */
+      }
+    };
+    void check();
+    timer = window.setInterval(check, 5_000);
+    return () => {
+      alive = false;
+      if (timer !== undefined) window.clearInterval(timer);
+    };
+  }, [pay?.id, storeId, coreFetch, purchaseIntent]);
   async function topup() {
     if (!topupStorageKey) {
       notify('برای ایجاد درخواست شارژ، اطلاعات حساب باید بارگذاری شود.');
@@ -64,6 +137,7 @@ export function Wallet({
     setBusy(true);
     const requestedAmount = String(Number(amount));
     try {
+      const purchaseIntentKey = purchaseIntent ? JSON.stringify(purchaseIntent) : null;
       let idempotencyKey: string | null;
       try {
         idempotencyKey = await updateStoredAttempt(topupStorageKey, (raw) => {
@@ -81,8 +155,11 @@ export function Wallet({
             throw new Error('invalid stored attempt');
           if (saved?.idempotencyKey && saved.amount !== requestedAmount && saved.state !== 'active')
             return { result: null };
+          const sameIntent = purchaseIntent
+            ? saved?.purchaseIntentKey === purchaseIntentKey
+            : !saved?.purchaseIntentKey;
           const key =
-            saved?.idempotencyKey && saved.amount === requestedAmount
+            saved?.idempotencyKey && saved.amount === requestedAmount && sameIntent
               ? saved.idempotencyKey
               : 'topup-' + crypto.randomUUID();
           // Persist before sending, in the same cross-tab transaction that chose the key.
@@ -91,6 +168,7 @@ export function Wallet({
               amount: requestedAmount,
               idempotencyKey: key,
               state: saved?.idempotencyKey === key && saved.state === 'active' ? 'active' : 'unknown',
+              ...(purchaseIntentKey ? { purchaseIntentKey } : {}),
             }),
             result: key,
           };
@@ -108,7 +186,11 @@ export function Wallet({
       const r = await coreFetch('/api/v1/stores/' + encodeURIComponent(String(storeId)) + '/wallet/topups', {
         method: 'POST',
         headers: { ...J, 'Idempotency-Key': idempotencyKey },
-        body: JSON.stringify({ amount: Number(requestedAmount), provider: 'manual_card' }),
+        body: JSON.stringify({
+          amount: Number(requestedAmount),
+          provider: 'manual_card',
+          ...(purchaseIntent ? { purchase_intent: purchaseIntent } : {}),
+        }),
       });
       if (!r.ok) {
         const error = await r.json().catch(() => ({}));
@@ -122,8 +204,17 @@ export function Wallet({
         return;
       }
       if (p.status === 'failed' || p.status === 'cancelled') await updateAttempt(idempotencyKey, null);
-      else await updateAttempt(idempotencyKey, { amount: requestedAmount, idempotencyKey, state: 'active' });
+      else
+        await updateAttempt(idempotencyKey, {
+          amount: requestedAmount,
+          idempotencyKey,
+          state: 'active',
+          paymentId: p.id,
+          ...(purchaseIntentKey ? { purchaseIntentKey } : {}),
+        });
       setPaymentAttemptKey(idempotencyKey);
+      setResumeIntentAvailable(null);
+      setResumeIntentError('');
       setPay(p);
       if (p.instructions?.redirect_url) window.location.href = p.instructions.redirect_url;
     } catch (e: Json) {
@@ -167,7 +258,8 @@ export function Wallet({
       const done = await r.json().catch(() => ({}));
       if (done.status === 'succeeded') {
         notify('پرداخت با پیامک بانک تأیید شد و کیف پول شما شارژ شد ✅');
-        await resetReceipt();
+        if (purchaseIntent) setPay(done);
+        else await resetReceipt();
         reload();
         load();
       } else if (!done.receipt_read?.paid_at) {
@@ -216,6 +308,14 @@ export function Wallet({
           <h4 className="font-extrabold">شارژ کیف پول</h4>
           {!pay ? (
             <>
+              {purchaseIntent && purchaseIntentApproved ? (
+                <div className="mt-3 rounded-xl bg-accent-soft p-3 text-sm leading-7">
+                  <p className="font-bold">خرید قبلی آماده ادامه است.</p>
+                  <button className={`${btn} mt-2 w-full`} onClick={() => onResumePurchase?.(purchaseIntent)}>
+                    ادامه خرید قبلی
+                  </button>
+                </div>
+              ) : null}
               <input
                 className={`${inp} mt-3`}
                 inputMode="numeric"
@@ -236,6 +336,36 @@ export function Wallet({
                 ایجاد درخواست
               </button>
             </>
+          ) : pay.status === 'succeeded' ? (
+            <div className="mt-3 space-y-3 rounded-xl bg-accent-soft p-4 text-sm leading-7">
+              <p className="font-bold">پرداخت تأیید شد و کیف پول شما شارژ شده است. ✅</p>
+              {resumeIntentAvailable ? (
+                <button
+                  className={`${btn} w-full`}
+                  onClick={async () => {
+                    const intent = resumeIntentAvailable;
+                    await resetReceipt();
+                    onResumePurchase?.(intent);
+                  }}
+                >
+                  ادامه خرید قبلی
+                </button>
+              ) : resumeIntentError ? (
+                <p className="text-xs text-muted">{resumeIntentError} موجودی شارژشده در کیف پول شما باقی است.</p>
+              ) : purchaseIntent ? (
+                <p className="text-xs text-muted">در حال بازیابی اطلاعات خرید قبلی…</p>
+              ) : null}
+              <button onClick={() => void resetReceipt()} className={`${btn} w-full`}>
+                بستن
+              </button>
+            </div>
+          ) : pay.status === 'awaiting_review' ? (
+            <div className="mt-3 space-y-3 rounded-xl bg-accent-soft p-4 text-sm leading-7">
+              <p className="font-bold">رسید دریافت شد و در انتظار تأیید است.</p>
+              <p className="text-xs text-muted">
+                پس از تأیید، کیف پول شارژ می‌شود و امکان ادامه خرید قبلی نمایش داده خواهد شد.
+              </p>
+            </div>
           ) : (
             <>
               <div className="mt-3 rounded-xl bg-accent-soft p-3 text-sm leading-7">

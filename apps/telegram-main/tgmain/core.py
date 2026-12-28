@@ -96,6 +96,7 @@ class TelegramRunner(
             "loy": self.cb_loyalty,
             "plan": self.cb_plan,
             "buy": self.cb_buy,
+            "resume": self.cb_resume_purchase,
             "ticket": self.cb_ticket,
             "reply": self.cb_reply,
             "readall": self.cb_readall,
@@ -114,6 +115,7 @@ class TelegramRunner(
             "an": self.cb_autoname,
             "rtn": self.cb_return,
             "rtc": self.cb_return_confirm,
+            "rreason": self.cb_return_reason,
             "rnw": self.cb_renew,
             "rnq": self.cb_renew_quote,
             "rnb": self.cb_renew_buy,
@@ -278,7 +280,7 @@ class TelegramRunner(
             files={"file": ("receipt", dl.content, ctype)},
             data={"file_unique_id": unique_id} if unique_id else None,  # lets Core spot the same picture re-sent from another chat
         )
-        self._set_state(ctx.chat_id, None)
+        self._merge_state(ctx.chat_id, receipt_payment=None)
         await self.send(ctx.chat_id, "رسید دریافت شد ✅ پس از تأیید، کیف پول شما شارژ می‌شود.")
 
     # ---------- commands ----------
@@ -292,7 +294,6 @@ class TelegramRunner(
         if ctx.pair.get("admin_account"):  # recognition only: an admin is an ordinary customer here
             welcome += f"\n\n{ADMIN_ACCOUNT_NOTE}"
         await self.send_welcome(ctx.chat_id, welcome)
-        await self.cmd_home(ctx, "")
 
     async def cmd_home(self, ctx, arg):
         """Dashboard card: wallet balance + account count + quick actions (skipped silently on any Core error)."""

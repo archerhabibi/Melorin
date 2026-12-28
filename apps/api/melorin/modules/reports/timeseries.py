@@ -33,6 +33,7 @@ SOLD_STATUSES = (
     OrderStatus.PROCESSING,
     OrderStatus.PROVISIONING,
     OrderStatus.COMPLETED,
+    OrderStatus.PARTIALLY_REFUNDED,
     OrderStatus.PROVISIONING_FAILED,
     OrderStatus.MANUAL_REVIEW,
 )

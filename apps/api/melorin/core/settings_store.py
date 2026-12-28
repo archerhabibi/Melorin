@@ -16,6 +16,12 @@ DEFAULTS: dict[str, object] = {
     "provisioning.backoff_seconds": [5, 7, 10],  # seconds before retry 2, 3, 4
     "debt.near_ratio": 0.8,
     "vpn.near_expiry_hours": 48,
+    "renewal.grace_days": 30,
+    "returns.max_days": 3,
+    "returns.max_usage_percent": 5,
+    "returns.free_mb": 200,
+    "returns.auto_limit": 2,
+    "returns.window_days": 30,
     "terms.version": "1.0",
     "vpn.live_view": True,  # mediator rework: numbers come from the panel (there is no stored copy to fall back on; off = no numbers)
     "privacy.verification_code_retention_days": 7,

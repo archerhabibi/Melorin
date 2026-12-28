@@ -11,6 +11,7 @@ from melorin.kernel.models.system import AuditEvent, FeatureFlag
 from melorin.modules.admin.schemas import (
     FeatureUpdate,
     SettingUpdate,
+    ReturnPolicyUpdate,
 )
 
 from melorin.modules.payments import store_config
@@ -55,10 +56,42 @@ async def settings(_: AdminUser, session: Session):
     return {k: v for k, v in rows.items() if not store_config.is_legacy_key(k) and k != backup_policy.SETTING_KEY}
 
 
+@router.put("/settings/returns-policy")
+async def update_return_policy(body: ReturnPolicyUpdate, admin: AdminUser, session: Session):
+    """Atomically update the five shared customer-return rules used by Core, website and Telegram."""
+    values = {f"returns.{key}": value for key, value in body.model_dump().items()}
+    for key, value in values.items():
+        await settings_store.set_value(session, key, value)
+    audit.record(
+        session,
+        "account_return.policy_updated",
+        actor_id=admin.id,
+        actor_type="admin",
+        entity_type="system_setting",
+        entity_id="returns.policy",
+        data=body.model_dump(),
+    )
+    await session.commit()
+    return {"ok": True, "policy": body.model_dump()}
+
+
 @router.put("/settings/{key:path}")
 async def update_setting(key: str, body: SettingUpdate, admin: AdminUser, session: Session):
     if key.startswith("integration."):
         raise AppError("SETTING_RESERVED", "این تنظیم فقط از بخش یکپارچه‌سازی‌ها قابل تغییر است.", 400)
+    if key == "renewal.grace_days" and (isinstance(body.value, bool) or not isinstance(body.value, int) or not 1 <= body.value <= 3650):
+        raise AppError("BAD_RENEWAL_GRACE", "مهلت تمدید باید عدد صحیحی بین ۱ تا ۳۶۵۰ روز باشد.", 400)
+    return_bounds = {
+        "returns.max_days": (1, 3650),
+        "returns.max_usage_percent": (1, 100),
+        "returns.free_mb": (0, 100_000),
+        "returns.auto_limit": (0, 100),
+        "returns.window_days": (1, 3650),
+    }
+    if key in return_bounds:
+        low, high = return_bounds[key]
+        if isinstance(body.value, bool) or not isinstance(body.value, int) or not low <= body.value <= high:
+            raise AppError("BAD_RETURN_SETTING", f"مقدار {key} باید عدد صحیح بین {low} تا {high} باشد.", 400)
     if key == backup_policy.SETTING_KEY:
         raise AppError("SETTING_RESERVED", "زمان‌بندی پشتیبان‌گیری از بخش پشتیبان‌گیری تنظیم می‌شود.", 400)
     if store_config.is_legacy_key(key):

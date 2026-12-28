@@ -123,6 +123,9 @@ class RenewalOut(BaseModel):
 
 class QuoteOut(BaseModel):
     product_id: uuid.UUID
+    product_name: str | None = None
+    duration_days: int | None = None
+    traffic_gb: int | None = None  # 0 = unlimited; None is used by non-checkout coupon previews
     unit_price: int
     discount: int
     total: int

@@ -30,7 +30,9 @@ class OrderOut(BaseModel):
     currency: str
     unit_price: int
     discount: int
-    total: int
+    total: int  # gross amount originally paid
+    refunded_total: int = 0
+    net_total: int = 0
     coupon_code: str | None
     product_snapshot: dict
     vpn_account_id: uuid.UUID | None
@@ -43,3 +45,35 @@ class OrderOut(BaseModel):
     completed_at: dt.datetime | None
     payment_id: uuid.UUID | None = None
     payment_instructions: dict | None = None
+
+
+class ReturnRequestIn(BaseModel):
+    reason: str = Field(pattern="^(not_connecting|slow_speed|wrong_purchase|other)$")
+    confirm: bool
+
+
+class ReturnPreviewOut(BaseModel):
+    eligible: bool
+    estimated: bool
+    estimated_refund: int
+    estimated_deduction: int
+    currency: str
+    usage_bytes: int
+    limit_bytes: int
+    free_mb: int
+    max_usage_percent: int
+    max_days: int
+    notice: str
+
+
+class ReturnOut(BaseModel):
+    id: uuid.UUID
+    order_id: uuid.UUID
+    status: str
+    reason: str
+    refund_amount: int
+    deducted_amount: int
+    currency: str
+    requested_at: dt.datetime
+    completed_at: dt.datetime | None = None
+    message: str

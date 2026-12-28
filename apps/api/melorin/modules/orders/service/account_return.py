@@ -1,23 +1,744 @@
-"""Customer account return (مرجوعی), executing half: the rules live in ``melorin.modules.vpn_accounts.returns`` (the lower layer);
-this module, which may import ``orders``, turns an allowed return into a normal order refund."""
+"""Core customer-return saga: disable, re-read final usage, partial refund, then remove the account from its panel.
+
+All customer channels call this service. A pre-refund failure restores the exact pre-request panel state; a post-refund
+failure leaves the account disabled and retries final panel cleanup through the transactional outbox.
+"""
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
+from typing import Any
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from melorin.core import audit, events
+from melorin.core.db import utcnow
+from melorin.core.errors import AppError, NotFound
 from melorin.core.scope import StoreScope
-from melorin.modules.orders.service.refund import _refund
-from melorin.modules.vpn_accounts import returns
+from melorin.domain.order_state import OrderStatus, VpnSource, VpnStatus, set_vpn_status
+from melorin.kernel.models.identity import User
+from melorin.kernel.models.orders import Order
+from melorin.kernel.models.vpn import AccountReturn, Panel, VpnAccount
+from melorin.modules.catalog import allocation, service as catalog
+from melorin.modules.panel_integrations import capabilities as panel_caps
+from melorin.modules.panel_integrations.adapters.base import supports
+from melorin.modules.panel_integrations.adapters.lifecycle import close_adapter
+from melorin.modules.panel_integrations.adapters.registry import build_adapter, seed_adapter
+from melorin.modules.vpn_accounts import returns as return_policy
+from melorin.modules.wallet import service as wallet
+from melorin.modules.orders.service.base import S, transition
+
+REASONS = {"not_connecting", "slow_speed", "wrong_purchase", "other"}
+PENDING_STATES = {"requested", "disabling", "pending_admin", "refunding", "restoring", "restore_failed"}
+_TERMINAL_STATES = {"refunded", "rejected"}
+_PANEL_STATUS_TO_VPN = {
+    "active": VpnStatus.ACTIVE,
+    "disabled": VpnStatus.SUSPENDED,
+    "expired": VpnStatus.EXPIRED,
+    "limited": VpnStatus.LIMITED,
+}
 
 
-async def return_account(session, scope: StoreScope, account_id: uuid.UUID) -> dict:
-    """Return the customer's own account of THIS store; raises a 409 ``AppError`` with Core's words when it is not allowed."""
-    _account, order = await returns.prepare_return(session, scope, account_id)
-    await _refund(session, order.id, actor_id=scope.user_id, actor_type="customer", reason="مرجوعی اکانت توسط مشتری")  # commits
+def _status_value(value) -> str:
+    return str(getattr(value, "value", value))
+
+
+def _parse_dt(value: str | None) -> dt.datetime | None:
+    if not value:
+        return None
+    parsed = dt.datetime.fromisoformat(value)
+    return parsed.replace(tzinfo=dt.UTC) if parsed.tzinfo is None else parsed
+
+
+def _snapshot_panel(remote) -> dict[str, Any]:
     return {
-        "ok": True,
-        "order_id": order.id,
-        "refunded": int(order.total),
-        "currency": order.currency,
-        "message": "اکانت مرجوع شد و مبلغ آن به کیف پول شما برگشت داده شد.",
+        "status": str(remote.status),
+        "remote_status": remote.remote_status,
+        "expire_at": remote.expire_at.isoformat() if remote.expire_at else None,
+        "traffic_limit_bytes": int(remote.traffic_limit_bytes or 0),
+        "traffic_used_bytes": int(remote.traffic_used_bytes or 0),
     }
+
+
+def _snapshot_local(account: VpnAccount) -> dict[str, Any]:
+    return {
+        "status": _status_value(account.status),
+        "sold_expires_at": account.sold_expires_at.isoformat() if account.sold_expires_at else None,
+        "sold_traffic_bytes": int(account.sold_traffic_bytes or 0),
+    }
+
+
+def _policy_from_snapshot(snapshot: dict | None) -> return_policy.ReturnPolicy:
+    values = snapshot or {}
+    return return_policy.ReturnPolicy(
+        max_days=int(values.get("max_days", return_policy.RETURN_MAX_DAYS)),
+        max_usage_percent=int(values.get("max_usage_percent", return_policy.RETURN_MAX_USAGE_PERCENT)),
+        free_mb=int(values.get("free_mb", return_policy.RETURN_FREE_MB)),
+        auto_limit=int(values.get("auto_limit", return_policy.RETURN_AUTO_LIMIT)),
+        window_days=int(values.get("window_days", return_policy.RETURN_WINDOW_DAYS)),
+    )
+
+
+async def _open_panel(session: AsyncSession, account: VpnAccount):
+    panel = await session.get(Panel, account.panel_id) if account.panel_id else None
+    if panel is None or not panel.is_enabled:
+        raise AppError("RETURN_PANEL_UNAVAILABLE", "پنل مقصد در دسترس نیست؛ فعلاً امکان مرجوعی وجود ندارد.", 503)
+    if not panel_caps.capabilities_of(panel).has("suspend"):
+        raise AppError("RETURN_PANEL_CANNOT_DISABLE", "پنل مقصد از غیرفعال‌سازی موقت پشتیبانی نمی‌کند؛ مرجوعی خودکار امن نیست.", 409)
+    adapter = build_adapter(panel)
+    seed_adapter(adapter, panel)
+    if not supports(adapter, "suspend"):
+        await close_adapter(adapter)
+        raise AppError("RETURN_PANEL_CANNOT_DISABLE", "اتصال پنل امکان غیرفعال‌سازی موقت اکانت را تأیید نمی‌کند.", 409)
+    try:
+        if not await adapter.health_check():
+            raise AppError("RETURN_PANEL_UNAVAILABLE", "پنل مقصد پاسخ‌گو نیست؛ بعداً دوباره تلاش کنید.", 503)
+        remote = await adapter.get_account(account.username)
+        if remote is None:
+            raise AppError("RETURN_PANEL_ACCOUNT_MISSING", "اکانت در پنل مقصد پیدا نشد؛ برای بررسی با پشتیبانی تماس بگیرید.", 409)
+        if remote.status not in _PANEL_STATUS_TO_VPN:
+            raise AppError("RETURN_PANEL_STATE_UNKNOWN", "وضعیت اکانت در پنل قابل تشخیص نیست؛ مرجوعی متوقف شد.", 409)
+        return panel, adapter, remote
+    except Exception:
+        await close_adapter(adapter)
+        raise
+
+
+async def _renewed(session: AsyncSession, account_id: uuid.UUID) -> bool:
+    return bool(
+        await session.scalar(
+            select(Order.id)
+            .where(
+                Order.vpn_account_id == account_id,
+                Order.kind == "renewal",
+                Order.status.not_in((S.CANCELLED, S.REFUNDED, S.PAYMENT_FAILED)),
+            )
+            .limit(1)
+        )
+    )
+
+
+async def _account_and_order(session: AsyncSession, scope: StoreScope, account_id: uuid.UUID, *, lock: bool = False):
+    account = await scope.lock(session, VpnAccount, account_id) if lock else await scope.get(session, VpnAccount, account_id, "اکانت VPN")
+    if account is None:
+        raise NotFound("اکانت VPN")
+    order = await session.get(Order, account.order_id, with_for_update=lock, populate_existing=lock)
+    if order is None or not scope.owns(order):
+        raise NotFound("سفارش")
+    return account, order
+
+
+async def preview_return(session: AsyncSession, scope: StoreScope, account_id: uuid.UUID) -> dict:
+    """Approximate refund shown before the customer chooses a reason and confirms."""
+    account, order = await _account_and_order(session, scope, account_id)
+    policy = await return_policy.configured_policy(session)
+    existing = await session.scalar(select(AccountReturn).where(AccountReturn.order_id == order.id))
+    if existing and existing.status in PENDING_STATES | _TERMINAL_STATES:
+        raise AppError("RETURN_ALREADY_REQUESTED", "برای این اکانت قبلاً درخواست مرجوعی ثبت شده است.", 409)
+    _panel, adapter, remote = await _open_panel(session, account)
+    try:
+        if account.status != _PANEL_STATUS_TO_VPN[remote.status]:
+            raise AppError("RETURN_PANEL_STATE_MISMATCH", "وضعیت اکانت با پنل مقصد همگام نیست؛ ابتدا همگام‌سازی لازم است.", 409)
+        eligibility = return_policy.evaluate(
+            account,
+            order,
+            renewed=await _renewed(session, account.id),
+            used_bytes=int(remote.traffic_used_bytes or 0),
+            policy=policy,
+        )
+        eligibility.raise_if_not_ok()
+        used = int(remote.traffic_used_bytes or 0)
+        limit = int(account.sold_traffic_bytes or 0)
+        deduction, refund = return_policy.calculate_refund(
+            paid_amount=int(order.total), used_bytes=used, limit_bytes=limit, free_bytes=policy.free_bytes
+        )
+        return {
+            "eligible": True,
+            "estimated": True,
+            "estimated_refund": refund,
+            "estimated_deduction": deduction,
+            "currency": order.currency,
+            "usage_bytes": used,
+            "limit_bytes": limit,
+            "free_mb": policy.free_mb,
+            "max_usage_percent": policy.max_usage_percent,
+            "max_days": policy.max_days,
+            "notice": "مبلغ نهایی پس از غیرفعال‌سازی اکانت و خواندن مصرف نهایی محاسبه می‌شود.",
+        }
+    finally:
+        await close_adapter(adapter)
+
+
+async def _restore_remote(session: AsyncSession, row: AccountReturn, account: VpnAccount, adapter) -> str:
+    """Restore the original panel state and original expiry/usage; never start a fresh service period."""
+    snapshot = row.panel_snapshot or {}
+    original = str(snapshot.get("status") or "")
+    if original not in _PANEL_STATUS_TO_VPN:
+        raise AppError("RETURN_RESTORE_SNAPSHOT_MISSING", "وضعیت اولیه پنل برای بازیابی موجود نیست.", 409)
+    if original == "disabled":
+        await adapter.suspend_account(account.username)
+    else:
+        await adapter.resume_account(account.username)
+    restored = await adapter.get_account(account.username)
+    if restored is None:
+        raise AppError("RETURN_RESTORE_ACCOUNT_MISSING", "اکانت برای بازیابی در پنل پیدا نشد.", 409)
+
+    expire_at = _parse_dt(snapshot.get("expire_at"))
+    limit = int(snapshot.get("traffic_limit_bytes") or row.limit_bytes or 0)
+    used = int(snapshot.get("traffic_used_bytes") or row.used_bytes or 0)
+    expected = original
+    if original != "disabled":
+        # If time or usage naturally crossed a boundary during manager review, preserve the original values and let the
+        # panel derive EXPIRED/LIMITED. The service is never extended from the review date.
+        if expire_at is not None and expire_at <= utcnow():
+            expected = "expired"
+        elif limit > 0 and used >= limit:
+            expected = "limited"
+        if restored.status != expected and expire_at is not None and limit > 0:
+            await adapter.extend_account(
+                account.username,
+                expire_at=expire_at,
+                traffic_bytes=limit,
+                operation_id=f"account-return-restore:{row.id}",
+            )
+            restored = await adapter.get_account(account.username)
+            if restored is None:
+                raise AppError("RETURN_RESTORE_ACCOUNT_MISSING", "اکانت پس از بازیابی در پنل پیدا نشد.", 409)
+    if restored.status != expected:
+        raise AppError("RETURN_RESTORE_STATE_MISMATCH", "پنل نتوانست وضعیت، تاریخ انقضا و مصرف قبلی اکانت را بازیابی کند.", 409)
+    set_vpn_status(account, _PANEL_STATUS_TO_VPN[restored.status], source=VpnSource.RETURN)
+    return restored.status
+
+
+async def _restore_or_queue(session: AsyncSession, return_id: uuid.UUID, *, target_status: str, reason: str, adapter=None) -> AccountReturn:
+    """Compensate before-money failures. If the panel remains unavailable, queue an idempotent restore retry."""
+    await session.rollback()
+    row = await session.get(AccountReturn, return_id, with_for_update=True, populate_existing=True)
+    if row is None:
+        raise NotFound("درخواست مرجوعی")
+    account = await session.get(VpnAccount, row.vpn_account_id, with_for_update=True, populate_existing=True)
+    if account is None:
+        raise NotFound("اکانت VPN")
+    owned_adapter = adapter is None
+    try:
+        if adapter is None:
+            _panel, adapter, _remote = await _open_panel(session, account)
+        await _restore_remote(session, row, account, adapter)
+        row.status = target_status
+        row.restore_target_status = None
+        row.error = reason[:1000]
+        row.updated_at = utcnow()
+        if target_status == "rejected":
+            row.completed_at = utcnow()
+        body = (
+            "درخواست مرجوعی توسط مدیر رد شد؛ وضعیت قبلی اکانت، تاریخ انقضا و مصرف آن بازیابی شد و مبلغی جابه‌جا نشد."
+            if target_status == "rejected"
+            else "مرجوعی انجام نشد؛ اکانت با وضعیت قبلی بازیابی شد و مبلغی از کیف پول جابه‌جا نشد."
+        )
+        await events.emit_user_notice(
+            session,
+            row.user_id,
+            row.store_id,
+            "account_return",
+            "نتیجه درخواست مرجوعی",
+            body,
+            dedup_key=f"notify:account-return-restored:{row.id}:{target_status}",
+        )
+        audit.record(
+            session,
+            "account_return.restored",
+            actor_type="system",
+            entity_type="account_return",
+            entity_id=row.id,
+            store_id=row.store_id,
+            data={"target_status": target_status, "reason": reason[:300]},
+        )
+        await session.commit()
+        return row
+    except Exception as exc:
+        await session.rollback()
+        row = await session.get(AccountReturn, return_id, with_for_update=True, populate_existing=True)
+        if row is None:
+            raise
+        row.status = "restore_failed"
+        row.restore_target_status = target_status
+        row.error = f"{reason}; restore: {type(exc).__name__}: {str(exc)[:500]}"[:1000]
+        row.updated_at = utcnow()
+        await events.emit(
+            session,
+            events.ACCOUNT_RETURN_RESTORE,
+            {"account_return_id": row.id},
+            dedup_key=f"account-return-restore:{row.id}:{row.attempts}",
+        )
+        await events.emit_user_notice(
+            session,
+            row.user_id,
+            row.store_id,
+            "account_return",
+            "بازیابی اکانت در حال پیگیری است",
+            "به دلیل اختلال موقت پنل، بازیابی اکانت هنوز تأیید نشده است. هیچ مبلغی جابه‌جا نشده و سیستم تا بازیابی وضعیت قبلی به‌صورت خودکار تلاش می‌کند.",
+            dedup_key=f"notify:account-return-restore-pending:{row.id}",
+        )
+        audit.record(
+            session,
+            "account_return.restore_retry_queued",
+            actor_type="system",
+            entity_type="account_return",
+            entity_id=row.id,
+            store_id=row.store_id,
+            data={"target_status": target_status, "error": type(exc).__name__},
+        )
+        await session.commit()
+        return row
+    finally:
+        if owned_adapter and adapter is not None:
+            await close_adapter(adapter)
+
+
+async def request_return(session: AsyncSession, scope: StoreScope, account_id: uuid.UUID, *, reason: str, confirm: bool) -> AccountReturn:
+    """Create and run a customer return. Repeated taps return the same saga row; money moves once."""
+    if not confirm:
+        raise AppError("RETURN_CONFIRMATION_REQUIRED", "برای ثبت مرجوعی باید تأیید نهایی را انجام دهید.", 400)
+    if reason not in REASONS:
+        raise AppError("RETURN_REASON_INVALID", "دلیل مرجوعی معتبر نیست.", 400)
+    account, order = await _account_and_order(session, scope, account_id, lock=True)
+    await session.scalar(select(User.id).where(User.id == scope.user_id).with_for_update())
+    existing = await session.scalar(select(AccountReturn).where(AccountReturn.order_id == order.id).with_for_update())
+    if existing and existing.status in PENDING_STATES | _TERMINAL_STATES:
+        return existing
+    if existing and existing.status != "failed":
+        raise AppError("RETURN_NOT_RETRYABLE", "درخواست مرجوعی در وضعیت قابل تکرار نیست.", 409)
+
+    policy = await return_policy.configured_policy(session)
+    renewed = await _renewed(session, account.id)
+    _panel, adapter, remote = await _open_panel(session, account)
+    try:
+        if account.status != _PANEL_STATUS_TO_VPN[remote.status]:
+            raise AppError("RETURN_PANEL_STATE_MISMATCH", "وضعیت اکانت با پنل مقصد همگام نیست؛ ابتدا همگام‌سازی لازم است.", 409)
+        initial_used = int(remote.traffic_used_bytes or 0)
+        return_policy.evaluate(account, order, renewed=renewed, used_bytes=initial_used, policy=policy).raise_if_not_ok()
+        count = await return_policy.recent_return_count(session, scope.user_id, scope.store_id, now=utcnow(), policy=policy)
+        automatic = count < policy.auto_limit
+        now = utcnow()
+        if existing is None:
+            row = AccountReturn(
+                user_id=scope.user_id,
+                store_id=scope.store_id,
+                order_id=order.id,
+                vpn_account_id=account.id,
+                status="disabling",
+                requested_at=now,
+                restore_target_status="failed",
+                reason=reason,
+                automatic=automatic,
+                used_bytes=initial_used,
+                limit_bytes=int(account.sold_traffic_bytes or 0),
+                free_bytes=policy.free_bytes,
+                previous_state=_snapshot_local(account),
+                panel_snapshot=_snapshot_panel(remote),
+                settings_snapshot=policy.snapshot(),
+                attempts=1,
+                updated_at=now,
+            )
+            session.add(row)
+        else:
+            row = existing
+            row.status, row.requested_at, row.restore_target_status = "disabling", now, "failed"
+            row.reason, row.automatic = reason, automatic
+            row.used_bytes, row.limit_bytes, row.free_bytes = initial_used, int(account.sold_traffic_bytes or 0), policy.free_bytes
+            row.previous_state, row.panel_snapshot, row.settings_snapshot = (
+                _snapshot_local(account),
+                _snapshot_panel(remote),
+                policy.snapshot(),
+            )
+            row.amount = row.deducted_amount = 0
+            row.refund_ledger_tx_id = row.reseller_cost_refund_tx_id = None
+            row.panel_disabled_at = row.panel_deleted_at = row.completed_at = None
+            row.reviewed_by = row.reviewed_at = row.rejection_reason = None
+            row.error = None
+            row.attempts = int(row.attempts or 0) + 1
+            row.updated_at = now
+        await session.commit()
+        return_id = row.id
+
+        try:
+            await adapter.suspend_account(account.username)
+            disabled = await adapter.get_account(account.username)
+            if disabled is None or disabled.status != "disabled":
+                raise AppError("RETURN_DISABLE_UNCONFIRMED", "غیرفعال‌سازی اکانت در پنل تأیید نشد.", 503)
+            set_vpn_status(account, VpnStatus.SUSPENDED, source=VpnSource.RETURN)
+            row.panel_disabled_at = utcnow()
+            row.used_bytes = int(disabled.traffic_used_bytes or 0)
+            row.limit_bytes = int(account.sold_traffic_bytes or 0)
+            row.status, row.updated_at = "disabling", utcnow()
+            await session.commit()
+
+            final_used = int(disabled.traffic_used_bytes or 0)
+            final_eligibility = return_policy.evaluate(
+                account, order, renewed=await _renewed(session, account.id), used_bytes=final_used, policy=policy
+            )
+            if not final_eligibility.ok:
+                await _restore_or_queue(
+                    session,
+                    return_id,
+                    target_status="failed",
+                    reason=final_eligibility.message or "شرایط مرجوعی پس از توقف اکانت برقرار نبود.",
+                    adapter=adapter,
+                )
+                raise AppError(
+                    final_eligibility.code or "RETURN_FINAL_CHECK_FAILED", final_eligibility.message or "شرایط مرجوعی برقرار نیست.", 409
+                )
+
+            deduction, refund_amount = return_policy.calculate_refund(
+                paid_amount=int(order.total),
+                used_bytes=final_used,
+                limit_bytes=int(account.sold_traffic_bytes or 0),
+                free_bytes=policy.free_bytes,
+            )
+            row.amount, row.deducted_amount = refund_amount, deduction
+            row.used_bytes, row.free_bytes, row.updated_at = final_used, policy.free_bytes, utcnow()
+            if not automatic:
+                row.status, row.restore_target_status = "pending_admin", "rejected"
+                await session.commit()
+                await events.emit_user_notice(
+                    session,
+                    row.user_id,
+                    row.store_id,
+                    "account_return",
+                    "درخواست مرجوعی ثبت شد",
+                    "درخواست شما برای بررسی مدیر ثبت شد. تا پایان بررسی، اکانت غیرفعال می‌ماند و امکان تمدید یا ثبت درخواست مجدد وجود ندارد.",
+                    dedup_key=f"notify:account-return-pending:{row.id}",
+                )
+                await events.emit(
+                    session,
+                    events.EVENT_CENTER,
+                    {
+                        "store_id": row.store_id,
+                        "topic": "orders",
+                        "text": f"🕒 درخواست مرجوعی نیازمند تأیید مدیر است\\nاکانت: {account.username}\\nسفارش: {order.number}\\nمبلغ تقریبی برگشت: {refund_amount:,} {order.currency}",
+                    },
+                    dedup_key=f"ec:account-return-pending:{row.id}",
+                )
+                await session.commit()
+                return row
+
+            async with session.begin_nested():
+                await _commit_refund(session, row, account, order, refund_amount, deduction, actor_id=None)
+            await session.commit()
+            return row
+        except Exception as exc:
+            await session.rollback()
+            current = await session.get(AccountReturn, return_id, populate_existing=True)
+            if current is not None and current.status not in {
+                "pending_admin",
+                "refunding",
+                "refunded",
+                "rejected",
+                "failed",
+                "restore_failed",
+            }:
+                await _restore_or_queue(
+                    session,
+                    return_id,
+                    target_status="failed",
+                    reason=f"return failed before refund: {type(exc).__name__}: {str(exc)[:400]}",
+                    adapter=adapter,
+                )
+            raise
+    finally:
+        await close_adapter(adapter)
+
+
+async def _commit_refund(
+    session: AsyncSession,
+    row: AccountReturn,
+    account: VpnAccount,
+    order: Order,
+    refund_amount: int,
+    deduction: int,
+    *,
+    actor_id: uuid.UUID | None,
+) -> None:
+    """Atomic financial step. Called only after a fresh post-disable usage reading passed every rule."""
+    if order.status != OrderStatus.COMPLETED:
+        raise AppError("RETURN_ORDER_STATE_CHANGED", "وضعیت سفارش تغییر کرده و مرجوعی قابل انجام نیست.", 409)
+    if account.status != VpnStatus.SUSPENDED:
+        raise AppError("RETURN_ACCOUNT_NOT_DISABLED", "اکانت پیش از استرداد باید در پنل غیرفعال باشد.", 409)
+    if await _renewed(session, account.id):
+        raise AppError("RETURN_RENEWED", "اکانت دارای تمدید مستردنشده است و قابل مرجوعی نیست.", 409)
+    payment_tx = await wallet.find_tx(session, f"order:{order.id}:payment")
+    if payment_tx is None:
+        raise AppError("RETURN_PAYMENT_LEDGER_MISSING", "تراکنش پرداخت سفارش پیدا نشد؛ مرجوعی متوقف شد.", 409)
+    customer_reversal, actual_refund = await wallet.partial_reverse(
+        session,
+        payment_tx,
+        key=f"account-return:{row.id}:customer",
+        numerator=refund_amount,
+        denominator=int(order.total),
+        kind="account_return_refund",
+        actor_id=actor_id,
+        memo=f"استرداد جزئی مرجوعی اکانت {order.number}",
+    )
+    if actual_refund != refund_amount:
+        raise AppError("RETURN_REFUND_AMOUNT_MISMATCH", "مبلغ تراکنش استرداد با مبلغ محاسبه‌شده برابر نیست.", 409)
+
+    cost_tx = await wallet.find_tx(session, f"order:{order.id}:reseller_cost")
+    cost_refund = 0
+    cost_reversal_id = None
+    if cost_tx is not None:
+        cost_reversal, cost_refund = await wallet.partial_reverse(
+            session,
+            cost_tx,
+            key=f"account-return:{row.id}:reseller-cost",
+            numerator=refund_amount,
+            denominator=int(order.total),
+            kind="account_return_reseller_cost",
+            actor_id=actor_id,
+            memo=f"برگشت متناسب هزینه نمایندگی سفارش {order.number}",
+        )
+        cost_reversal_id = cost_reversal.id
+    elif int(order.reseller_cost or 0) > 0:
+        raise AppError("RETURN_RESELLER_LEDGER_MISSING", "تراکنش هزینه نمایندگی پیدا نشد؛ مرجوعی متوقف شد.", 409)
+
+    await catalog.release_redemption(session, order.id)
+    await allocation.release_place(session, order.id)
+    order.refunded_total = int(order.refunded_total or 0) + refund_amount
+    order.reseller_cost_refunded = int(order.reseller_cost_refunded or 0) + cost_refund
+    await transition(session, order, S.REFUND_PENDING, reason="account_return", actor_id=actor_id)
+    final_status = S.REFUNDED if refund_amount >= int(order.total) else S.PARTIALLY_REFUNDED
+    await transition(session, order, final_status, reason="account_return", actor_id=actor_id)
+
+    row.amount, row.deducted_amount = refund_amount, deduction
+    row.refund_ledger_tx_id = customer_reversal.id
+    row.reseller_cost_refund_tx_id = cost_reversal_id
+    row.status, row.restore_target_status = "refunding", None
+    row.error, row.updated_at = None, utcnow()
+    await events.emit(
+        session,
+        events.ACCOUNT_RETURNED,
+        {
+            "account_return_id": row.id,
+            "order_id": order.id,
+            "store_id": row.store_id,
+            "user_id": row.user_id,
+            "refund_amount": refund_amount,
+            "deducted_amount": deduction,
+            "reason": row.reason,
+        },
+        dedup_key=f"account-returned:{row.id}",
+    )
+    await events.emit(
+        session,
+        events.ACCOUNT_RETURN_FINALIZE,
+        {"account_return_id": row.id, "store_id": row.store_id, "vpn_account_id": account.id},
+        dedup_key=f"account-return-finalize:{row.id}",
+    )
+    audit.record(
+        session,
+        "account_return.refund_started",
+        actor_id=actor_id,
+        actor_type="admin" if actor_id else "system",
+        entity_type="account_return",
+        entity_id=row.id,
+        store_id=row.store_id,
+        data={
+            "order_id": str(order.id),
+            "paid_amount": int(order.total),
+            "refund_amount": refund_amount,
+            "deducted_amount": deduction,
+            "reseller_cost_refund": cost_refund,
+            "used_bytes": row.used_bytes,
+            "limit_bytes": row.limit_bytes,
+        },
+    )
+
+
+async def approve_return(session: AsyncSession, return_id: uuid.UUID, admin: User) -> AccountReturn:
+    row = await session.get(AccountReturn, return_id, with_for_update=True, populate_existing=True)
+    if row is None:
+        raise NotFound("درخواست مرجوعی")
+    if row.status != "pending_admin":
+        raise AppError("RETURN_NOT_PENDING", "این درخواست در انتظار تأیید مدیر نیست.", 409)
+    account = await session.get(VpnAccount, row.vpn_account_id, with_for_update=True, populate_existing=True)
+    order = await session.get(Order, row.order_id, with_for_update=True, populate_existing=True)
+    if account is None or order is None:
+        raise NotFound("اکانت یا سفارش")
+    policy = _policy_from_snapshot(row.settings_snapshot)
+    _panel, adapter, remote = await _open_panel(session, account)
+    try:
+        if remote.status != "disabled":
+            await _restore_or_queue(
+                session, row.id, target_status="rejected", reason="اکانت در زمان بررسی مدیر غیرفعال نبود.", adapter=adapter
+            )
+            raise AppError("RETURN_ACCOUNT_NOT_DISABLED", "اکانت دیگر در پنل غیرفعال نیست؛ درخواست رد شد.", 409)
+        if account.status != VpnStatus.SUSPENDED:
+            set_vpn_status(account, VpnStatus.SUSPENDED, source=VpnSource.RETURN)
+        used = int(remote.traffic_used_bytes or 0)
+        eligibility = return_policy.evaluate(account, order, renewed=await _renewed(session, account.id), used_bytes=used, policy=policy)
+        if not eligibility.ok:
+            await _restore_or_queue(
+                session,
+                row.id,
+                target_status="rejected",
+                reason=eligibility.message or "شرایط مرجوعی دیگر برقرار نیست.",
+                adapter=adapter,
+            )
+            raise AppError(eligibility.code or "RETURN_FINAL_CHECK_FAILED", eligibility.message or "شرایط مرجوعی دیگر برقرار نیست.", 409)
+        deduction, refund_amount = return_policy.calculate_refund(
+            paid_amount=int(order.total),
+            used_bytes=used,
+            limit_bytes=int(account.sold_traffic_bytes or 0),
+            free_bytes=policy.free_bytes,
+        )
+        row.reviewed_by, row.reviewed_at = admin.id, utcnow()
+        row.used_bytes, row.amount, row.deducted_amount = used, refund_amount, deduction
+        row.status, row.updated_at = "disabling", utcnow()
+        await session.commit()
+        try:
+            async with session.begin_nested():
+                await _commit_refund(session, row, account, order, refund_amount, deduction, actor_id=admin.id)
+            await session.commit()
+            return row
+        except Exception as exc:
+            await _restore_or_queue(
+                session,
+                row.id,
+                target_status="failed",
+                reason=f"admin-approved refund failed before commit: {type(exc).__name__}: {str(exc)[:400]}",
+                adapter=adapter,
+            )
+            raise
+    finally:
+        await close_adapter(adapter)
+
+
+async def reject_return(session: AsyncSession, return_id: uuid.UUID, admin: User, reason: str) -> AccountReturn:
+    row = await session.get(AccountReturn, return_id, with_for_update=True, populate_existing=True)
+    if row is None:
+        raise NotFound("درخواست مرجوعی")
+    if row.status != "pending_admin":
+        raise AppError("RETURN_NOT_PENDING", "این درخواست در انتظار بررسی مدیر نیست.", 409)
+    row.reviewed_by, row.reviewed_at = admin.id, utcnow()
+    row.rejection_reason = reason[:500]
+    row.status, row.restore_target_status, row.updated_at = "restoring", "rejected", utcnow()
+    await session.commit()
+    return await _restore_or_queue(session, row.id, target_status="rejected", reason=f"درخواست توسط مدیر رد شد: {reason[:400]}")
+
+
+async def restore_return(session: AsyncSession, return_id: uuid.UUID) -> AccountReturn:
+    """Outbox retry for a failed compensation or admin rejection. Raises while the panel cannot be restored."""
+    row = await session.get(AccountReturn, return_id, with_for_update=True, populate_existing=True)
+    if row is None:
+        raise NotFound("درخواست مرجوعی")
+    if row.status not in {"restoring", "restore_failed"}:
+        return row
+    account = await session.get(VpnAccount, row.vpn_account_id, with_for_update=True, populate_existing=True)
+    if account is None:
+        raise NotFound("اکانت VPN")
+    target = row.restore_target_status or "failed"
+    _panel, adapter, _remote = await _open_panel(session, account)
+    try:
+        await _restore_remote(session, row, account, adapter)
+        row.status, row.restore_target_status, row.error = target, None, None
+        row.updated_at = utcnow()
+        if target == "rejected":
+            row.completed_at = utcnow()
+            body = f"درخواست مرجوعی سفارش رد شد ({row.rejection_reason or 'بررسی مدیر'}). وضعیت قبلی اکانت بازیابی شد و مبلغی جابه‌جا نشد."
+        else:
+            body = "مرجوعی انجام نشد؛ اکانت با وضعیت قبلی بازیابی شد و مبلغی از کیف پول جابه‌جا نشد."
+        await events.emit_user_notice(
+            session,
+            row.user_id,
+            row.store_id,
+            "account_return",
+            "نتیجه درخواست مرجوعی",
+            body,
+            dedup_key=f"notify:account-return-restored:{row.id}:{target}",
+        )
+        audit.record(
+            session,
+            "account_return.restored",
+            actor_type="system",
+            entity_type="account_return",
+            entity_id=row.id,
+            store_id=row.store_id,
+            data={"target_status": target},
+        )
+        return row
+    finally:
+        await close_adapter(adapter)
+
+
+async def finalize_return(session: AsyncSession, return_id: uuid.UUID) -> AccountReturn:
+    """Remove a disabled account after the partial refund committed; safe to retry after an already-completed deletion."""
+    row = await session.get(AccountReturn, return_id, with_for_update=True, populate_existing=True)
+    if row is None:
+        raise NotFound("درخواست مرجوعی")
+    if row.status == "refunded":
+        return row
+    if row.status != "refunding":
+        return row
+    account = await session.get(VpnAccount, row.vpn_account_id, with_for_update=True, populate_existing=True)
+    if account is None or not account.panel_id:
+        raise AppError("RETURN_PANEL_MISSING", "پنل یا اکانت برای تکمیل حذف پیدا نشد.", 503)
+    panel = await session.get(Panel, account.panel_id)
+    if panel is None or not panel.is_enabled:
+        raise AppError("RETURN_PANEL_UNAVAILABLE", "پنل برای حذف نهایی اکانت در دسترس نیست.", 503)
+    adapter = build_adapter(panel)
+    seed_adapter(adapter, panel)
+    try:
+        remote = await adapter.get_account(account.username)
+        if remote is not None and remote.status != "disabled":
+            if not panel_caps.capabilities_of(panel).has("suspend") or not supports(adapter, "suspend"):
+                raise AppError("RETURN_ACCOUNT_NOT_DISABLED", "اکانت پیش از حذف نهایی غیرفعال نیست و پنل امکان توقف آن را ندارد.", 409)
+            await adapter.suspend_account(account.username)
+            remote = await adapter.get_account(account.username)
+            if remote is None or remote.status != "disabled":
+                raise AppError("RETURN_DISABLE_UNCONFIRMED", "غیرفعال‌سازی پیش از حذف نهایی تأیید نشد.", 503)
+        if account.status != VpnStatus.SUSPENDED:
+            set_vpn_status(account, VpnStatus.SUSPENDED, source=VpnSource.RETURN)
+        if remote is not None:
+            await adapter.revoke_account(account.username)
+            remaining = await adapter.get_account(account.username)
+            if remaining is not None:
+                raise AppError("RETURN_DELETE_UNCONFIRMED", "حذف اکانت از پنل مقصد تأیید نشد؛ عملیات دوباره تلاش می‌شود.", 503)
+        set_vpn_status(account, VpnStatus.REVOKED, source=VpnSource.RETURN)
+        row.status = "refunded"
+        row.panel_deleted_at = row.completed_at = row.updated_at = utcnow()
+        row.error = None
+        order = await session.get(Order, row.order_id)
+        currency = order.currency if order else "IRT"
+        await events.emit_user_notice(
+            session,
+            row.user_id,
+            row.store_id,
+            "account_return",
+            "مرجوعی اکانت تکمیل شد",
+            f"مبلغ {row.amount:,} {currency} به کیف پول شما برگشت داده شد. مبلغ کسرشده بابت مصرف: {row.deducted_amount:,} {currency}.",
+            dedup_key=f"notify:account-return-completed:{row.id}",
+        )
+        if order:
+            await events.emit(
+                session,
+                events.EVENT_CENTER,
+                {
+                    "store_id": row.store_id,
+                    "topic": "orders",
+                    "text": f"↩️ مرجوعی اکانت تکمیل شد\\nسفارش: {order.number}\\nبرگشت به کیف پول: {row.amount:,} {currency}\\nمبلغ کسرشده و باقی‌مانده فروش: {row.deducted_amount:,} {currency}",
+                },
+                dedup_key=f"ec:account-return-completed:{row.id}",
+            )
+        audit.record(
+            session,
+            "account_return.completed",
+            actor_type="system",
+            entity_type="account_return",
+            entity_id=row.id,
+            store_id=row.store_id,
+            data={"refund_amount": row.amount, "deducted_amount": row.deducted_amount, "panel_deleted": True},
+        )
+        return row
+    finally:
+        await close_adapter(adapter)

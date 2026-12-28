@@ -5,15 +5,18 @@ import uuid
 from melorin.domain.timeutil import utcnow
 import datetime as dt
 from fastapi import APIRouter, Query
-from sqlalchemy import select
-from melorin.core import audit
+from sqlalchemy import func, select
+from melorin.core import audit, events
 from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError, NotFound
 from melorin.kernel.models.catalog import Product
 from melorin.modules.catalog import allocation
 from melorin.modules.orders import service as order_service
 from melorin.kernel.models.orders import Order
-from melorin.kernel.models.vpn import Destination, VpnAccount
+from melorin.kernel.models.vpn import AccountReturn, Destination, VpnAccount
+from melorin.kernel.models.identity import User
+from melorin.modules.orders.service import account_return
+from melorin.modules.vpn_accounts import returns as return_policy
 from melorin.modules.admin.schemas import (
     AttachExistingAccount,
     OrderAction,
@@ -41,12 +44,114 @@ async def orders(
             "kind": o.kind,
             "status": o.status,
             "total": o.total,
+            "refunded_total": o.refunded_total,
+            "net_total": max(0, o.total - o.refunded_total),
+            "reseller_cost": o.reseller_cost,
+            "reseller_cost_refunded": o.reseller_cost_refunded,
+            "net_reseller_cost": max(0, (o.reseller_cost or 0) - o.reseller_cost_refunded),
             "currency": o.currency,
             "needs_review": o.needs_review,
             "created_at": o.created_at,
         }
         for o in (await session.scalars(q)).all()
     ]
+
+
+@router.get("/account-returns", response_model=list[dict])
+async def account_returns(
+    _: AdminUser,
+    session: Session,
+    status: str | None = Query(default=None),
+    store_id: uuid.UUID | None = Query(default=None),
+):
+    """Admin-only return queue. Per-customer return counts are never exposed by customer endpoints."""
+    policy = await return_policy.configured_policy(session)
+    since = utcnow() - dt.timedelta(days=policy.window_days)
+    counts = (
+        select(
+            AccountReturn.user_id.label("user_id"),
+            AccountReturn.store_id.label("store_id"),
+            func.count(AccountReturn.id).label("returns_in_window"),
+        )
+        .where(
+            AccountReturn.requested_at >= since,
+            AccountReturn.status.in_(("requested", "disabling", "pending_admin", "refunding", "restoring", "restore_failed", "refunded")),
+        )
+        .group_by(AccountReturn.user_id, AccountReturn.store_id)
+        .subquery()
+    )
+    q = (
+        select(AccountReturn, Order, VpnAccount, User, func.coalesce(counts.c.returns_in_window, 0))
+        .join(Order, Order.id == AccountReturn.order_id)
+        .join(VpnAccount, VpnAccount.id == AccountReturn.vpn_account_id)
+        .join(User, User.id == AccountReturn.user_id)
+        .outerjoin(counts, (counts.c.user_id == AccountReturn.user_id) & (counts.c.store_id == AccountReturn.store_id))
+        .order_by(AccountReturn.requested_at.desc())
+        .limit(200)
+    )
+    if status:
+        q = q.where(AccountReturn.status == status)
+    else:
+        q = q.where(AccountReturn.status.in_(("pending_admin", "restore_failed", "refunding", "restoring", "disabling")))
+    if store_id:
+        q = q.where(AccountReturn.store_id == store_id)
+    rows = (await session.execute(q)).all()
+    return [
+        {
+            "id": r.id,
+            "status": r.status,
+            "reason": r.reason,
+            "automatic": r.automatic,
+            "user_id": r.user_id,
+            "customer_name": u.display_name,
+            "store_id": r.store_id,
+            "account_id": a.id,
+            "username": a.username,
+            "order_id": o.id,
+            "order_number": o.number,
+            "gross_paid": o.total,
+            "refund_amount": r.amount,
+            "deducted_amount": r.deducted_amount,
+            "currency": o.currency,
+            "used_bytes": r.used_bytes,
+            "limit_bytes": r.limit_bytes,
+            "returns_in_window": int(count or 0),
+            "requested_at": r.requested_at,
+            "reviewed_at": r.reviewed_at,
+            "rejection_reason": r.rejection_reason,
+            "error": r.error,
+        }
+        for r, o, a, u, count in rows
+    ]
+
+
+@router.post("/account-returns/{return_id}/approve")
+async def approve_account_return(return_id: uuid.UUID, admin: AdminUser, session: Session):
+    row = await account_return.approve_return(session, return_id, admin)
+    return {"ok": True, "id": row.id, "status": row.status, "refund_amount": row.amount, "deducted_amount": row.deducted_amount}
+
+
+@router.post("/account-returns/{return_id}/reject")
+async def reject_account_return(return_id: uuid.UUID, body: OrderAction, admin: AdminUser, session: Session):
+    row = await account_return.reject_return(session, return_id, admin, body.reason or "رد درخواست توسط مدیر")
+    return {"ok": True, "id": row.id, "status": row.status, "error": row.error}
+
+
+@router.post("/account-returns/{return_id}/retry")
+async def retry_account_return(return_id: uuid.UUID, _: AdminUser, session: Session):
+    row = await session.get(AccountReturn, return_id, with_for_update=True)
+    if row is None:
+        raise NotFound("درخواست مرجوعی")
+    if row.status not in {"restore_failed", "refunding"}:
+        raise AppError("RETURN_NOT_RETRYABLE", "این درخواست در وضعیت قابل تلاش مجدد نیست.", 409)
+    event_name = events.ACCOUNT_RETURN_RESTORE if row.status == "restore_failed" else events.ACCOUNT_RETURN_FINALIZE
+    payload = (
+        {"account_return_id": row.id}
+        if event_name == events.ACCOUNT_RETURN_RESTORE
+        else {"account_return_id": row.id, "store_id": row.store_id, "vpn_account_id": row.vpn_account_id}
+    )
+    await events.emit(session, event_name, payload, dedup_key=f"admin-retry:{event_name}:{row.id}:{utcnow().timestamp()}")
+    return {"ok": True, "id": row.id, "status": row.status, "queued": True}
 
 
 @router.post("/orders/{order_id}/retry")

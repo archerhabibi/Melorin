@@ -324,10 +324,11 @@ class FakeTelegram:
     def __init__(self, token, web_url, kind):
         self.token, self.kind = token, kind
 
-    async def send_message(self, chat, text):
+    async def send_message(self, chat, text, **kwargs):
         if FakeTelegram.fail:
             raise RuntimeError("telegram 502")
-        FakeTelegram.sent.append((self.token, self.kind, chat, text))
+        record = (self.token, self.kind, chat, text)
+        FakeTelegram.sent.append(record + (kwargs["reply_markup"],) if "reply_markup" in kwargs else record)
 
 
 @pytest.fixture
@@ -643,3 +644,15 @@ async def test_process_webhook_delegates_and_never_raises(maker, monkeypatch, ca
     monkeypatch.setattr("melorin.modules.webhooks.service.deliver_one", boom)
     await runner.process_webhook(d)
     assert "webhook delivery failed" in caplog.text
+
+
+async def test_notify_delivers_purchase_resume_inline_button(maker, tg):
+    async with maker() as s:
+        user = await _tg_user(s)
+        markup = {"inline_keyboard": [[{"text": "ادامه خرید", "callback_data": "resume:payment-id"}]]}
+        await runner._notify(
+            s, {"user_id": user.id, "dedup_key": "resume-dk", "reply_markup": markup},
+            "payment", "پرداخت تأیید شد", "کیف پول شارژ شد؛ ادامه خرید"
+        )
+        await s.commit()
+    assert tg.sent == [("MAIN-TOKEN", "main", "555", "پرداخت تأیید شد\nکیف پول شارژ شد؛ ادامه خرید", markup)]

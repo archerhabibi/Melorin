@@ -316,6 +316,9 @@ export default function Dashboard({
   notify,
   onLogout,
   onGoogleRelogin,
+  purchaseIntent,
+  purchaseIntentApproved,
+  onResumePurchase,
 }: {
   coreFetch?: Json;
   storeId?: Json;
@@ -326,11 +329,19 @@ export default function Dashboard({
   notify?: Json;
   onLogout?: Json;
   onGoogleRelogin: (idToken: string) => void;
+  purchaseIntent?: Json;
+  purchaseIntentApproved?: boolean;
+  onResumePurchase?: (intent: Json) => void;
 }) {
   const [tab, setTab] = useState(() => {
     try {
+      const dashboardTab = localStorage.getItem('melorin:dashboard-tab');
+      localStorage.removeItem('melorin:dashboard-tab');
+      const pending = JSON.parse(localStorage.getItem('melorin:pending-purchase') || 'null');
+      const hasPendingPurchase = pending?.account_id === account?.id && pending?.store_id === storeId;
       const want = sessionStorage.getItem(LINKING_TAB_KEY); // set by the landing page entry point, used once
       sessionStorage.removeItem(LINKING_TAB_KEY);
+      if (dashboardTab === 'wallet' || hasPendingPurchase) return 'wallet';
       return want === 'linking' ? 'linking' : 'orders';
     } catch {
       return 'orders';
@@ -437,6 +448,9 @@ export default function Dashboard({
               wallet={wallet}
               reload={reload}
               notify={notify}
+              purchaseIntent={purchaseIntent}
+              purchaseIntentApproved={purchaseIntentApproved}
+              onResumePurchase={onResumePurchase}
             />
           )}
           {tab === 'profile' && (
