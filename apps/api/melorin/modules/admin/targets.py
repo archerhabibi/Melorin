@@ -1,6 +1,6 @@
-"""Admin API - destinations (مقصد): what a panel offers (groups, templates, inbounds) and server slots built from them.
+"""Admin API - destinations (مقصد): what a panel offers (groups, templates, inbounds) and destination slots built from them.
 
-A server (UI: مقصد) is one panel plus one target plus a capacity. This module lists what the panel really has, checks a
+A destination (UI: مقصد) is one panel plus one target plus a capacity. This module lists what the panel really has, checks a
 stored target against it (warnings, never a blocker: a panel that is down must not stop an admin from saving) and creates
 many slots at once (wizard / sync with the panel).
 """
@@ -15,13 +15,15 @@ from pydantic import BaseModel, Field
 
 from melorin.modules.panel_integrations.adapters import providers
 from melorin.core import audit
+from melorin.core.db import utcnow
 from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError, NotFound
 from melorin.core.limits import INT32_MAX
-from melorin.kernel.models.vpn import Panel, Server
+from melorin.kernel.models.vpn import Panel, Destination
 from melorin.modules.panelops import panel_preview, queries
-from melorin.modules.panelops.panel_probes import fetch_listing, live_group_health
-from melorin.modules.panel_integrations.targets import effective_destination, normalize_target, validate_target
+from melorin.modules.panelops.panel_probes import fetch_listing, fetch_live_users, live_group_health
+from melorin.modules.panel_integrations.capacity import store_usage
+from melorin.modules.panel_integrations.targets import effective_destination, identity_of, normalize_target, validate_target
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -41,6 +43,16 @@ def check_target(panel: Panel, target: dict | None) -> dict | None:
     return stored
 
 
+def require_single_target(panel: Panel, target: dict | None) -> None:
+    """A new destination names exactly ONE object of its panel (ADR-001): nothing is inherited, nothing is bundled."""
+    if not providers.target_kinds(panel.kind):
+        return  # this provider offers nothing to pick
+    if target is None:
+        raise AppError("TARGET_REQUIRED", "برای این پنل باید یک گروه، تمپلیت یا اینباند مشخص انتخاب شود.", 422)
+    if identity_of(panel.kind, target)[1] is None:
+        raise AppError("TARGET_NOT_SINGLE", "هر مقصد دقیقاً یک گروه، تمپلیت یا اینباند است؛ برای هر مورد یک مقصد جدا بسازید.", 422)
+
+
 def listing_warnings(panel: Panel, target: dict | None, listing: dict | None) -> list[str]:
     """Compare ``target`` with the panel's own listing. Only warnings: the panel may change after saving."""
     if not target:
@@ -50,11 +62,26 @@ def listing_warnings(panel: Panel, target: dict | None, listing: dict | None) ->
     return providers.target_warnings(panel.kind, target, listing)
 
 
+async def ensure_identity_free(session, panel: Panel, target: dict | None, *, exclude: uuid.UUID | None = None) -> dict:
+    """The identity columns for ``target``; 409 when another destination of the panel already is that object."""
+    target_type, remote_id = identity_of(panel.kind, target)
+    if remote_id is not None:
+        for other in await queries.destinations_of_panel(session, panel.id):
+            if other.id != exclude and (other.target_type, other.remote_target_id) == (target_type, remote_id):
+                raise AppError(
+                    "DESTINATION_EXISTS",
+                    f"این مقصد قبلاً ثبت شده است: {other.name}",
+                    409,
+                    {"destination_id": str(other.id)},
+                )
+    return {"target_type": target_type, "remote_target_id": remote_id}
+
+
 async def duplicate_warning(session, panel: Panel, target: dict | None, *, exclude: uuid.UUID | None = None) -> list[str]:
     """Two slots on one panel aimed at the same destination count the same users twice: say so."""
     if not target:
         return []
-    rows = await queries.servers_of_panel(session, panel.id)
+    rows = await queries.destinations_of_panel(session, panel.id)
     same = [s.name for s in rows if s.id != exclude and normalize_target(s.target) == target]
     return [f"مقصد دیگری روی همین پنل (همین گروه/اینباند) وجود دارد: {', '.join(same)}"] if same else []
 
@@ -115,69 +142,69 @@ async def preview_panel_targets(body: TargetsPreview, _: AdminUser, session: Ses
 
 @router.get("/panels/{panel_id}/targets")
 async def panel_targets(panel_id: uuid.UUID, _: AdminUser, session: Session):
-    """The panel's own groups/templates (PasarGuard) or inbounds (Sanaei), each marked with the servers already using it."""
+    """The panel's own groups/templates (PasarGuard) or inbounds (Sanaei), each marked with the destinations already using it."""
     panel = await session.get(Panel, panel_id)
     if not panel:
         raise NotFound("پنل")
     listing = await fetch_listing(panel)
     if listing is None:
         raise AppError("TARGETS_UNAVAILABLE", "فهرست گروه/اینباند از پنل خوانده نشد (پنل در دسترس نیست یا پشتیبانی نمی‌کند).", 502)
-    servers = await queries.servers_of_panel(session, panel.id)
+    destinations = await queries.destinations_of_panel(session, panel.id)
 
-    targets = [(s, normalize_target(s.target)) for s in servers]
-    # A server without a target of its own sells on the panel's config. That is reported apart from ``used_by``, which
-    # decides what the wizard still offers.
+    # A legacy destination (inherited or several objects at once) is never sold. It is reported apart from ``used_by`` so
+    # that it cannot stop the admin from registering the same object as a destination of its own.
     default = normalize_target(effective_destination(panel.kind, panel.config, None)) or {}
     if "user_template_id" in default:
         default.pop("group_ids", None)  # the template decides the groups
+    legacy = [(s, normalize_target(s.target) or default) for s in destinations if s.target_type == "legacy"]
 
     def holds(target: dict, key: str, value: int) -> bool:
         have = target.get(key)
         return value in have if isinstance(have, list) else have == value
 
-    def ref(server: Server) -> dict:
-        return {"id": str(server.id), "name": server.name}
+    def ref(destination: Destination) -> dict:
+        return {"id": str(destination.id), "name": destination.name}
 
-    def used(key: str, value: int) -> list[dict]:
-        return [ref(s) for s, target in targets if target and holds(target, key, value)]
+    def used(kind: str, value: int) -> list[dict]:
+        return [ref(s) for s in destinations if (s.target_type, s.remote_target_id) == (kind, str(value))]
 
-    def by_default(key: str, value: int) -> list[dict]:
-        return [ref(s) for s, target in targets if not target] if holds(default, key, value) else []
+    def covered(key: str, value: int) -> list[dict]:
+        return [ref(s) for s, target in legacy if holds(target, key, value)]
 
     health = await live_group_health(panel) or {}  # PG-08: each group with its real state (a broken one is flagged, not hidden)
     for g in listing.get("groups", []):
         g["health"] = health.get(g["id"])
-        g["used_by"] = used("group_ids", g["id"])
-        g["default_of"] = by_default("group_ids", g["id"])
+        g["used_by"] = used("group", g["id"])
+        g["legacy_of"] = covered("group_ids", g["id"])
     for t in listing.get("templates", []):
-        t["used_by"] = used("user_template_id", t["id"])
-        t["default_of"] = by_default("user_template_id", t["id"])
+        t["used_by"] = used("template", t["id"])
+        t["legacy_of"] = covered("user_template_id", t["id"])
     for i in listing.get("inbounds", []):
-        i["used_by"] = used("inbound_ids", i["id"])
+        i["used_by"] = used("inbound", i["id"])
+        i["legacy_of"] = covered("inbound_ids", i["id"])
     return {"panel_id": panel.id, "panel_kind": panel.kind, "capacity_default": DEFAULT_CAPACITY, **listing}
 
 
-class ServersFromTargets(BaseModel):
-    """Wizard / sync: one server slot per chosen group, template or inbound (or per ``set`` of inbounds)."""
+class DestinationsFromTargets(BaseModel):
+    """Wizard / sync: one destination per chosen group, template or inbound."""
 
     kind: str = Field(pattern="^(group|template|inbound)$")
     ids: list[Annotated[int, Field(ge=0, le=INT32_MAX)]] = Field(min_length=1, max_length=200)
     capacity: int = Field(default=DEFAULT_CAPACITY, gt=0, le=100000)
     allow_test: bool = True
     limits_from: str | None = Field(default=None, pattern="^(product|template)$")  # templates only
-    group_as_one: bool = False  # inbound only: put ALL chosen inbounds in ONE slot (a set) instead of one slot each
 
 
-def _target_for(kind: str, value: list[int] | int, limits_from: str | None) -> dict:
+def _target_for(kind: str, value: int, limits_from: str | None) -> dict:
     if kind == "group":
         return {"group_ids": [value]}
     if kind == "template":
         return {"user_template_id": value, **({"limits_from": limits_from} if limits_from else {})}
-    return {"inbound_ids": value if isinstance(value, list) else [value]}
+    return {"inbound_ids": [value]}
 
 
-@router.post("/panels/{panel_id}/servers/from-targets", status_code=201)
-async def create_servers_from_targets(panel_id: uuid.UUID, body: ServersFromTargets, admin: AdminUser, session: Session):
+@router.post("/panels/{panel_id}/destinations/from-targets", status_code=201)
+async def create_destinations_from_targets(panel_id: uuid.UUID, body: DestinationsFromTargets, admin: AdminUser, session: Session):
     panel = await session.get(Panel, panel_id)
     if not panel:
         raise NotFound("پنل")
@@ -185,7 +212,10 @@ async def create_servers_from_targets(panel_id: uuid.UUID, body: ServersFromTarg
         raise AppError("INVALID_TARGET", "گروه و تمپلیت فقط برای پنل پاسارگارد است.", 422)
     if body.kind == "inbound" and "inbound" not in providers.target_kinds(panel.kind):
         raise AppError("INVALID_TARGET", "اینباند فقط برای پنل سنایی است.", 422)
+    read_at = utcnow()  # before the call: a sale completing during it is counted twice for one round, never missed
+    live = await fetch_live_users(panel, list(dict.fromkeys(body.ids))) if body.kind == "group" else {}
     listing = await fetch_listing(panel) or {}
+    group_users = {g["id"]: g.get("total_users") for g in listing.get("groups", [])}
     names = {
         "group": {g["id"]: g["name"] for g in listing.get("groups", [])},
         "template": {t["id"]: t["name"] for t in listing.get("templates", [])},
@@ -193,36 +223,41 @@ async def create_servers_from_targets(panel_id: uuid.UUID, body: ServersFromTarg
     }[body.kind]
     label = {"group": "گروه", "template": "تمپلیت", "inbound": "اینباند"}[body.kind]
 
-    units: list[list[int] | int] = (
-        [list(dict.fromkeys(body.ids))] if (body.kind == "inbound" and body.group_as_one) else list(dict.fromkeys(body.ids))
-    )
-    existing = [normalize_target(s.target) for s in await queries.servers_of_panel(session, panel.id)]
+    registered = await queries.destinations_of_panel(session, panel.id)
+    existing = [normalize_target(s.target) for s in registered]
+    taken = {(s.target_type, s.remote_target_id) for s in registered}
     created, skipped = [], []
-    for unit in units:
-        target = check_target(panel, _target_for(body.kind, unit, body.limits_from))
-        if target in existing:
-            skipped.append({"target": target, "reason": "برای این مقصد قبلاً سرور ساخته شده است."})
+    for remote_id in dict.fromkeys(body.ids):
+        target = check_target(panel, _target_for(body.kind, remote_id, body.limits_from))
+        identity = identity_of(panel.kind, target)
+        if target in existing or (identity[1] is not None and identity in taken):
+            skipped.append({"target": target, "reason": "این مقصد قبلاً ثبت شده است."})
             continue
-        ids = unit if isinstance(unit, list) else [unit]
-        title = " + ".join(str(names.get(i, i)) for i in ids)
-        server = Server(
-            name=f"{panel.name} · {label} {title}"[:100],
+        destination = Destination(
+            name=f"{panel.name} · {label} {names.get(remote_id, remote_id)}"[:100],
             panel_id=panel.id,
             capacity=body.capacity,
             allow_test=body.allow_test,
             target=target,
+            target_type=identity[0],
+            remote_target_id=identity[1],
         )
-        session.add(server)
+        if body.kind == "group" and remote_id in names:  # the listing just read is the first dated reading of this group
+            destination.remote_name, destination.remote_state = str(names[remote_id])[:120], "present"
+            if isinstance(users := group_users.get(remote_id), int):
+                store_usage(destination, users, live.get(remote_id), read_at)
+        session.add(destination)
         await session.flush()
         existing.append(target)
-        created.append({"id": server.id, "name": server.name, "target": target})
+        taken.add(identity)
+        created.append({"id": destination.id, "name": destination.name, "target": target})
         audit.record(
             session,
-            "server.created",
+            "destination.created",
             actor_id=admin.id,
             actor_type="admin",
-            entity_type="server",
-            entity_id=server.id,
+            entity_type="destination",
+            entity_id=destination.id,
             data={"via": "from_targets", "target": target},
         )
     await session.commit()

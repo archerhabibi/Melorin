@@ -14,7 +14,7 @@ export type GroupItem = {
   inbound_tags?: string[] | null;
   host_ids?: number[] | null;
   used_by?: UsedBy;
-  default_of?: UsedBy;
+  legacy_of?: UsedBy;
   health?: { status?: string; reasons?: string[] } | null;
 };
 export type TemplateItem = {
@@ -23,7 +23,7 @@ export type TemplateItem = {
   disabled?: boolean;
   group_ids?: number[];
   used_by?: UsedBy;
-  default_of?: UsedBy;
+  legacy_of?: UsedBy;
 };
 
 const HEALTH: Record<string, [string, string]> = {
@@ -56,11 +56,11 @@ const Tag = ({ children }: { children: React.ReactNode }) => (
 const usedText = (used: UsedBy, as = 'در مقصد') =>
   `${as} «${used[0].name}»${used.length > 1 ? ` و ${num(used.length - 1)} مورد دیگر` : ''}`;
 
-/** Where a row is already sold: by a destination that names it, and by the one that follows the panel's own config. */
+/** The destination that owns a row, and old (never sold) destinations that only cover it. */
 function Usage({ item }: { item: GroupItem | TemplateItem }) {
   const lines = [
     item.used_by?.length ? usedText(item.used_by) : '',
-    item.default_of?.length ? usedText(item.default_of, 'در مقصد پیش‌فرض') : '',
+    item.legacy_of?.length ? usedText(item.legacy_of, 'زیر پوشش مقصد قدیمیِ فروخته‌نشدنی') : '',
   ].filter(Boolean);
   return lines.map((line) => (
     <span key={line} className="mt-1 block text-[11px] text-[var(--mu)]">
@@ -127,9 +127,19 @@ const rangeClick = (onToggle: (range: boolean) => void) => ({
 });
 
 /** The compact row: name first, #id under it, and only what needs attention next to the id. */
-function GroupTile({ group, on, onToggle }: { group: GroupItem; on: boolean; onToggle: (range: boolean) => void }) {
+function GroupTile({
+  group,
+  on,
+  single,
+  onToggle,
+}: {
+  group: GroupItem;
+  on: boolean;
+  single?: boolean;
+  onToggle: (range: boolean) => void;
+}) {
   const health = group.disabled ? undefined : HEALTH[group.health?.status || ''];
-  const used = !!(group.used_by?.length || group.default_of?.length);
+  const used = !!group.used_by?.length;
   const note = group.disabled
     ? ['غیرفعال', 'font-bold text-[var(--wn)]']
     : health
@@ -144,7 +154,7 @@ function GroupTile({ group, on, onToggle }: { group: GroupItem; on: boolean; onT
     group.host_ids?.length ? `${num(group.host_ids.length)} هاست` : '',
     group.total_users != null ? `${num(group.total_users)} کاربر` : '',
     group.used_by?.length ? usedText(group.used_by) : '',
-    group.default_of?.length ? usedText(group.default_of, 'در مقصد پیش‌فرض') : '',
+    group.legacy_of?.length ? usedText(group.legacy_of, 'زیر پوشش مقصد قدیمیِ فروخته‌نشدنی') : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -152,7 +162,7 @@ function GroupTile({ group, on, onToggle }: { group: GroupItem; on: boolean; onT
     <li className="min-w-0">
       <label className={`${rowClass(on)} !items-center !gap-2 !px-2 !py-1.5`} title={details} {...rangeClick(onToggle)}>
         <input
-          type="checkbox"
+          type={single ? 'radio' : 'checkbox'}
           className="h-4 w-4 shrink-0 accent-[var(--ac)]"
           checked={on}
           onChange={(e) => onToggle(!!(e.nativeEvent as MouseEvent).shiftKey)}
@@ -190,11 +200,13 @@ function GroupRow({
   group,
   on,
   match,
+  single,
   onToggle,
 }: {
   group: GroupItem;
   on: boolean;
   match: string;
+  single?: boolean;
   onToggle: (range: boolean) => void;
 }) {
   // While searching, the inbound that matched comes first, so it never hides behind «و N مورد دیگر».
@@ -206,7 +218,7 @@ function GroupRow({
     <li>
       <label className={rowClass(on)} {...rangeClick(onToggle)}>
         <input
-          type="checkbox"
+          type={single ? 'radio' : 'checkbox'}
           className="mt-1 h-4 w-4 shrink-0 accent-[var(--ac)]"
           checked={on}
           onChange={(e) => onToggle(!!(e.nativeEvent as MouseEvent).shiftKey)}
@@ -237,6 +249,7 @@ function GroupRow({
 /**
  * Choose groups by name. `values` are group ids; ids the panel does not list are reported, never dropped silently.
  * `reach` adds the inbounds the chosen set gives together (wrong where every group becomes its own destination).
+ * `single` picks exactly one group (a destination is one panel object).
  */
 export function GroupList({
   groups,
@@ -244,6 +257,7 @@ export function GroupList({
   values,
   onChange,
   reach = true,
+  single = false,
   selectAll = 'انتخاب همه',
   eligible = (g: GroupItem) => !g.disabled,
 }: {
@@ -252,6 +266,7 @@ export function GroupList({
   values: number[];
   onChange: (ids: number[]) => void;
   reach?: boolean;
+  single?: boolean;
   selectAll?: string;
   eligible?: (g: GroupItem) => boolean;
 }) {
@@ -298,6 +313,10 @@ export function GroupList({
   const toRemove = narrowed ? shown.filter((g) => values.includes(g.id)).map((g) => g.id) : values;
   // A click flips one row. With Shift, every row from the previous click to this one takes the same state.
   const toggle = (id: number, range: boolean) => {
+    if (single) {
+      onChange([id]);
+      return;
+    }
     const on = !values.includes(id);
     const from = range ? shown.findIndex((g) => g.id === anchor.current) : -1;
     const to = shown.findIndex((g) => g.id === id);
@@ -396,19 +415,21 @@ export function GroupList({
           >
             فقط انتخاب‌شده‌ها
           </button>
-          <span className="ms-auto flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="btn btn-g"
-              disabled={!toAdd.length}
-              onClick={() => onChange([...values, ...toAdd])}
-            >
-              {!narrowed ? selectAll : toAdd.length ? `انتخاب ${num(toAdd.length)} نتیجه` : 'انتخاب نتایج'}
-            </button>
-            <button type="button" className="btn btn-g" disabled={!toRemove.length} onClick={clear}>
-              {!narrowed ? 'هیچ‌کدام' : toRemove.length ? `حذف ${num(toRemove.length)} نتیجه` : 'حذف نتایج'}
-            </button>
-          </span>
+          {!single && (
+            <span className="ms-auto flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="btn btn-g"
+                disabled={!toAdd.length}
+                onClick={() => onChange([...values, ...toAdd])}
+              >
+                {!narrowed ? selectAll : toAdd.length ? `انتخاب ${num(toAdd.length)} نتیجه` : 'انتخاب نتایج'}
+              </button>
+              <button type="button" className="btn btn-g" disabled={!toRemove.length} onClick={clear}>
+                {!narrowed ? 'هیچ‌کدام' : toRemove.length ? `حذف ${num(toRemove.length)} نتیجه` : 'حذف نتایج'}
+              </button>
+            </span>
+          )}
         </div>
 
         <ul
@@ -418,13 +439,20 @@ export function GroupList({
         >
           {shown.map((g) =>
             compact ? (
-              <GroupTile key={g.id} group={g} on={values.includes(g.id)} onToggle={(range) => toggle(g.id, range)} />
+              <GroupTile
+                key={g.id}
+                group={g}
+                on={values.includes(g.id)}
+                single={single}
+                onToggle={(range) => toggle(g.id, range)}
+              />
             ) : (
               <GroupRow
                 key={g.id}
                 group={g}
                 on={values.includes(g.id)}
                 match={inbound.toLowerCase() || byInbound}
+                single={single}
                 onToggle={(range) => toggle(g.id, range)}
               />
             ),
@@ -432,7 +460,7 @@ export function GroupList({
           {!shown.length && <li className="col-span-full p-4 text-center text-xs text-[var(--mu)]">گروهی پیدا نشد.</li>}
         </ul>
       </div>
-      {shown.length > 2 && (
+      {!single && shown.length > 2 && (
         // A keyboard shortcut: not mentioned on a touch screen.
         <p className="hidden text-[11px] text-[var(--mu)] [@media(pointer:fine)]:block">
           برای انتخاب چند گروه پشت سر هم، روی اولی کلیک کنید و با نگه‌داشتن Shift روی آخری.

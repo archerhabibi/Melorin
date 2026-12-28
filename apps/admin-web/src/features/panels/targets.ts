@@ -1,12 +1,19 @@
 import type { Json, Rec } from '../../shared/types.ts';
-// Destination ("مقصد") helpers shared by the server form, the wizard, the panel list and the account drawer.
-// A destination is a server slot's `target`: {group_ids} | {user_template_id} | {inbound_ids}; null = the panel's own config.
+// Destination ("مقصد") helpers shared by the destination form, the wizard, the panel list and the account drawer.
+// A destination has one `target`: {group_ids} | {user_template_id} | {inbound_ids}; null = the panel's own config.
 
 export const BALANCING: Rec = {
   round_robin: ['چرخشی', 'هر فروش جدید به مقصدِ بعدی می‌رود؛ همه‌ی مقصدها سهم برابر دارند.'],
-  least_fill: ['کمترین پُری', 'مقصدی که نسبت «اکانت فعال ÷ ظرفیت» آن کمتر است انتخاب می‌شود.'],
+  least_active: [
+    'کمترین اکانت فعال',
+    'مقصدی که همین حالا اکانت فعالِ کمتری دارد؛ اکانت منقضی یا تمام‌حجم شمرده نمی‌شود و جای رزروشده شمرده می‌شود.',
+  ],
+  least_fill: ['کمترین پُری', 'مقصدی که نسبت «جای پرشده ÷ ظرفیت» آن کمتر است انتخاب می‌شود.'],
   fill_first: ['پُر کردن به ترتیب', 'اول مقصد اول تا پر شدن، بعد مقصد بعدی.'],
 };
+
+/** Panels whose accounts are created on a chosen group, template or inbound: every destination names exactly one. */
+export const needsTarget = (panelKind: Json) => panelKind === 'pasarguard' || panelKind === 'sanaei';
 
 export const balancingText = (v: Json) => (BALANCING[v] || BALANCING.round_robin)[0];
 
@@ -57,15 +64,7 @@ export function describeTarget(target: Json, listing?: Json, max = Infinity) {
   return 'ارث‌بری از تنظیمات پنل';
 }
 
-/** The destination a server without its own target gets from the panel's config (a template decides over groups). */
-export function inheritedTarget(config?: Json) {
-  if (config?.user_template_id != null) return { user_template_id: Number(config.user_template_id) };
-  if (config?.group_ids?.length) return { group_ids: config.group_ids };
-  const inbounds = config?.inbound_ids?.length ? config.inbound_ids : config?.inbound_id ? [config.inbound_id] : [];
-  return inbounds.length ? { inbound_ids: inbounds } : null;
-}
-
-/** The names the last health check read for a server's destination, as a listing for `describeTarget`. */
+/** The names the last health check read for a destination, as a listing for `describeTarget`. */
 export function storedListing(health?: StoredNames | null) {
   const rows = (names: Record<string, string> = {}) =>
     Object.entries(names).map(([id, name]) => ({ id: Number(id), name }));
@@ -86,7 +85,8 @@ export function lacksNames(
 export function placementSummary(p: Json) {
   if (!p) return null;
   return {
-    where: `${p.panel?.name || '—'} · ${p.server?.name || '—'}`,
+    // Snapshots are written once and never rewritten: accounts created before the rename carry `server`.
+    where: `${p.panel?.name || '—'} · ${(p.destination || p.server)?.name || '—'}`,
     target: describeTarget(p.target, storedListing(p)),
     how: `${p.selected_by === 'manual' ? 'انتخاب مشتری' : 'خودکار'} · ${balancingText(p.balancing)}`,
   };

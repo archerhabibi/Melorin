@@ -943,6 +943,11 @@
       },
       "AttachExistingAccount": {
         "properties": {
+          "destination_id": {
+            "format": "uuid",
+            "title": "Destination Id",
+            "type": "string"
+          },
           "panel_ref": {
             "anyOf": [
               {
@@ -965,11 +970,6 @@
             ],
             "title": "Reason"
           },
-          "server_id": {
-            "format": "uuid",
-            "title": "Server Id",
-            "type": "string"
-          },
           "subscription_url": {
             "anyOf": [
               {
@@ -987,7 +987,7 @@
           }
         },
         "required": [
-          "server_id",
+          "destination_id",
           "username"
         ],
         "title": "AttachExistingAccount",
@@ -2334,8 +2334,35 @@
         "title": "BulkPreviewIn",
         "type": "object"
       },
+      "BundleChoiceOut": {
+        "description": "One thing the customer of a manual bundle may pick: a destination id under the label the bundle gives it.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "BundleChoiceOut",
+        "type": "object"
+      },
       "BundleOut": {
         "properties": {
+          "destinations": {
+            "items": {
+              "$ref": "#/components/schemas/BundleChoiceOut"
+            },
+            "title": "Destinations",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -2353,13 +2380,6 @@
             "title": "Naming Mode",
             "type": "string"
           },
-          "panels": {
-            "items": {
-              "$ref": "#/components/schemas/BundlePanelOut"
-            },
-            "title": "Panels",
-            "type": "array"
-          },
           "selection_mode": {
             "title": "Selection Mode",
             "type": "string"
@@ -2371,28 +2391,9 @@
           "kind_label",
           "selection_mode",
           "naming_mode",
-          "panels"
+          "destinations"
         ],
         "title": "BundleOut",
-        "type": "object"
-      },
-      "BundlePanelOut": {
-        "properties": {
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "label"
-        ],
-        "title": "BundlePanelOut",
         "type": "object"
       },
       "BundleProductIn": {
@@ -3567,9 +3568,28 @@
         "properties": {
           "balancing": {
             "default": "round_robin",
-            "pattern": "^(round_robin|least_fill|fill_first)$",
+            "pattern": "^(round_robin|least_active|least_fill|fill_first)$",
             "title": "Balancing",
             "type": "string"
+          },
+          "destination_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Destination Ids",
+            "type": "array"
+          },
+          "destination_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Destination Labels",
+            "type": "object"
           },
           "is_enabled": {
             "default": true,
@@ -3582,16 +3602,6 @@
             "title": "Kind Label",
             "type": "string"
           },
-          "member_labels": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "propertyNames": {
-              "format": "uuid"
-            },
-            "title": "Member Labels",
-            "type": "object"
-          },
           "name": {
             "maxLength": 120,
             "minLength": 2,
@@ -3603,14 +3613,6 @@
             "pattern": "^(automatic|custom)$",
             "title": "Naming Mode",
             "type": "string"
-          },
-          "panel_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Panel Ids",
-            "type": "array"
           },
           "reseller_enabled": {
             "default": true,
@@ -3641,6 +3643,62 @@
           "name"
         ],
         "title": "CreateBundle",
+        "type": "object"
+      },
+      "CreateDestination": {
+        "properties": {
+          "allow_test": {
+            "default": true,
+            "title": "Allow Test",
+            "type": "boolean"
+          },
+          "capacity": {
+            "exclusiveMinimum": 0,
+            "maximum": 100000,
+            "title": "Capacity",
+            "type": "integer"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "panel_id": {
+            "format": "uuid",
+            "title": "Panel Id",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          }
+        },
+        "required": [
+          "name",
+          "panel_id",
+          "capacity"
+        ],
+        "title": "CreateDestination",
         "type": "object"
       },
       "CreateOrder": {
@@ -3704,7 +3762,7 @@
             "title": "Renewal Mode",
             "type": "string"
           },
-          "selected_panel_id": {
+          "selected_destination_id": {
             "anyOf": [
               {
                 "format": "uuid",
@@ -3714,7 +3772,7 @@
                 "type": "null"
               }
             ],
-            "title": "Selected Panel Id"
+            "title": "Selected Destination Id"
           },
           "vpn_account_id": {
             "anyOf": [
@@ -3894,62 +3952,6 @@
         "title": "CreateProduct",
         "type": "object"
       },
-      "CreateServer": {
-        "properties": {
-          "allow_test": {
-            "default": true,
-            "title": "Allow Test",
-            "type": "boolean"
-          },
-          "capacity": {
-            "exclusiveMinimum": 0,
-            "maximum": 100000,
-            "title": "Capacity",
-            "type": "integer"
-          },
-          "location": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Location"
-          },
-          "name": {
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "panel_id": {
-            "format": "uuid",
-            "title": "Panel Id",
-            "type": "string"
-          },
-          "target": {
-            "anyOf": [
-              {
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target"
-          }
-        },
-        "required": [
-          "name",
-          "panel_id",
-          "capacity"
-        ],
-        "title": "CreateServer",
-        "type": "object"
-      },
       "CreateTicket": {
         "properties": {
           "attachment_id": {
@@ -4107,6 +4109,261 @@
           "idempotency_key"
         ],
         "title": "CustomerWalletAdjustment",
+        "type": "object"
+      },
+      "DestinationOut": {
+        "properties": {
+          "active_accounts": {
+            "default": 0,
+            "title": "Active Accounts",
+            "type": "integer"
+          },
+          "allow_test": {
+            "title": "Allow Test",
+            "type": "boolean"
+          },
+          "capacity": {
+            "title": "Capacity",
+            "type": "integer"
+          },
+          "capacity_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capacity Checked At"
+          },
+          "capacity_info": {
+            "title": "Capacity Info",
+            "type": "object"
+          },
+          "capacity_label": {
+            "default": "ظرفیت مقصد",
+            "title": "Capacity Label",
+            "type": "string"
+          },
+          "capacity_source": {
+            "default": "panel",
+            "title": "Capacity Source",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "destination_health": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Health"
+          },
+          "effective_target": {
+            "title": "Effective Target",
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "last_assigned_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Assigned At"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "panel_id": {
+            "format": "uuid",
+            "title": "Panel Id",
+            "type": "string"
+          },
+          "panel_name": {
+            "title": "Panel Name",
+            "type": "string"
+          },
+          "remote_target_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Target Id"
+          },
+          "sale_blocker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sale Blocker"
+          },
+          "sellable": {
+            "default": true,
+            "title": "Sellable",
+            "type": "boolean"
+          },
+          "sellable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sellable Reason"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "target_type": {
+            "default": "legacy",
+            "title": "Target Type",
+            "type": "string"
+          },
+          "total_accounts": {
+            "default": 0,
+            "title": "Total Accounts",
+            "type": "integer"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "panel_id",
+          "panel_name",
+          "capacity",
+          "allow_test",
+          "is_enabled"
+        ],
+        "title": "DestinationOut",
+        "type": "object"
+      },
+      "DestinationsFromTargets": {
+        "description": "Wizard / sync: one destination per chosen group, template or inbound.",
+        "properties": {
+          "allow_test": {
+            "default": true,
+            "title": "Allow Test",
+            "type": "boolean"
+          },
+          "capacity": {
+            "default": 500,
+            "exclusiveMinimum": 0,
+            "maximum": 100000,
+            "title": "Capacity",
+            "type": "integer"
+          },
+          "ids": {
+            "items": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          },
+          "kind": {
+            "pattern": "^(group|template|inbound)$",
+            "title": "Kind",
+            "type": "string"
+          },
+          "limits_from": {
+            "anyOf": [
+              {
+                "pattern": "^(product|template)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limits From"
+          }
+        },
+        "required": [
+          "kind",
+          "ids"
+        ],
+        "title": "DestinationsFromTargets",
         "type": "object"
       },
       "DeviceOut": {
@@ -5792,7 +6049,7 @@
             ],
             "title": "Requested Account Name"
           },
-          "selected_panel_id": {
+          "selected_destination_id": {
             "anyOf": [
               {
                 "format": "uuid",
@@ -5802,7 +6059,7 @@
                 "type": "null"
               }
             ],
-            "title": "Selected Panel Id"
+            "title": "Selected Destination Id"
           },
           "status": {
             "title": "Status",
@@ -5866,6 +6123,19 @@
       },
       "OrphanAssignIn": {
         "properties": {
+          "destination_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "destination to count it on; default = the panel's only enabled one",
+            "title": "Destination Id"
+          },
           "note": {
             "anyOf": [
               {
@@ -5883,19 +6153,6 @@
             "format": "uuid",
             "title": "Product Id",
             "type": "string"
-          },
-          "server_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "destination to count it on; default = the panel's only enabled one",
-            "title": "Server Id"
           },
           "store_id": {
             "format": "uuid",
@@ -6195,6 +6452,18 @@
             ],
             "title": "Days Left"
           },
+          "destination_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Id"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -6316,18 +6585,6 @@
             ],
             "title": "Return Note"
           },
-          "server_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Server Id"
-          },
           "state_note": {
             "anyOf": [
               {
@@ -6423,7 +6680,7 @@
           "traffic_used_bytes",
           "subscription_url",
           "links",
-          "server_id",
+          "destination_id",
           "created_at",
           "updated_at",
           "customer_id"
@@ -8015,7 +8272,7 @@
             "title": "Renewal Mode",
             "type": "string"
           },
-          "selected_panel_id": {
+          "selected_destination_id": {
             "anyOf": [
               {
                 "format": "uuid",
@@ -8025,7 +8282,7 @@
                 "type": "null"
               }
             ],
-            "title": "Selected Panel Id"
+            "title": "Selected Destination Id"
           },
           "vpn_account_id": {
             "anyOf": [
@@ -8816,6 +9073,18 @@
       },
       "SelectionIn": {
         "properties": {
+          "destination_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Id"
+          },
           "expiring_within_days": {
             "anyOf": [
               {
@@ -8833,18 +9102,6 @@
             "format": "uuid",
             "title": "Panel Id",
             "type": "string"
-          },
-          "server_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Server Id"
           },
           "statuses": {
             "items": {
@@ -8879,239 +9136,6 @@
           "panel_id"
         ],
         "title": "SelectionIn",
-        "type": "object"
-      },
-      "ServerOut": {
-        "properties": {
-          "active_accounts": {
-            "default": 0,
-            "title": "Active Accounts",
-            "type": "integer"
-          },
-          "allow_test": {
-            "title": "Allow Test",
-            "type": "boolean"
-          },
-          "capacity": {
-            "title": "Capacity",
-            "type": "integer"
-          },
-          "capacity_checked_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Capacity Checked At"
-          },
-          "capacity_info": {
-            "title": "Capacity Info",
-            "type": "object"
-          },
-          "capacity_label": {
-            "default": "ظرفیت مقصد",
-            "title": "Capacity Label",
-            "type": "string"
-          },
-          "capacity_source": {
-            "default": "panel",
-            "title": "Capacity Source",
-            "type": "string"
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
-          },
-          "destination_health": {
-            "anyOf": [
-              {
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Destination Health"
-          },
-          "effective_target": {
-            "title": "Effective Target",
-            "type": "object"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "is_enabled": {
-            "title": "Is Enabled",
-            "type": "boolean"
-          },
-          "last_assigned_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Assigned At"
-          },
-          "location": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Location"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "panel_id": {
-            "format": "uuid",
-            "title": "Panel Id",
-            "type": "string"
-          },
-          "panel_name": {
-            "title": "Panel Name",
-            "type": "string"
-          },
-          "sellable": {
-            "default": true,
-            "title": "Sellable",
-            "type": "boolean"
-          },
-          "sellable_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sellable Reason"
-          },
-          "target": {
-            "anyOf": [
-              {
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target"
-          },
-          "total_accounts": {
-            "default": 0,
-            "title": "Total Accounts",
-            "type": "integer"
-          },
-          "updated_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated At"
-          },
-          "warnings": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Warnings",
-            "type": "array"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "panel_id",
-          "panel_name",
-          "capacity",
-          "allow_test",
-          "is_enabled"
-        ],
-        "title": "ServerOut",
-        "type": "object"
-      },
-      "ServersFromTargets": {
-        "description": "Wizard / sync: one server slot per chosen group, template or inbound (or per ``set`` of inbounds).",
-        "properties": {
-          "allow_test": {
-            "default": true,
-            "title": "Allow Test",
-            "type": "boolean"
-          },
-          "capacity": {
-            "default": 500,
-            "exclusiveMinimum": 0,
-            "maximum": 100000,
-            "title": "Capacity",
-            "type": "integer"
-          },
-          "group_as_one": {
-            "default": false,
-            "title": "Group As One",
-            "type": "boolean"
-          },
-          "ids": {
-            "items": {
-              "maximum": 2147483647,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "maxItems": 200,
-            "minItems": 1,
-            "title": "Ids",
-            "type": "array"
-          },
-          "kind": {
-            "pattern": "^(group|template|inbound)$",
-            "title": "Kind",
-            "type": "string"
-          },
-          "limits_from": {
-            "anyOf": [
-              {
-                "pattern": "^(product|template)$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Limits From"
-          }
-        },
-        "required": [
-          "kind",
-          "ids"
-        ],
-        "title": "ServersFromTargets",
         "type": "object"
       },
       "ServiceAccessIn": {
@@ -11217,7 +11241,7 @@
           "balancing": {
             "anyOf": [
               {
-                "pattern": "^(round_robin|least_fill|fill_first)$",
+                "pattern": "^(round_robin|least_active|least_fill|fill_first)$",
                 "type": "string"
               },
               {
@@ -11225,6 +11249,39 @@
               }
             ],
             "title": "Balancing"
+          },
+          "destination_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Ids"
+          },
+          "destination_labels": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "format": "uuid"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Labels"
           },
           "is_enabled": {
             "anyOf": [
@@ -11248,23 +11305,6 @@
               }
             ],
             "title": "Kind Label"
-          },
-          "member_labels": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "propertyNames": {
-                  "format": "uuid"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Member Labels"
           },
           "name": {
             "anyOf": [
@@ -11290,21 +11330,6 @@
               }
             ],
             "title": "Naming Mode"
-          },
-          "panel_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Panel Ids"
           },
           "reseller_enabled": {
             "anyOf": [
@@ -11346,7 +11371,50 @@
         "title": "UpdateBundle",
         "type": "object"
       },
-      "UpdateServer": {
+      "UpdateBundleDestination": {
+        "description": "One destination INSIDE one bundle. Only the fields sent are changed; other bundles are never affected.",
+        "properties": {
+          "is_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Enabled"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "sales_limit": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 1000000000,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sales Limit"
+          }
+        },
+        "title": "UpdateBundleDestination",
+        "type": "object"
+      },
+      "UpdateDestination": {
         "description": "Partial update: only the fields present in the request body are changed.",
         "properties": {
           "allow_test": {
@@ -11434,7 +11502,7 @@
             "title": "Target"
           }
         },
-        "title": "UpdateServer",
+        "title": "UpdateDestination",
         "type": "object"
       },
       "UpdateTicket": {
@@ -11656,6 +11724,18 @@
             ],
             "title": "Days Left"
           },
+          "destination_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Id"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -11761,18 +11841,6 @@
             ],
             "title": "Return Note"
           },
-          "server_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Server Id"
-          },
           "state_note": {
             "anyOf": [
               {
@@ -11868,7 +11936,7 @@
           "traffic_used_bytes",
           "subscription_url",
           "links",
-          "server_id",
+          "destination_id",
           "created_at",
           "updated_at"
         ],
@@ -13593,6 +13661,72 @@
         ]
       }
     },
+    "/api/v1/admin/bundles/{bundle_id}/destinations/{destination_id}": {
+      "patch": {
+        "operationId": "update_bundle_destination_api_v1_admin_bundles__bundle_id__destinations__destination_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bundle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Bundle Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "destination_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Destination Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBundleDestination"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Bundle Destination",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/bundles/{bundle_id}/products": {
       "get": {
         "operationId": "list_bundle_products_api_v1_admin_bundles__bundle_id__products_get",
@@ -14006,6 +14140,239 @@
           }
         ],
         "summary": "Dashboard",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/destinations": {
+      "get": {
+        "operationId": "destinations_api_v1_admin_destinations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DestinationOut"
+                  },
+                  "title": "Response Destinations Api V1 Admin Destinations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Destinations",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "create_destination_api_v1_admin_destinations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDestination"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Create Destination Api V1 Admin Destinations Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Destination",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/destinations/{destination_id}": {
+      "delete": {
+        "operationId": "delete_destination_api_v1_admin_destinations__destination_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "destination_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Destination Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Destination",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "operationId": "update_destination_api_v1_admin_destinations__destination_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "destination_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Destination Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDestination"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DestinationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Destination",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/destinations/{destination_id}/state": {
+      "post": {
+        "operationId": "set_destination_state_api_v1_admin_destinations__destination_id__state_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "destination_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Destination Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanelState"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Destination State",
         "tags": [
           "admin"
         ]
@@ -16972,6 +17339,62 @@
         ]
       }
     },
+    "/api/v1/admin/panels/{panel_id}/destinations/from-targets": {
+      "post": {
+        "operationId": "create_destinations_from_targets_api_v1_admin_panels__panel_id__destinations_from_targets_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "panel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Panel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DestinationsFromTargets"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Destinations From Targets",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/panels/{panel_id}/events": {
       "get": {
         "operationId": "panel_events_list_api_v1_admin_panels__panel_id__events_get",
@@ -17914,62 +18337,6 @@
         ]
       }
     },
-    "/api/v1/admin/panels/{panel_id}/servers/from-targets": {
-      "post": {
-        "operationId": "create_servers_from_targets_api_v1_admin_panels__panel_id__servers_from_targets_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "panel_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Panel Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ServersFromTargets"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Create Servers From Targets",
-        "tags": [
-          "admin"
-        ]
-      }
-    },
     "/api/v1/admin/panels/{panel_id}/service-access": {
       "get": {
         "description": "Which credential level Melorin runs on, whether the service admin exists, and exactly what its role grants / withholds.",
@@ -18606,7 +18973,7 @@
     },
     "/api/v1/admin/panels/{panel_id}/targets": {
       "get": {
-        "description": "The panel's own groups/templates (PasarGuard) or inbounds (Sanaei), each marked with the servers already using it.",
+        "description": "The panel's own groups/templates (PasarGuard) or inbounds (Sanaei), each marked with the destinations already using it.",
         "operationId": "panel_targets_api_v1_admin_panels__panel_id__targets_get",
         "parameters": [
           {
@@ -21115,239 +21482,6 @@
         "tags": [
           "admin",
           "admin-resellers"
-        ]
-      }
-    },
-    "/api/v1/admin/servers": {
-      "get": {
-        "operationId": "servers_api_v1_admin_servers_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ServerOut"
-                  },
-                  "title": "Response Servers Api V1 Admin Servers Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Servers",
-        "tags": [
-          "admin"
-        ]
-      },
-      "post": {
-        "operationId": "create_server_api_v1_admin_servers_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateServer"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Create Server Api V1 Admin Servers Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Create Server",
-        "tags": [
-          "admin"
-        ]
-      }
-    },
-    "/api/v1/admin/servers/{server_id}": {
-      "delete": {
-        "operationId": "delete_server_api_v1_admin_servers__server_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "server_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Server Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Delete Server",
-        "tags": [
-          "admin"
-        ]
-      },
-      "patch": {
-        "operationId": "update_server_api_v1_admin_servers__server_id__patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "server_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Server Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateServer"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ServerOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Update Server",
-        "tags": [
-          "admin"
-        ]
-      }
-    },
-    "/api/v1/admin/servers/{server_id}/state": {
-      "post": {
-        "operationId": "set_server_state_api_v1_admin_servers__server_id__state_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "server_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Server Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PanelState"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Set Server State",
-        "tags": [
-          "admin"
         ]
       }
     },

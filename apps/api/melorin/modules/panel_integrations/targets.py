@@ -1,6 +1,6 @@
-"""Destination (target) rules: what a server slot may send new accounts to, and how it is merged over the panel config.
+"""Destination (target) rules: what a destination slot may send new accounts to, and how it is merged over the panel config.
 
-A *target* lives on ``Server.target`` (UI word: مقصد). NULL/{} means "inherit ``panel.config``" (the pre-target behaviour).
+A *target* lives on ``Destination.target`` (UI word: مقصد). NULL/{} means "inherit ``panel.config``" (the pre-target behaviour).
 Pure functions only: no database, no network, so every rule is unit-tested.
 
     pasarguard   {"group_ids": [2, 3]}                              one of the two keys, never both
@@ -66,8 +66,30 @@ def validate_target(panel_kind: str, target: dict | None, *, api_style: str | No
     return providers.validate_target(panel_kind, target, api_style=api_style)
 
 
+def identity_of(panel_kind: str, target: dict | None) -> tuple[str, str | None]:
+    """``(target_type, remote_target_id)`` of a stored target. Only a target naming exactly ONE panel object has an identity.
+
+    ``none``: this provider offers nothing to pick. ``legacy``: inherited or several objects at once (never sellable where
+    the provider requires a target).
+    """
+    from melorin.modules.panel_integrations.adapters import providers
+
+    kinds = providers.target_kinds(panel_kind)
+    if not kinds:
+        return "none", None
+    target = target or {}
+    if "template" in kinds and "user_template_id" in target:
+        ids = _ids([target["user_template_id"]])
+        return ("template", str(ids[0])) if ids else ("legacy", None)
+    for kind, key in (("group", "group_ids"), ("inbound", "inbound_ids")):
+        ids = _ids(target.get(key))
+        if kind in kinds and ids and len(ids) == 1:
+            return kind, str(ids[0])
+    return "legacy", None
+
+
 def merge_config(panel_config: dict | None, target: dict | None) -> dict:
-    """Panel config with the server target laid over it. The target replaces every destination key, so a panel that
+    """Panel config with the destination target laid over it. The target replaces every destination key, so a panel that
     defaults to a template never overrides a target that names groups (and vice versa)."""
     cfg = dict(panel_config or {})
     if not target:
@@ -85,7 +107,7 @@ def effective_destination(panel_kind: str, panel_config: dict | None, target: di
 
 
 def capacity_label(panel_kind: str, target: dict | None) -> str:
-    """The one place that names a server's capacity in the admin UI (D7): گروه / تمپلیت / اینباند / مقصد."""
+    """The one place that names a destination's capacity in the admin UI (D7): گروه / تمپلیت / اینباند / مقصد."""
     from melorin.modules.panel_integrations.adapters import providers
 
     return providers.capacity_label(panel_kind, target)

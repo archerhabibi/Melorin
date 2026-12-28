@@ -6,7 +6,6 @@ import re
 import secrets
 import uuid
 
-from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,10 +19,10 @@ from melorin.modules.panel_integrations.adapters.base import AccountSpec, ErrorK
 from melorin.modules.panel_integrations.adapters.lifecycle import close_adapter
 from melorin.modules.panelops import panel_admins
 from melorin.modules.panel_integrations.adapters.registry import build_adapter, seed_adapter
-from melorin.modules.catalog.allocation import placement_snapshot, resolve_allocation
+from melorin.modules.catalog.allocation import fulfil_place, placement_snapshot, resolve_allocation
 from melorin.modules.vpn_accounts import notices, plans, renewal, sync
-from melorin.kernel.models.vpn import Panel, ProvisioningAttempt, Server, VpnAccount
-from melorin.kernel.models.bundles import Bundle, BundleMember
+from melorin.kernel.models.vpn import Panel, ProvisioningAttempt, Destination, VpnAccount
+from melorin.kernel.models.bundles import Bundle
 from melorin.domain.account_name import clean_custom_name
 
 log = logging.getLogger("melorin.provisioning")
@@ -38,19 +37,6 @@ async def _clear_panel_operation_journal(session: AsyncSession, order: Order) ->
     """
     await session.refresh(order, attribute_names=["panel_operation_state"])
     order.panel_operation_state = None
-
-
-async def _record_bundle_sale(session, order, panel_id):
-    if not order.bundle_id or order.kind in ("renewal", "test"):
-        return  # renewals reuse an account; test accounts never consume a group's sales quota
-    bundle = await session.get(Bundle, order.bundle_id, with_for_update=True)
-    if bundle:
-        bundle.sold_count += 1
-    bp = await session.scalar(
-        select(BundleMember).where(BundleMember.bundle_id == order.bundle_id, BundleMember.panel_id == panel_id).with_for_update()
-    )
-    if bp:
-        bp.sold_count += 1
 
 
 def username(order: Order) -> str:
@@ -112,10 +98,12 @@ async def _fail(
     *,
     account: VpnAccount | None = None,
     hold_for_review: bool = False,
+    permanent: bool = False,
 ) -> str:
     """Handle a provisioning failure for *order*.
 
     - Retries remain  : mark PROCESSING, schedule a delayed re-enqueue.
+    - Permanent error : the panel rejected the request itself, so another attempt cannot succeed; no retry.
     - Retries exhausted: auto-refund, or hold an uncertain paid bot renewal for review.
 
     Returns: 'retry_scheduled' | 'refunded' | 'refund_failed'
@@ -131,7 +119,7 @@ async def _fail(
         # Mangle the username so UNIQUE does not block the next attempt.
         account.username = account.username[:55] + "_r" + str(order.provisioning_attempts)
 
-    if order.provisioning_attempts < max_attempts:
+    if order.provisioning_attempts < max_attempts and not permanent:
         delay_idx = min(order.provisioning_attempts - 1, len(delays) - 1)
         delay = float(delays[delay_idx])
         order.status = OrderStatus.PROCESSING
@@ -197,7 +185,7 @@ async def _give_up(session: AsyncSession, order: Order, message: str) -> str:
 
 
 async def _needs_review(session: AsyncSession, order: Order, message: str) -> str:
-    """A data defect no retry can fix (e.g. a renewal whose account has no server): park the order for review, never guess."""
+    """A data defect no retry can fix (e.g. a renewal whose account has no destination): park the order for review, never guess."""
     order.status, order.last_error, order.needs_review = OrderStatus.PROVISIONING_FAILED, message, True
     await events.emit(
         session,
@@ -237,24 +225,24 @@ async def provision_order(session: AsyncSession, order_id: uuid.UUID) -> str:
     account = await session.get(VpnAccount, order.vpn_account_id) if order.vpn_account_id else None
     group = None
     if order.kind == "renewal" or account is not None:
-        # RENEWAL RULE: a renewal NEVER allocates. It stays on the account's own panel and server, whatever their load.
-        # An account that lost its server/panel link cannot be renewed safely (a new allocation could extend a different
+        # RENEWAL RULE: a renewal NEVER allocates. It stays on the account's own panel and destination, whatever their load.
+        # An account that lost its destination/panel link cannot be renewed safely (a new allocation could extend a different
         # panel's user), so the order goes to review instead of guessing.
-        if not (account and account.panel_id and account.server_id):
+        if not (account and account.panel_id and account.destination_id):
             return await _needs_review(session, order, "اکانت این تمدید به پنل یا مقصد مشخصی متصل نیست؛ تمدید بدون تخصیص جدید ممکن نیست.")
         panel = await session.get(Panel, account.panel_id)
-        server = await session.get(Server, account.server_id)
+        destination = await session.get(Destination, account.destination_id)
     else:
         try:
-            server, panel, group = await resolve_allocation(session, order, product)
+            destination, panel, group = await resolve_allocation(session, order, product)
         except PanelError as e:
-            # Allocation failure (no panel/server available).
+            # Allocation failure (no panel/destination available).
             # Retry like any transient failure; auto-refund when retries exhausted.
             order.provisioning_attempts += 1
             return await _fail(session, order, e.message)
-    if panel is None or server is None:
-        # r15: an account pointing at a deleted panel/server must stop for a human instead of crashing below.
-        return await _needs_review(session, order, "پنل یا سرور این اکانت پیدا نشد؛ بررسی دستی لازم است.")
+    if panel is None or destination is None:
+        # r15: an account pointing at a deleted panel/destination must stop for a human instead of crashing below.
+        return await _needs_review(session, order, "پنل یا مقصد این اکانت پیدا نشد؛ بررسی دستی لازم است.")
     order.provisioning_attempts += 1
     attempt = ProvisioningAttempt(
         order_id=order.id,
@@ -267,10 +255,10 @@ async def provision_order(session: AsyncSession, order_id: uuid.UUID) -> str:
     order.status = OrderStatus.PROVISIONING
     await session.commit()
 
-    # Only NEW accounts get the server target merged in; a renewal talks to the panel with its plain config.
-    adapter = build_adapter(panel, None if account else server)
+    # Only NEW accounts get the destination target merged in; a renewal talks to the panel with its plain config.
+    adapter = build_adapter(panel, None if account else destination)
     try:
-        return await _provision_with_adapter(session, order, product, account, group, panel, server, attempt, adapter)
+        return await _provision_with_adapter(session, order, product, account, group, panel, destination, attempt, adapter)
     finally:
         await close_adapter(adapter)
 
@@ -282,7 +270,7 @@ async def _provision_with_adapter(
     account: VpnAccount | None,
     group,
     panel: Panel,
-    server: Server,
+    destination: Destination,
     attempt: ProvisioningAttempt,
     adapter,
 ) -> str:
@@ -307,15 +295,16 @@ async def _provision_with_adapter(
         seed_adapter(adapter, account)
     now = utcnow()
     queued = bool(account and order.kind == "renewal" and order.renewal_mode == plans.QUEUE)
-    queued_template = int(((order.pricing_snapshot or {}).get("renewal_queue") or {}).get("template_id") or 0) if queued else 0
-    if queued and queued_template <= 0:
-        return await _needs_review(session, order, "تمدید پیش‌خرید بدون تمپلیت پنل ثبت شده است؛ بررسی دستی لازم است.")
+    paid_for = (order.pricing_snapshot or {}).get("renewal_queue")
+    if queued and not paid_for:
+        return await _needs_review(session, order, "تمدید پیش‌خرید بدون مشخصات ثبت شده است؛ بررسی دستی لازم است.")
+    package = plans.queued_package(product, paid_for)  # used only when queued
     paid_bot_renewal = bool(account and order.kind == "renewal" and not queued and getattr(adapter, "kind", None) == "upstream_bot")
     try:
         if account and queued:
             # PG-09 prepaid renewal: the NEXT package is queued on the panel; the current one keeps running untouched.
             # Absolute value (a repeat changes nothing). The template was validated and stored when the order was created.
-            pa = await plans.apply_queue(adapter, account, queued_template)
+            pa = await plans.apply_queue(adapter, account, package)
             expire = pa.expire_at
         elif account:
             # Renewal = the account becomes exactly what a new account of its package is (core rule: vpn.renewal):
@@ -347,13 +336,13 @@ async def _provision_with_adapter(
                 store_id=order.store_id,
                 order_id=order.id,
                 product_id=product.id,
-                server_id=server.id,
+                destination_id=destination.id,
                 panel_id=panel.id,
                 status=VpnStatus.PROVISIONING,
                 is_test=order.kind == "test",
                 sold_expires_at=expire,
                 sold_traffic_bytes=traffic,
-                placement=placement_snapshot(order=order, group=group, panel=panel, server=server, remote_ref=None),
+                placement=placement_snapshot(order=order, group=group, panel=panel, destination=destination, remote_ref=None),
             )
             session.add(account)
             await session.flush()
@@ -387,9 +376,7 @@ async def _provision_with_adapter(
                 except PanelError:
                     remote = None
                 # For other renewal panels, a matching time and volume can settle a timed-out absolute update.
-                landed_ok = bool(
-                    plans.queued_landed(remote, queued_template) if queued else (remote and renewal.landed(remote, product, now=now))
-                )
+                landed_ok = bool(plans.queued_landed(remote, package) if queued else (remote and renewal.landed(remote, product, now=now)))
             if remote and (order.kind != "renewal" or landed_ok):
                 # The panel actually succeeded despite the timeout - reconcile.
                 if account is None:
@@ -399,15 +386,15 @@ async def _provision_with_adapter(
                         store_id=order.store_id,
                         order_id=order.id,
                         product_id=order.product_id,
-                        server_id=server.id,
+                        destination_id=destination.id,
                         panel_id=panel.id,
-                        placement=placement_snapshot(order=order, group=group, panel=panel, server=server, remote_ref=remote.ref),
+                        placement=placement_snapshot(order=order, group=group, panel=panel, destination=destination, remote_ref=remote.ref),
                     )
                     session.add(account)
                 account.panel_ref = remote.ref
                 set_vpn_status(account, VpnStatus.ACTIVE, source=VpnSource.PROVISIONING)
                 if queued:
-                    plans.mark_queued(account, template_id=queued_template, product_id=product.id, order_id=order.id, now=now)
+                    plans.mark_queued(account, package=package, product_id=product.id, order_id=order.id, now=now)
                 elif order.kind == "renewal":
                     notices.reset_for_renewal(account)  # PG-06: a renewed account warns again before its NEXT expiry / quota end
                 if not queued:  # R10: an act records what it applied; a queued package changes nothing of the running one yet
@@ -419,6 +406,7 @@ async def _provision_with_adapter(
                 order.status, order.completed_at = OrderStatus.COMPLETED, utcnow()
                 order.last_error, order.needs_review = None, False
                 await _clear_panel_operation_journal(session, order)
+                await fulfil_place(session, order, destination.id)
                 await events.emit(
                     session,
                     events.ORDER_COMPLETED,
@@ -438,7 +426,10 @@ async def _provision_with_adapter(
         hold_for_review = paid_bot_renewal or (
             e.kind == ErrorKind.UNKNOWN and await _upstream_bot_purchase_uncertain(session, order, adapter)
         )
-        return await _fail(session, order, e.message, account=account, hold_for_review=hold_for_review)
+        # Only transient and unknown failures are worth another attempt. A purchase from an upstream bot keeps the retry
+        # path: its durable journal, not the error kind, decides whether money already left.
+        permanent = e.kind == ErrorKind.PERMANENT and not hold_for_review and panel.kind != "upstream_bot"
+        return await _fail(session, order, e.message, account=account, hold_for_review=hold_for_review, permanent=permanent)
     except Exception as e:
         log.warning("provisioning failed unexpectedly order=%s", order.id, exc_info=True)
         attempt.status = "failed"
@@ -446,14 +437,12 @@ async def _provision_with_adapter(
         hold_for_review = paid_bot_renewal or await _upstream_bot_purchase_uncertain(session, order, adapter)
         return await _fail(session, order, str(e), account=account, hold_for_review=hold_for_review)
 
-    account.server_id, account.panel_id, account.panel_ref = server.id, panel.id, pa.ref
+    account.destination_id, account.panel_id, account.panel_ref = destination.id, panel.id, pa.ref
     if order.kind != "renewal" and account.placement is not None and account.placement.get("remote_ref") is None:
         account.placement = {**account.placement, "remote_ref": pa.ref}  # the snapshot is written once; only the panel's id is filled in
     set_vpn_status(account, VpnStatus.ACTIVE, source=VpnSource.PROVISIONING)
     if queued:
-        plans.mark_queued(
-            account, template_id=queued_template, product_id=product.id, order_id=order.id, now=now
-        )  # PG-09: nothing restarts
+        plans.mark_queued(account, package=package, product_id=product.id, order_id=order.id, now=now)  # PG-09: nothing restarts
     elif order.kind == "renewal":
         notices.reset_for_renewal(account)  # PG-06
     if not queued:  # R10: record what the act applied on the panel (absolute values); never a copy of the panel's usage
@@ -464,7 +453,7 @@ async def _provision_with_adapter(
     order.vpn_account_id, order.status, order.completed_at = account.id, OrderStatus.COMPLETED, utcnow()
     order.last_error, order.needs_review = None, False
     await _clear_panel_operation_journal(session, order)
-    await _record_bundle_sale(session, order, panel.id)
+    await fulfil_place(session, order, destination.id)
     audit.record(
         session,
         "provisioning.completed",

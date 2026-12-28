@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from melorin.core import audit, events
 from melorin.core.errors import AppError
 from melorin.domain.order_state import REFUNDABLE, VpnStatus
+from melorin.modules.catalog import allocation
 from melorin.modules.catalog import service as catalog
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order
@@ -52,6 +53,7 @@ async def _refund(
             memo=f"برگشت هزینه نمایندگی {order.number}",
         )
     await catalog.release_redemption(session, order.id)
+    await allocation.release_place(session, order.id)
     await transition(session, order, S.REFUNDED, reason=reason, actor_id=actor_id)
     acc = (
         await session.get(VpnAccount, order.vpn_account_id)

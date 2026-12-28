@@ -1,21 +1,21 @@
 import { useMemo, useRef, useState } from 'react';
 import { Badge, dt, sid } from '../../shared/ui.tsx';
-import { Dot, health, memberIds } from '../panel-operations/infra.tsx';
+import { Dot, health } from '../panel-operations/infra.tsx';
 import { Drawer, Field, NumInput, Section, Switch, Toggle, DeleteButton, tint } from '../../shared/kit.tsx';
-import { Activity, AlertTriangle, Check, ChevronDown, Plus, RefreshCw, Save } from 'lucide-react';
+import { Activity, AlertTriangle, Check, ChevronDown, RefreshCw, Save } from 'lucide-react';
 import { focusOnMount } from '../../shared/useDialog.ts';
 import { UpstreamBotLink } from './UpstreamBotFields.tsx';
 import { UpstreamFlowSection } from './UpstreamFlowParts.tsx';
 import { KINDS, kindOf } from './panelUi.tsx';
 import type { Json } from '../../shared/types.ts';
-import { EMPTY, EMPTY_SRV, fromPanel, buildPayload, validate } from './panelForm';
+import { EMPTY, EMPTY_FIRST, fromPanel, buildPayload, validate } from './panelForm';
 import { PanelCredentialsSection } from './PanelCredentialsSection.tsx';
 import { PanelConnectionSection } from './PanelConnectionSection.tsx';
+import { needsTarget } from './targets.ts';
 
 export function PanelDrawer({
   api,
   panel,
-  groups,
   idx,
   onClose,
   onSubmit,
@@ -25,7 +25,6 @@ export function PanelDrawer({
 }: {
   api?: { base: string };
   panel?: Json;
-  groups?: Json;
   idx?: Json;
   onClose?: Json;
   onSubmit?: Json;
@@ -37,20 +36,13 @@ export function PanelDrawer({
   const initial = useMemo(
     () => ({
       f: panel ? fromPanel(panel) : EMPTY,
-      srv: EMPTY_SRV,
-      gids: panel
-        ? groups
-            .filter((g: Json) => memberIds(g).includes(panel.id))
-            .map((g: Json) => g.id)
-            .sort()
-        : [],
+      first: EMPTY_FIRST,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- T-W08: reviewed, dependency list intentionally limited (adding the flagged value risks refetch loops); verify in a browser before changing
     [],
   );
   const [f, setF] = useState(initial.f);
-  const [srv, setSrv] = useState(initial.srv);
-  const [gids, setGids] = useState(initial.gids);
+  const [first, setFirst] = useState(initial.first);
   const base = useRef(JSON.stringify(initial));
   const [changeCred, setChangeCred] = useState(!panel || !panel.has_credentials);
   const [tried, setTried] = useState(false);
@@ -64,20 +56,17 @@ export function PanelDrawer({
   };
   const setS = (k: Json) => (v: Json) => {
     setSrvErr('');
-    setSrv((x) => ({ ...x, [k]: v }));
+    setFirst((x) => ({ ...x, [k]: v }));
   };
   const setUb = (fn: Json) => {
     setSrvErr('');
     setF((x) => ({ ...x, ub: fn(x.ub) }));
   };
   const isUb = f.kind === 'upstream_bot';
-  const err = useMemo(() => validate(f, withCreds, srv, edit), [f, withCreds, srv, edit]);
+  const err = useMemo(() => validate(f, withCreds, first, edit), [f, withCreds, first, edit]);
   const show = (k: Json) => tried && err[k];
-  const dirty =
-    JSON.stringify({ f, srv, gids: [...gids].sort() }) !== base.current ||
-    (edit && changeCred && !!panel.has_credentials);
+  const dirty = JSON.stringify({ f, first }) !== base.current || (edit && changeCred && !!panel.has_credentials);
   const insecure = !isUb && /^http:\/\//i.test(f.url.trim());
-  const toggleG = (id: Json) => setGids((x: Json) => (x.includes(id) ? x.filter((y: Json) => y !== id) : [...x, id]));
   const submit = async (check: Json) => {
     setTried(true);
     if (Object.keys(err).length) {
@@ -87,12 +76,14 @@ export function PanelDrawer({
     setBusy(true);
     setSrvErr('');
     const msg = await onSubmit(buildPayload(f, withCreds), check, {
-      server:
-        !edit && srv.on
-          ? { name: srv.name.trim() || f.name.trim(), location: srv.location.trim(), capacity: Number(srv.capacity) }
+      destination:
+        !edit && first.on && !needsTarget(f.kind)
+          ? {
+              name: first.name.trim() || f.name.trim(),
+              location: first.location.trim(),
+              capacity: Number(first.capacity),
+            }
           : null,
-      gids,
-      was: initial.gids,
     });
     setBusy(false);
     if (msg) setSrvErr(msg);
@@ -103,7 +94,7 @@ export function PanelDrawer({
     <Drawer
       help={{ slug: 'panels', anchor: 'panel-drawer' }}
       title={edit ? `ویرایش «${panel.name}»` : 'افزودن پنل جدید'}
-      subtitle={edit ? `${k.title} · شناسه ${sid(panel.id)}` : 'اتصال یک پنل VPN و تعریف ظرفیت آن در یک مرحله'}
+      subtitle={edit ? `${k.title} · شناسه ${sid(panel.id)}` : 'اتصال یک پنل VPN؛ مقصدهای فروش جدا تعریف می‌شوند'}
       icon={
         edit ? (
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl" style={tint(k.tone)}>
@@ -266,24 +257,31 @@ export function PanelDrawer({
       />
       {isUb && <UpstreamFlowSection ub={f.ub} />}
 
-      {!edit && (
+      {!edit && needsTarget(f.kind) && (
+        <p className="rounded-lg bg-[var(--inb)] p-3 text-xs leading-6 text-[var(--in)]">
+          پس از ثبت پنل، گروه‌ها یا اینباندهایی را که می‌خواهید بفروشید انتخاب می‌کنید؛ هرکدام یک مقصد فروش با ظرفیت
+          خودش می‌شود.
+        </p>
+      )}
+
+      {!edit && !needsTarget(f.kind) && (
         <Section
-          title="۵ · ظرفیت (اولین سرور)"
-          hint="سرور یعنی سقف اکانت‌های فعال روی این پنل. بعداً می‌توانید سرور بیشتری اضافه کنید."
+          title="۵ · ظرفیت (اولین مقصد)"
+          hint="مقصد یعنی سقف اکانت‌های فعال روی این پنل. بعداً می‌توانید آن را تغییر دهید."
         >
           <Toggle
-            checked={srv.on}
+            checked={first.on}
             onChange={setS('on')}
-            label="همین حالا یک سرور برای این پنل بساز"
-            hint="خاموش = پنل بدون سرور ثبت می‌شود و تا اضافه‌کردن سرور اکانتی روی آن ساخته نمی‌شود."
+            label="همین حالا یک مقصد برای این پنل بساز"
+            hint="خاموش = پنل بدون مقصد ثبت می‌شود و تا اضافه‌کردن مقصد اکانتی روی آن ساخته نمی‌شود."
           />
-          {srv.on && (
+          {first.on && (
             <>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="نام سرور" hint="خالی = همان نام پنل">
+                <Field label="نام مقصد" hint="خالی = همان نام پنل">
                   <input
                     className="inp"
-                    value={srv.name}
+                    value={first.name}
                     maxLength={100}
                     placeholder={f.name || 'مثلاً Germany-1'}
                     onChange={(e) => setS('name')(e.target.value)}
@@ -292,7 +290,7 @@ export function PanelDrawer({
                 <Field label="موقعیت (اختیاری)">
                   <input
                     className="inp"
-                    value={srv.location}
+                    value={first.location}
                     maxLength={100}
                     placeholder="مثلاً آلمان"
                     onChange={(e) => setS('location')(e.target.value)}
@@ -300,42 +298,12 @@ export function PanelDrawer({
                 </Field>
               </div>
               <Field label="ظرفیت" error={show('capacity') || undefined}>
-                <NumInput value={srv.capacity} onChange={setS('capacity')} suffix="اکانت" placeholder="500" />
+                <NumInput value={first.capacity} onChange={setS('capacity')} suffix="اکانت" placeholder="500" />
               </Field>
             </>
           )}
         </Section>
       )}
-
-      <Section
-        title={edit ? 'بسته‌ها' : '۶ · بسته‌ها (اختیاری)'}
-        hint="بسته مشخص می‌کند محصولات کدام پنل‌ها را برای ساخت اکانت بسنجند. محصولاتی که بسته ندارند روی هر پنل سالمی ساخته می‌شوند."
-      >
-        {groups.length ? (
-          <div className="flex flex-wrap gap-2">
-            {groups.map((g: Json) => {
-              const on = gids.includes(g.id);
-              return (
-                <button
-                  key={g.id}
-                  type="button"
-                  aria-pressed={on}
-                  className={`btn btn-g !py-1 !text-xs ${on ? '!border-[var(--ac)]' : ''}`}
-                  onClick={() => toggleG(g.id)}
-                >
-                  {on ? <Check size={13} /> : <Plus size={13} />}
-                  {g.name}
-                  {!g.is_enabled && <span className="text-[var(--mu)]">(غیرفعال)</span>}
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="text-xs leading-6 text-[var(--mu)]">
-            هنوز بسته‌ای ساخته نشده است. از صفحه‌ی «بسته‌های فروش» می‌توانید بسازید.
-          </p>
-        )}
-      </Section>
 
       <section>
         <button

@@ -13,10 +13,11 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from _db import make_product, make_store, make_user, open_schema_engine, pg_url
+from _db import make_bundle_on_sale, make_product, make_store, make_user, open_schema_engine, pg_url
 from melorin.core import codes
 from melorin.core.deps import StoreContext
 from melorin.core.errors import AppError
+from melorin.kernel.models.bundles import Bundle
 from melorin.kernel.models.identity import User
 from melorin.modules.orders import service as orders
 from melorin.kernel.models.orders import Order
@@ -37,11 +38,11 @@ def _helpers(monkeypatch):
     async def next_code(session, sequence):
         return f"P{next(counter):05d}"
 
-    async def no_group(session, *, store_id, product, **kw):
-        return None, None
+    async def seeded_bundle(session, *, store_id, product, **kw):  # placement has its own tests
+        return await session.scalar(select(Bundle.id)), None
 
     monkeypatch.setattr(codes, "next_code", next_code)
-    monkeypatch.setattr(allocation, "resolve_order_group", no_group)
+    monkeypatch.setattr(allocation, "resolve_order_group", seeded_bundle)
 
 
 async def _seed(factory):
@@ -49,6 +50,7 @@ async def _seed(factory):
         alice = await make_user(s)
         store_a, store_b = await make_store(s), await make_store(s, kind="reseller", owner=await make_user(s))
         p = await make_product(s)
+        await make_bundle_on_sale(s)
         p.code, p.is_test = "TEST", True
         s.add_all([StoreMembership(store_id=st.id, user_id=alice.id, role="customer", status="active") for st in (store_a, store_b)])
         await s.commit()

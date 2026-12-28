@@ -15,7 +15,7 @@ import threading
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from _db import make_order, make_product, make_store, make_user, open_schema_engine
 from melorin.core.db import utcnow
@@ -406,3 +406,29 @@ async def test_backup_job_does_not_send_the_backup_to_an_s3_endpoint_the_outboun
     assert (backup_env / "seen").read_text().strip() == "uri=[] key=[]"  # no remote, no key reached the script
     (run,) = await _runs(maker)
     assert run.status == "partial" and "S3 copy skipped" in run.details and run.location == str(artifact)
+
+
+async def test_the_health_job_commits_each_panel_before_reading_the_next(maker, monkeypatch):
+    """The capacity write locks a panel's destinations and a reservation waits on that lock: it must not be held while
+    another panel is read over the network."""
+    commits, seen_at_check = [], []
+    real_commit = AsyncSession.commit
+
+    async def commit(self):
+        commits.append(1)
+        await real_commit(self)
+
+    class Probe(_Adapter):
+        async def health_check(self):
+            seen_at_check.append(len(commits))
+            return True
+
+    async with maker() as s:
+        s.add_all([Panel(name=name, kind="mock", base_url="http://x", is_enabled=True) for name in ("a", "b", "c")])
+        await s.commit()
+    monkeypatch.setattr("melorin.modules.panel_integrations.adapters.registry.build_adapter", lambda p: Probe(True))
+    monkeypatch.setattr(AsyncSession, "commit", commit)
+
+    await jobs.panel_health_job()
+
+    assert sorted(set(seen_at_check)) == [0, 1, 2]  # one commit between one panel and the next

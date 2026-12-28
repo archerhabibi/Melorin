@@ -105,3 +105,15 @@ def _hermetic_job_lock(request: pytest.FixtureRequest, monkeypatch: pytest.Monke
     redis = TestRedisLock()
     monkeypatch.setattr(wrap, "get_redis", lambda: redis)
     monkeypatch.setattr(wrap, "LOCK_RETRY_DELAY", 0)  # the retry loop is covered explicitly; other tests must not sleep
+
+
+def pytest_terminal_summary(terminalreporter):
+    """On GitHub Actions, repeat each failed test as an annotation: annotations are readable without access to the job log."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    for kind in ("failed", "error"):
+        for report in terminalreporter.stats.get(kind, [])[:10]:  # GitHub keeps ten per step
+            crash = getattr(report.longrepr, "reprcrash", None)
+            text = f"{report.nodeid} - {crash.message if crash else report.longrepr}"[:600]
+            terminalreporter.ensure_newline()
+            terminalreporter.write_line("::error title=pytest::" + text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))

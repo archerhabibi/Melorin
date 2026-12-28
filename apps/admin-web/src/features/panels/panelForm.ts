@@ -1,3 +1,4 @@
+import { needsTarget } from './targets.ts';
 import {
   UB_KEYS,
   botUrl,
@@ -29,7 +30,7 @@ export const EMPTY = {
   extra: '',
   ub: emptyUb(),
 };
-export const EMPTY_SRV = { on: true, name: '', location: '', capacity: '500' };
+export const EMPTY_FIRST = { on: true, name: '', location: '', capacity: '500' };
 export const KNOWN: Rec = {
   sanaei: ['inbound_ids', 'inbound_id', 'sub_base_url', 'api_style', 'verify_tls'],
   pasarguard: ['group_ids', 'user_template_id', 'verify_tls'],
@@ -93,7 +94,7 @@ export function buildPayload(f: Json, withCreds: Json) {
   if (f.kind === 'sanaei' && !config.inbound_ids?.length) delete config.inbound_ids;
   return { name: f.name.trim(), kind: f.kind, base_url: f.url.trim().replace(/\/+$/, ''), credentials, config };
 }
-export function validate(f: Json, withCreds: Json, srv: Json, edit: Json) {
+export function validate(f: Json, withCreds: Json, first: Json, edit: Json) {
   const e: Rec = {};
   let extra: Rec = {};
   if (f.extra.trim()) {
@@ -129,7 +130,7 @@ export function validate(f: Json, withCreds: Json, srv: Json, edit: Json) {
     if (f.scope === 'groups' && !f.groups.length) e.scope = 'حداقل یک گروه انتخاب کنید';
     if (f.scope === 'template' && !(parseInt(f.tpl, 10) > 0)) e.scope = 'شناسه قالب باید عدد مثبت باشد';
   }
-  if (!edit && srv.on && !(Number(srv.capacity) >= 1 && Number(srv.capacity) <= 100000))
+  if (!edit && first.on && !needsTarget(f.kind) && !(Number(first.capacity) >= 1 && Number(first.capacity) <= 100000))
     e.capacity = 'ظرفیت باید بین ۱ تا ۱۰۰٬۰۰۰ باشد';
   return e;
 }

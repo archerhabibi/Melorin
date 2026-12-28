@@ -7,7 +7,7 @@ const where = (label) => groups.find(([, items]) => items.some((i) => i[0] === l
 
 describe('admin menu structure (architecture audit §5-§6)', () => {
   it('groups infrastructure as panels, monitoring, and one operations hub that holds the bulk runs as a tab', () => {
-    for (const label of ['پنل‌ها و سرورها', 'پایش و سلامت', 'عملیات مدیریتی']) {
+    for (const label of ['پنل‌ها و مقصدهای فروش', 'پایش و سلامت', 'عملیات مدیریتی']) {
       expect(where(label), label).toBe('زیرساخت و عملیات پنل');
       expect(SECTION_AREA[label], label).toBe('infrastructure');
     }

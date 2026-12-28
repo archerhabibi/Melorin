@@ -7,7 +7,7 @@ from melorin.kernel.base import Base, IdMixin, TimestampMixin
 
 
 class Bundle(IdMixin, TimestampMixin, Base):
-    """A sales bundle (UI name: بسته فروش): panels + connection kind + routing, naming and quota policy.
+    """A sales bundle (UI name: بسته فروش): destinations + connection kind + routing, naming and quota policy.
 
     The table keeps its historical name ``bundles``; only the customer/admin vocabulary changed.
     """
@@ -17,7 +17,7 @@ class Bundle(IdMixin, TimestampMixin, Base):
     selection_mode: Mapped[str] = mapped_column(String(20), default="automatic")  # automatic | manual
     balancing: Mapped[str] = mapped_column(
         String(20), default="round_robin", server_default="round_robin"
-    )  # how an automatic bundle spreads NEW sales over its destinations: round_robin | least_fill | fill_first
+    )  # how an automatic bundle spreads NEW sales over its destinations: round_robin | least_active | least_fill | fill_first
     naming_mode: Mapped[str] = mapped_column(String(20), default="automatic")  # automatic | custom
     kind_label: Mapped[str] = mapped_column(
         String(40), default="", server_default=""
@@ -29,18 +29,19 @@ class Bundle(IdMixin, TimestampMixin, Base):
     config: Mapped[dict | None] = mapped_column(JSON)
 
 
-class BundleMember(IdMixin, TimestampMixin, Base):
-    __tablename__ = "bundle_members"
-    __table_args__ = (UniqueConstraint("bundle_id", "panel_id"),)
+class BundleDestination(IdMixin, TimestampMixin, Base):
+    """One destination a bundle may sell. Membership, order, label and a per-bundle sales quota: NEVER capacity, which
+    belongs to the destination and is counted once however many bundles use it (ADR-001)."""
+
+    __tablename__ = "bundle_destinations"
+    __table_args__ = (UniqueConstraint("bundle_id", "destination_id"),)
     bundle_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
-    panel_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("panels.id"), index=True)
+    destination_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("destinations.id"), index=True)
     is_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     sales_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
     sold_count: Mapped[int] = mapped_column(Integer, default=0)
     sort: Mapped[int] = mapped_column(Integer, default=0)
-    label: Mapped[str | None] = mapped_column(
-        String(80), nullable=True
-    )  # what a customer sees in a manual bundle (never the panel's own name)
+    label: Mapped[str | None] = mapped_column(String(80), nullable=True)  # what a customer sees in a manual bundle
 
 
 class BundleProduct(IdMixin, TimestampMixin, Base):

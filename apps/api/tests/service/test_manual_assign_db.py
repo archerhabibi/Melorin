@@ -20,7 +20,7 @@ from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.stores import StoreMembership
 from melorin.kernel.models.system import AuditEvent
-from melorin.kernel.models.vpn import Panel, PanelAdmin, PanelOrphan, VpnAccount
+from melorin.kernel.models.vpn import Destination, Panel, PanelAdmin, PanelOrphan, VpnAccount
 from melorin.modules.admin import panel_orphans
 from melorin.modules.reports import timeseries
 from melorin.modules.eventcenter import rules
@@ -45,7 +45,7 @@ async def maker(monkeypatch):
         yield async_sessionmaker(engine, expire_on_commit=False)
 
 
-async def seed(maker, *, orphan_status="open", owner="ml_main", admin_username="ml_main", member=True):
+async def seed(maker, *, orphan_status="open", owner="ml_main", admin_username="ml_main", member=True, destinations=1):
     async with maker() as s:
         store, customer, admin, product = (
             await make_store(s),
@@ -56,6 +56,8 @@ async def seed(maker, *, orphan_status="open", owner="ml_main", admin_username="
         panel = Panel(name="pg", kind="mock", base_url="http://pg", is_enabled=True)
         s.add(panel)
         await s.flush()
+        slots = [Destination(panel_id=panel.id, name=f"slot{i}") for i in range(destinations)]
+        s.add_all(slots)
         if admin_username:
             s.add(PanelAdmin(panel_id=panel.id, store_id=store.id, username=admin_username, status="active"))
         if member:
@@ -70,6 +72,7 @@ async def seed(maker, *, orphan_status="open", owner="ml_main", admin_username="
             "product": product.id,
             "panel": panel.id,
             "orphan": orphan.id,
+            "destinations": [d.id for d in slots],
         }
 
 
@@ -233,6 +236,27 @@ async def test_the_same_panel_user_cannot_be_assigned_twice(maker, monkeypatch):
 
 
 # ------------------------------------------------------------------------------------------------------------- exclusions
+@pytest.mark.parametrize("count", [0, 2])
+async def test_without_one_obvious_destination_nothing_is_created(maker, monkeypatch, count):
+    ids = await seed(maker, destinations=count)
+    use(monkeypatch, FakePanel([remote("hand_made", ref="7")]))
+    with pytest.raises(AppError) as err:
+        await assign(maker, ids)
+    assert (err.value.code, err.value.status) == ("DESTINATION_REQUIRED", 422)
+    async with maker() as s:
+        assert (await s.scalars(select(VpnAccount))).first() is None
+        assert (await s.scalars(select(Order))).first() is None
+        assert (await s.get(PanelOrphan, ids["orphan"])).status == "open"
+
+
+async def test_a_chosen_destination_is_kept_on_the_account(maker, monkeypatch):
+    ids = await seed(maker, destinations=2)
+    use(monkeypatch, FakePanel([remote("hand_made", ref="7")]))
+    r = await assign(maker, ids, destination_id=ids["destinations"][1])
+    async with maker() as s:
+        assert (await s.get(VpnAccount, r.account.id)).destination_id == ids["destinations"][1]
+
+
 async def _assigned(maker, monkeypatch):
     ids = await seed(maker)
     use(monkeypatch, FakePanel([remote("hand_made", ref="7")]))

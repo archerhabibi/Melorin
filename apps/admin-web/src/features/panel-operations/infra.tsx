@@ -4,14 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Boxes, Layers, PanelTop } from 'lucide-react';
 import { useCall } from '../../api/api.ts';
 import { tint, useRows } from '../../shared/kit.tsx';
-import type { CallFn, Json, Rec } from '../../shared/types.ts';
+import type { Json, Rec } from '../../shared/types.ts';
 
 /* ---------- chain definition ---------- */
 export const CHAIN = [
   {
     key: 'panels',
     slug: 'panels',
-    title: 'پنل‌ها و سرورها',
+    title: 'پنل‌ها و مقصدهای فروش',
     one: 'پنل',
     Icon: PanelTop,
     tone: 'in',
@@ -24,7 +24,7 @@ export const CHAIN = [
     one: 'بسته',
     Icon: Layers,
     tone: 'wn',
-    hint: 'مسیر فروش: پنل‌ها + پکیج‌ها و قیمت (الزامی)',
+    hint: 'مسیر فروش: مقصدها + پکیج‌ها و قیمت (الزامی)',
   },
   {
     key: 'products',
@@ -37,7 +37,7 @@ export const CHAIN = [
   },
 ];
 
-/* ---------- hash routing helpers (#/panels?id=<id>&add=server) ---------- */
+/* ---------- hash routing helpers (#/panels?id=<id>&add=destination) ---------- */
 const readParams = () => new URLSearchParams(window.location.hash.split('?')[1] || '');
 export function useHashParams() {
   const [p, setP] = useState(readParams);
@@ -90,34 +90,55 @@ export function Dot({ s, ping }: { s?: Json; ping?: Json }) {
   );
 }
 
-/** Why a server can / cannot receive a NEW account right now (mirrors allocation._reject_reason, capacity aside). */
-export function serverState(s: Json, panel: Json) {
-  if (!s.is_enabled) return { key: 'off', tone: 'mu', label: 'سرور غیرفعال', ok: false };
+/** Providers where a destination must name one group / template / inbound before it can sell. */
+const NEEDS_TARGET = ['pasarguard', 'sanaei'];
+/** Why a destination can / cannot receive a NEW account right now (mirrors ``allocation.eligibility.reject_reason``). */
+export function destinationState(s: Json, panel: Json) {
+  if (!s.is_enabled) return { key: 'off', tone: 'mu', label: 'مقصد غیرفعال', ok: false };
   if (!panel) return { key: 'nopanel', tone: 'bd', label: 'پنل حذف‌شده', ok: false };
   if (!panel.is_enabled) return { key: 'panel_off', tone: 'wn', label: 'پنل غیرفعال', ok: false };
   const h = health(panel);
   if (h === 'unhealthy') return { key: 'panel_bad', tone: 'bd', label: 'پنل ناسالم', ok: false };
   if (h === 'unknown') return { key: 'panel_unknown', tone: 'wn', label: 'سلامت پنل بررسی نشده', ok: false };
-  if (s.capacity && s.active_accounts >= s.capacity) return { key: 'full', tone: 'bd', label: 'ظرفیت پر', ok: false };
+  if (s.target_type === 'legacy' && NEEDS_TARGET.includes(panel.kind))
+    return { key: 'no_target', tone: 'bd', label: 'گروه/اینباند مشخص ندارد', ok: false };
+  if (s.sellable === false) return { key: 'blocked', tone: 'bd', label: 'روی پنل قابل فروش نیست', ok: false };
+  if (s.capacity && used(s) >= s.capacity) return { key: 'full', tone: 'bd', label: 'ظرفیت پر', ok: false };
+  // Anything else the server knows (usage unknown, removed on the panel, …) with the same words checkout uses.
+  if (s.sale_blocker) return { key: 'blocked', tone: 'wn', label: s.sale_blocker, ok: false };
   return { key: 'ready', tone: 'ok', label: 'آماده فروش', ok: true };
 }
-export const free = (s: Json) => Math.max(0, (s.capacity || 0) - (s.active_accounts || 0));
-export const usage = (s: Json) => (s.capacity ? s.active_accounts / s.capacity : 0);
+/** Places taken, as checkout counts them (own accounts or the panel's count, plus paid places not yet created). */
+export const used = (s: Json): number => s.capacity_info?.used ?? s.active_accounts ?? 0;
+/** An unknown fill is never free room. */
+export const free = (s: Json) => (s.capacity_info?.usage_unknown ? 0 : Math.max(0, (s.capacity || 0) - used(s)));
+export const usage = (s: Json) => (s.capacity ? used(s) / s.capacity : 0);
 
 /* ---------- derived index ---------- */
-export function buildIndex(panels: Json, servers: Json, groups: Json, products: Json) {
+const sumOf = (list: Json, f: (x: Json) => number) => list.reduce((a: number, x: Json) => a + f(x), 0);
+function pushUnique(map: Map<Json, Json[]>, key: Json, value: Json) {
+  const l = map.get(key) || map.set(key, []).get(key)!;
+  if (!l.includes(value)) l.push(value);
+}
+export function buildIndex(panels: Json, destinations: Json, groups: Json, products: Json) {
   const panelById = new Map(panels.map((p: Json) => [p.id, p]));
   const groupById = new Map(groups.map((g: Json) => [g.id, g]));
-  const serversByPanel = new Map(),
+  const destinationById = new Map(destinations.map((s: Json) => [s.id, s]));
+  const destinationsByPanel = new Map(),
     groupsByPanel = new Map(),
+    groupsByDestination = new Map(),
     productsByGroup = new Map();
-  servers.forEach((s: Json) => {
-    (serversByPanel.get(s.panel_id) || serversByPanel.set(s.panel_id, []).get(s.panel_id)).push(s);
-  });
+  destinations.forEach((s: Json) => pushUnique(destinationsByPanel, s.panel_id, s));
+  /** The destinations of a bundle that still exist; ``onlyEnabled`` keeps the memberships switched on in that bundle. */
+  const membersOf = (g: Json, onlyEnabled = false): Json[] =>
+    (g.destinations || [])
+      .filter((m: Json) => !onlyEnabled || m.is_enabled)
+      .map((m: Json) => destinationById.get(m.destination_id))
+      .filter(Boolean);
   groups.forEach((g: Json) =>
-    (g.panels || []).forEach((m: Json) => {
-      const l = groupsByPanel.get(m.panel_id) || groupsByPanel.set(m.panel_id, []).get(m.panel_id);
-      if (!l.includes(g)) l.push(g);
+    membersOf(g).forEach((s: Json) => {
+      pushUnique(groupsByDestination, s.id, g);
+      pushUnique(groupsByPanel, s.panel_id, g);
     }),
   );
   const productById = new Map(products.map((p: Json) => [p.id, p]));
@@ -131,73 +152,72 @@ export function buildIndex(panels: Json, servers: Json, groups: Json, products: 
     }),
   );
 
+  const isLive = (s: Json) => destinationState(s, panelById.get(s.panel_id)).ok;
   const panelStat = (id: Json) => {
-    const l = serversByPanel.get(id) || [];
+    const l = destinationsByPanel.get(id) || [];
     return {
       n: l.length,
       enabled: l.filter((s: Json) => s.is_enabled).length,
-      capacity: l.reduce((a: Json, s: Json) => a + (s.capacity || 0), 0),
-      active: l.reduce((a: Json, s: Json) => a + (s.active_accounts || 0), 0),
+      capacity: sumOf(l, (s) => s.capacity || 0),
+      active: sumOf(l, used),
     };
   };
+  /** A destination shared by several bundles is shown under each of them; its capacity is still one and the same. */
   const groupStat = (g: Json) => {
-    const ids = (g.panels || []).map((m: Json) => m.panel_id);
-    const l = ids.flatMap((id: Json) => serversByPanel.get(id) || []);
-    const live = l.filter((s: Json) => serverState(s, panelById.get(s.panel_id)).ok);
+    const l = membersOf(g);
+    const live = membersOf(g, true).filter(isLive);
     return {
-      panels: ids.length,
-      servers: l.length,
+      destinations: l.length,
       live: live.length,
-      capacity: l.reduce((a: Json, s: Json) => a + (s.capacity || 0), 0),
-      active: l.reduce((a: Json, s: Json) => a + (s.active_accounts || 0), 0),
-      free: live.reduce((a: Json, s: Json) => a + free(s), 0),
+      capacity: sumOf(l, (s) => s.capacity || 0),
+      active: sumOf(l, used),
+      free: sumOf(live, free),
     };
   };
-  /** What the core could actually allocate for a product: bundles listing it → enabled members → live servers. */
+  /** What the core could actually allocate for a product: bundles listing it → enabled members → live destinations. */
   const reach = (p: Json) => {
     let gs = groupsByProduct.get(p.id) || [];
     if (!gs.length && p.default_bundle_id && groupById.get(p.default_bundle_id))
       gs = [groupById.get(p.default_bundle_id)];
     let issue = '';
-    const panelIds = new Set();
+    const reachable = new Set<Json>(); // a destination shared by two bundles is one destination
     if (!gs.length) issue = 'در هیچ بسته فروشی نیست؛ قابل فروش نیست';
     else {
       const on = gs.filter((g: Json) => g.is_enabled);
       if (!on.length) issue = 'همه بسته‌های این محصول غیرفعال‌اند';
-      else
-        on.forEach((g: Json) =>
-          (g.panels || []).filter((m: Json) => m.is_enabled).forEach((m: Json) => panelIds.add(m.panel_id)),
-        );
-      if (!issue && !panelIds.size) issue = 'بسته‌های این محصول پنل فعالی ندارند';
+      else on.forEach((g: Json) => membersOf(g, true).forEach((s: Json) => reachable.add(s)));
+      if (!issue && !reachable.size) issue = 'بسته‌های این محصول مقصد فعالی ندارند';
     }
-    const cands = issue ? [] : servers.filter((s: Json) => panelIds.has(s.panel_id));
-    const live = cands.filter((s: Json) => serverState(s, panelById.get(s.panel_id)).ok);
-    if (!issue && !cands.length) issue = 'هیچ سروری روی پنل‌های این بسته‌ها تعریف نشده است';
-    else if (!issue && !live.length) issue = 'سرورهای سازگار همه غیرفعال، پر یا روی پنل ناسالم‌اند';
+    const cands = [...reachable];
+    const live = cands.filter((s: Json) => isLive(s) && free(s) > 0);
+    if (!issue && !live.length) issue = 'مقصدهای این بسته‌ها همه غیرفعال، پر یا غیرقابل فروش‌اند';
     return {
       group: gs[0] || null,
       groups: gs,
       direct: false,
-      servers: cands,
+      destinations: cands,
       live,
       free: live.reduce((a: Json, s: Json) => a + free(s), 0),
       issue,
       ok: !issue,
     };
   };
-  /** Products that can end up on a server of `panelId`: active products listed in an enabled bundle that has the panel enabled. */
+  /** Products that can end up on a destination of `panelId`: active products of an enabled bundle that sells one of them. */
   const productsForPanel = (panelId: Json) =>
     products.filter((p: Json) => {
       if (!p.is_active) return false;
       return (groupsByProduct.get(p.id) || []).some(
-        (g: Json) => g.is_enabled && (g.panels || []).some((m: Json) => m.is_enabled && m.panel_id === panelId),
+        (g: Json) => g.is_enabled && membersOf(g, true).some((s: Json) => s.panel_id === panelId),
       );
     });
   return {
     panelById,
     groupById,
-    serversByPanel,
+    destinationById,
+    destinationsByPanel,
     groupsByPanel,
+    groupsByDestination,
+    membersOf,
     productsByGroup,
     panelStat,
     groupStat,
@@ -209,23 +229,28 @@ export function buildIndex(panels: Json, servers: Json, groups: Json, products: 
 
 /** Load only the endpoints a screen needs. Pass `{ needs: ["panels","groups"] }` for lazy-loading (#3).
  * Default (no arg) fetches all four — backward-compatible. */
-export function useInfra(api: Json, { needs = ['panels', 'servers', 'groups', 'products'] } = {}) {
+export function useInfra(api: Json, { needs = ['panels', 'destinations', 'groups', 'products'] } = {}) {
   const has = (k: Json) => needs.includes(k);
   const call = useCall(api);
   const panels = useRows(call, '/api/v1/admin/panels', { skip: !has('panels') });
-  const servers = useRows(call, '/api/v1/admin/servers', { skip: !has('servers') });
+  const destinations = useRows(call, '/api/v1/admin/destinations', { skip: !has('destinations') });
   const groups = useRows(call, '/api/v1/admin/bundles', { skip: !has('groups') });
   const products = useRows(call, '/api/v1/admin/products', { skip: !has('products') });
   // Track loading/failed only for requested endpoints (skip initialises rows to [])
-  const needed = [panels, servers, groups, products].filter((_, i) =>
-    has(['panels', 'servers', 'groups', 'products'][i]),
+  const needed = [panels, destinations, groups, products].filter((_, i) =>
+    has(['panels', 'destinations', 'groups', 'products'][i]),
   );
   const idx = useMemo(
-    () => buildIndex(panels.rows || [], servers.rows || [], groups.rows || [], products.rows || []),
-    [panels.rows, servers.rows, groups.rows, products.rows],
+    () => buildIndex(panels.rows || [], destinations.rows || [], groups.rows || [], products.rows || []),
+    [panels.rows, destinations.rows, groups.rows, products.rows],
   );
   const _loaderRef = useRef<Json>(null);
-  _loaderRef.current = { panels: panels.load, servers: servers.load, groups: groups.load, products: products.load };
+  _loaderRef.current = {
+    panels: panels.load,
+    destinations: destinations.load,
+    groups: groups.load,
+    products: products.load,
+  };
   const reload = useCallback(
     () => Promise.all(needs.map((k) => _loaderRef.current[k]())),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- T-W08: reviewed, dependency list intentionally limited (adding the flagged value risks refetch loops); verify in a browser before changing
@@ -234,7 +259,7 @@ export function useInfra(api: Json, { needs = ['panels', 'servers', 'groups', 'p
   return {
     call,
     panels,
-    servers,
+    destinations,
     groups,
     products,
     idx,
@@ -283,24 +308,10 @@ export const Warn = ({ children, tone = 'wn' }: { children?: ReactNode; tone?: J
   </p>
 );
 
-/* ---------- group membership (one API, used by the panel screen AND the group screen) ---------- */
-/** Panel ids of a group in priority order. */
+/* ---------- bundle membership (edited only on the bundle screen) ---------- */
+/** Destination ids of a bundle in priority order. */
 export const memberIds = (g: Json) =>
-  (g?.panels || [])
+  (g?.destinations || [])
     .slice()
     .sort((a: Json, b: Json) => a.sort - b.sort)
-    .map((m: Json) => m.panel_id);
-/** PATCH the member list of a group. Returns "" on success or an error text. */
-export async function saveGroupPanels(call: CallFn, group: Json, panelIds: Json) {
-  const r = await call(`/api/v1/admin/bundles/${group.id}`, {
-    method: 'PATCH',
-    body: JSON.stringify({ panel_ids: panelIds }),
-  });
-  if (r.ok) return '';
-  try {
-    const d = await r.json();
-    return d?.error?.message || (typeof d?.detail === 'string' ? d.detail : '') || 'تغییر پنل‌های بسته ناموفق بود';
-  } catch {
-    return 'تغییر پنل‌های بسته ناموفق بود';
-  }
-}
+    .map((m: Json) => m.destination_id);

@@ -23,7 +23,7 @@ from melorin.modules.payments import router as pay_router
 from melorin.kernel.models.payments import Payment
 from melorin.modules.vpn_accounts import renewal
 from melorin.modules.vpn_accounts import router as vpn_router
-from melorin.kernel.models.vpn import VpnAccount
+from melorin.kernel.models.vpn import Destination, Panel, VpnAccount
 
 NOW = dt.datetime.now(dt.UTC)
 
@@ -32,7 +32,7 @@ def _ctx(store, user):
     return StoreContext(store=store, user=user, membership=None)
 
 
-async def _account(s, *, user, store, product, name):
+async def _account(s, *, user, store, product, name, slot):
     order = await make_order(s, user=user, store=store, product=product)
     a = VpnAccount(
         delivery_snapshot={"subscription_url": f"https://sub.test/{name}", "links": []},
@@ -41,6 +41,8 @@ async def _account(s, *, user, store, product, name):
         store_id=store.id,
         order_id=order.id,
         product_id=product.id,
+        panel_id=slot.panel_id,
+        destination_id=slot.id,
         status="active",
         sold_expires_at=NOW + dt.timedelta(days=5),
         sold_traffic_bytes=10 * 1024**3,
@@ -58,9 +60,15 @@ async def _world(s):
         await make_store(s, kind="reseller", owner=await make_user(s)),
     )
     p = await make_product(s)
-    a_in_a, o_in_a = await _account(s, user=alice, store=store_a, product=p, name="alice_in_a")
-    a_in_b, o_in_b = await _account(s, user=alice, store=store_b, product=p, name="alice_in_b")
-    b_in_a, o_bob = await _account(s, user=bob, store=store_a, product=p, name="bob_in_a")
+    panel = Panel(name="pg", kind="mock", base_url="http://pg", is_enabled=True)
+    s.add(panel)
+    await s.flush()
+    slot = Destination(panel_id=panel.id, name="slot")
+    s.add(slot)
+    await s.flush()
+    a_in_a, o_in_a = await _account(s, user=alice, store=store_a, product=p, name="alice_in_a", slot=slot)
+    a_in_b, o_in_b = await _account(s, user=alice, store=store_b, product=p, name="alice_in_b", slot=slot)
+    b_in_a, o_bob = await _account(s, user=bob, store=store_a, product=p, name="bob_in_a", slot=slot)
     pay = lambda u, st: Payment(
         user_id=u.id, store_id=st.id, purpose="wallet_topup", provider="manual_card", amount=1000, currency="IRT", status="pending"
     )  # noqa: E731

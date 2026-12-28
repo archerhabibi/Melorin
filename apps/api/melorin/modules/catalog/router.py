@@ -19,7 +19,7 @@ from melorin.modules.catalog.schemas import (
     CouponPatch,
     CouponValidateIn,
     BundleOut,
-    BundlePanelOut,
+    BundleChoiceOut,
     QuoteRequest,
     QuoteWalletOut,
     QueueAfter,
@@ -194,7 +194,7 @@ async def bundles(store_id: uuid.UUID, session: Session):
             kind_label=v.group.kind_label,
             selection_mode=v.group.selection_mode,
             naming_mode=v.group.naming_mode,
-            panels=[BundlePanelOut(id=pid, label=label) for pid, label in v.panels],
+            destinations=[BundleChoiceOut(id=did, label=label) for did, label in v.destinations],
         )
         for v in await allocation.sellable_bundles(session, store)
     ]
@@ -262,7 +262,16 @@ async def renewal_packages(account_id: uuid.UUID, ctx: StoreCtx, session: Sessio
 
 
 async def _quote(
-    session, ctx, product_id, code, *, bundle_id=None, selected_panel_id=None, vpn_account_id=None, enforce=False, renewal_mode="replace"
+    session,
+    ctx,
+    product_id,
+    code,
+    *,
+    bundle_id=None,
+    selected_destination_id=None,
+    vpn_account_id=None,
+    enforce=False,
+    renewal_mode="replace",
 ):
     product, sp = await service.get_sellable(session, ctx.store, product_id)
     account = await _owned_account(session, ctx, vpn_account_id) if vpn_account_id else None
@@ -283,7 +292,7 @@ async def _quote(
         kind="renewal" if account else "purchase",
         account=account,
         bundle_id=bundle_id,
-        selected_panel_id=selected_panel_id,
+        selected_destination_id=selected_destination_id,
         enforce=enforce,
     )
     coupon, disc = await service.resolve_coupon(session, ctx.store, ctx.user.id, product, plan.unit_price, code, lock=False)
@@ -310,7 +319,7 @@ async def checkout_quote(body: QuoteRequest, ctx: StoreCtx, session: Session):
         body.product_id,
         body.coupon_code,
         bundle_id=body.bundle_id,
-        selected_panel_id=body.selected_panel_id,
+        selected_destination_id=body.selected_destination_id,
         vpn_account_id=body.vpn_account_id,
         enforce=True,
         renewal_mode=body.renewal_mode,

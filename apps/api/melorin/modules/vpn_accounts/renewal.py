@@ -61,6 +61,9 @@ def eligibility(account, *, now: dt.datetime | None = None) -> Eligibility:
             f"مهلت تمدید این اکانت ({GRACE_DAYS} روز پس از انقضا) تمام شده است؛ لطفاً اکانت جدید تهیه کنید.",
             until,
         )
+    if not (account.panel_id and account.destination_id):
+        # A renewal stays on the account's own destination; without that link it could only be parked after payment.
+        return Eligibility(False, "ACCOUNT_NOT_RENEWABLE", "این اکانت به مقصد فروش وصل نیست؛ برای تمدید با پشتیبانی تماس بگیرید.", until)
     return Eligibility(True, renew_until=until)
 
 

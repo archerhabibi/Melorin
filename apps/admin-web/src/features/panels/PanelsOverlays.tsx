@@ -1,5 +1,4 @@
-import { ServerForm } from './ServerForm.tsx';
-import { ServerImport } from './ServerImport.tsx';
+import { DestinationForm } from './DestinationForm.tsx';
 import { TargetWizard } from './TargetPicker.tsx';
 import { PanelDrawer } from './PanelDrawer.tsx';
 import { PanelDetailDrawer } from './PanelDetailDrawer.tsx';
@@ -19,18 +18,16 @@ export function PanelsOverlays({
   removePanel,
   detailFor,
   setDetailFor,
-  srvDrawer,
-  setSrvDrawer,
-  srvPanel,
-  srvEditing,
+  destDrawer,
+  setDestDrawer,
+  destPanel,
+  destEditing,
   locations,
-  srvBusy,
-  srvToggle,
-  removeServer,
+  destBusy,
+  destToggle,
+  removeDestination,
   wizardFor,
   setWizardFor,
-  importFor,
-  setImportFor,
 }: Record<string, any>) {
   return (
     <>
@@ -39,7 +36,6 @@ export function PanelsOverlays({
           api={api}
           key={drawer}
           panel={drawer === 'add' ? null : editing}
-          groups={infra.groups.rows || []}
           idx={idx}
           onClose={() => setDrawer(null)}
           onSubmit={save}
@@ -63,20 +59,20 @@ export function PanelsOverlays({
           onClose={() => setDetailFor(null)}
         />
       )}
-      {srvDrawer && srvPanel && (!srvDrawer.serverId || srvEditing) && (
-        <ServerForm
-          key={`${srvDrawer.panelId}:${srvDrawer.serverId || 'new'}`}
+      {destDrawer && destPanel && (!destDrawer.destinationId || destEditing) && (
+        <DestinationForm
+          key={`${destDrawer.panelId}:${destDrawer.destinationId || 'new'}`}
           api={api}
           toast={toast}
           infra={infra}
-          panel={srvPanel}
-          server={srvEditing || null}
+          panel={destPanel}
+          destination={destEditing || null}
           locations={locations}
-          toggling={srvEditing ? srvBusy.has(srvEditing.id) : false}
-          onToggle={srvToggle}
-          onDelete={removeServer}
+          toggling={destEditing ? destBusy.has(destEditing.id) : false}
+          onToggle={destToggle}
+          onDelete={removeDestination}
           onSaved={infra.reload}
-          onClose={() => setSrvDrawer(null)}
+          onClose={() => setDestDrawer(null)}
         />
       )}
       {wizardFor && (
@@ -85,15 +81,6 @@ export function PanelsOverlays({
           toast={toast}
           panel={wizardFor}
           onClose={() => setWizardFor(null)}
-          onDone={infra.reload}
-        />
-      )}
-      {importFor && (
-        <ServerImport
-          api={api}
-          toast={toast}
-          panel={importFor}
-          onClose={() => setImportFor(null)}
           onDone={infra.reload}
         />
       )}

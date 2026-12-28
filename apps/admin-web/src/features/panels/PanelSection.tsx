@@ -3,13 +3,12 @@ import { describeTarget, lacksNames, storedListing, ago as lastAssigned } from '
 import { usePanelTargets } from './TargetPicker.tsx';
 import type { Api } from './panelPreview.ts';
 import { Badge, dt } from '../../shared/ui.tsx';
-import { Dot, HLABEL, RelChip, health, serverState, usage } from '../panel-operations/infra.tsx';
+import { Dot, HLABEL, RelChip, health, destinationState, usage, used } from '../panel-operations/infra.tsx';
 import { Ring, CopyButton, Switch, DeleteButton, capTone, num, tint } from '../../shared/kit.tsx';
 import {
   AlertTriangle,
   ChevronDown,
   ExternalLink,
-  FolderInput,
   Layers,
   MapPin,
   Pencil,
@@ -22,11 +21,11 @@ import { ubSummary } from './upstreamBot.ts';
 import { ago, isStale, kindOf, Meter } from './panelUi.tsx';
 import type { Json, Rec } from '../../shared/types.ts';
 
-const targetOfServer = (s: Json) =>
+const targetOfDestination = (s: Json) =>
   s.effective_target && Object.keys(s.effective_target).length ? s.effective_target : s.target;
 
-// ---------- one panel with its servers ----------
-function ServerRow({
+// ---------- one panel with its destinations ----------
+function DestinationRow({
   s,
   panel,
   live,
@@ -43,9 +42,9 @@ function ServerRow({
   onToggle?: Json;
   onDelete?: Json;
 }) {
-  const st = serverState(s, panel),
+  const st = destinationState(s, panel),
     dim = s.is_enabled ? '' : 'opacity-60';
-  const target = targetOfServer(s);
+  const target = targetOfDestination(s);
   const stored = storedListing(s.destination_health);
   // A live reading is newer than what the last check stored, so it is searched first.
   const names = {
@@ -64,7 +63,7 @@ function ServerRow({
               {s.name}
             </b>
             {!s.allow_test && (
-              <span className="badge b-mu" title="اکانت تست روی این سرور ساخته نمی‌شود">
+              <span className="badge b-mu" title="اکانت تست روی این مقصد ساخته نمی‌شود">
                 بدون تست
               </span>
             )}
@@ -79,7 +78,7 @@ function ServerRow({
             <span className={`badge b-${st.tone}`}>{st.label}</span>
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--mu)]">
-            <span className="badge b-in" title={`مقصد اتصال این سرور: ${describeTarget(target, names)}`}>
+            <span className="badge b-in" title={`ساخت اکانت روی: ${describeTarget(target, names)}`}>
               {describeTarget(target, names, 3)}
             </span>
             <span title="آخرین فروش جدید که به این مقصد رسید">آخرین تخصیص: {lastAssigned(s.last_assigned_at)}</span>
@@ -110,42 +109,40 @@ const STRIPE: Rec = { healthy: 'var(--ok)', degraded: 'var(--wn)', unhealthy: 'v
 export function PanelSection({
   api,
   p,
-  servers,
+  destinations,
   stat,
   groups,
   busy,
-  srvBusy,
+  destBusy,
   filtered,
   dense,
   onCheck,
   onEdit,
   onToggle,
   onDelete,
-  onSrvAdd,
-  onSrvEdit,
-  onSrvToggle,
-  onSrvDelete,
-  onImport,
+  onDestAdd,
+  onDestEdit,
+  onDestToggle,
+  onDestDelete,
   onWizard,
 }: {
   api: Api;
   p?: Json;
-  servers?: Json;
+  destinations?: Json;
   stat?: Json;
   groups?: Json;
   busy?: Json;
-  srvBusy?: Json;
+  destBusy?: Json;
   filtered?: Json;
   dense?: Json;
   onCheck?: Json;
   onEdit?: Json;
   onToggle?: Json;
   onDelete?: Json;
-  onSrvAdd?: Json;
-  onSrvEdit?: Json;
-  onSrvToggle?: Json;
-  onSrvDelete?: Json;
-  onImport?: Json;
+  onDestAdd?: Json;
+  onDestEdit?: Json;
+  onDestToggle?: Json;
+  onDestDelete?: Json;
   onWizard?: Json;
 }) {
   const h = health(p),
@@ -154,12 +151,12 @@ export function PanelSection({
     t = capTone(u),
     stale = isStale(p) && p.is_enabled;
   const [open, setOpen] = useState(true);
-  const showServers = !dense && open;
+  const showDestinations = !dense && open;
   // Right after saving, no check has stored the group names yet: read them from the panel once, only then.
   const unnamed =
     p.kind === 'pasarguard' &&
     !dense &&
-    servers.some((s: Json) => lacksNames(targetOfServer(s), storedListing(s.destination_health)));
+    destinations.some((s: Json) => lacksNames(targetOfDestination(s), storedListing(s.destination_health)));
   const live = usePanelTargets(api, unnamed ? p.id : undefined);
   return (
     <section
@@ -216,7 +213,7 @@ export function PanelSection({
                 <b className="num block text-sm text-[var(--tx)]">
                   {num(stat.active)} <span className="font-normal text-[var(--mu)]">/ {num(stat.capacity)}</span>
                 </b>
-                {num(stat.n)} سرور
+                {num(stat.n)} مقصد
               </div>
             </div>
           )}
@@ -277,28 +274,24 @@ export function PanelSection({
       </header>
       {dense ? (
         <div className="flex flex-wrap items-center gap-1.5 px-5 py-3">
-          {servers.length ? (
-            servers.map((sv: Json) => {
-              const st = serverState(sv, p);
+          {destinations.length ? (
+            destinations.map((sv: Json) => {
+              const st = destinationState(sv, p);
               return (
-                <span
-                  key={sv.id}
-                  className="spec"
-                  title={`${st.label} · ${num(sv.active_accounts)} از ${num(sv.capacity)}`}
-                >
+                <span key={sv.id} className="spec" title={`${st.label} · ${num(used(sv))} از ${num(sv.capacity)}`}>
                   <span
                     className="h-2 w-2 rounded-full"
                     style={{ background: `var(--${st.ok ? capTone(usage(sv)) : st.tone})` }}
                   />
                   {sv.name}
                   <span className="num font-normal text-[var(--mu)]">
-                    {num(sv.active_accounts)}/{num(sv.capacity)}
+                    {num(used(sv))}/{num(sv.capacity)}
                   </span>
                 </span>
               );
             })
           ) : (
-            <span className="text-xs font-bold text-[var(--wn)]">بدون سرور</span>
+            <span className="text-xs font-bold text-[var(--wn)]">بدون مقصد</span>
           )}
         </div>
       ) : (
@@ -310,21 +303,21 @@ export function PanelSection({
             className="flex w-full items-center gap-2 border-b border-[var(--hair)] px-5 py-2 text-[11px] font-bold text-[var(--mu)] hover:text-[var(--tx)]"
           >
             <ChevronDown size={14} className={open ? '' : '-rotate-90'} />
-            مقصدها (گروه/اینباند)<span className="badge b-mu num">{num(servers.length)}</span>
+            مقصدها (گروه/اینباند)<span className="badge b-mu num">{num(destinations.length)}</span>
           </button>
-          {showServers &&
-            (servers.length ? (
+          {showDestinations &&
+            (destinations.length ? (
               <ul className="divide-y divide-[var(--hair)]">
-                {servers.map((sv: Json) => (
-                  <ServerRow
+                {destinations.map((sv: Json) => (
+                  <DestinationRow
                     key={sv.id}
                     s={sv}
                     panel={p}
                     live={live.data ?? undefined}
-                    busy={srvBusy.has(sv.id)}
-                    onEdit={onSrvEdit}
-                    onToggle={onSrvToggle}
-                    onDelete={onSrvDelete}
+                    busy={destBusy.has(sv.id)}
+                    onEdit={onDestEdit}
+                    onToggle={onDestToggle}
+                    onDelete={onDestDelete}
                   />
                 ))}
               </ul>
@@ -333,12 +326,12 @@ export function PanelSection({
                 <span className="flex items-center gap-2 text-[var(--wn)]">
                   <AlertTriangle size={15} />
                   {filtered
-                    ? 'سروری با این فیلتر روی این پنل نیست'
+                    ? 'مقصدی با این فیلتر روی این پنل نیست'
                     : 'این پنل هنوز مقصد ندارد؛ تا ظرفیت تعریف نشود اکانتی روی آن ساخته نمی‌شود.'}
                 </span>
                 {!filtered && (
                   <span className="flex flex-wrap items-center gap-2">
-                    <button className="btn" onClick={() => onSrvAdd(p)}>
+                    <button className="btn" onClick={() => onDestAdd(p)}>
                       <Plus size={15} />
                       افزودن اولین مقصد
                     </button>
@@ -353,19 +346,15 @@ export function PanelSection({
                 )}
               </div>
             ))}
-          {showServers && servers.length > 0 && (
+          {showDestinations && destinations.length > 0 && (
             <footer className="flex flex-wrap items-center gap-2 bg-[var(--sf2)] px-5 py-2.5">
-              <button className="btn btn-g" onClick={() => onSrvAdd(p)}>
+              <button className="btn btn-g" onClick={() => onDestAdd(p)}>
                 <Plus size={13} />
                 مقصد جدید
               </button>
               <button className="btn btn-g" onClick={() => onWizard(p)}>
                 <Layers size={13} />
                 ساخت از روی گروه/اینباندها
-              </button>
-              <button className="btn btn-g" onClick={() => onImport(p)}>
-                <FolderInput size={13} />
-                ورود دسته‌جمعی
               </button>
             </footer>
           )}

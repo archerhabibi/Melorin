@@ -33,11 +33,15 @@ def _sqlite_helpers(monkeypatch):
     async def next_code(session, sequence):
         return f"T{next(counter):05d}"
 
-    async def no_group(session, *, store_id, product, **kw):  # bundle placement has its own tests; here only the quota matters
+    async def no_place(session, order):  # bundle placement has its own tests; here only the quota matters
+        return None
+
+    async def no_group(session, *, store_id, product, **kw):
         return None, None
 
     monkeypatch.setattr(codes, "next_code", next_code)
     monkeypatch.setattr(allocation, "resolve_order_group", no_group)
+    monkeypatch.setattr(allocation, "hold_place", no_place)
 
 
 async def _member(s, user, store, *, status="active"):

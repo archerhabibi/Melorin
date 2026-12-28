@@ -179,7 +179,7 @@ export function ProductTable({
                   <td className="min-w-[130px]">
                     {r.ok ? (
                       <span className="badge b-ok" title={(r.groups || []).map((x: Json) => x.name).join('، ')}>
-                        {num(r.live.length)} سرور · {num(r.free)} آزاد
+                        {num(r.live.length)} مقصد · {num(r.free)} آزاد
                       </span>
                     ) : (
                       <span className="badge b-bd" title={r.issue}>

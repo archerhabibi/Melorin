@@ -59,7 +59,7 @@ export const extraRoutes = {
   پرداخت‌ها: PaymentsView,
   تیکت‌ها: Tickets,
   'محصولات VPN': ProductsView,
-  'پنل‌ها و سرورها': PanelsView,
+  'پنل‌ها و مقصدهای فروش': PanelsView,
   'بسته‌های فروش': BundlesView,
   کوپن‌ها: Coupons,
   'برنامه‌های معرفی': ReferralProgramsView,

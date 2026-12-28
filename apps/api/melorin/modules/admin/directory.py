@@ -146,7 +146,7 @@ async def vpn_accounts(
             "expires_at": a.sold_expires_at,
             "traffic_limit_bytes": a.sold_traffic_bytes,
             "traffic_used_bytes": None,  # Melorin stores no usage: read live (below) or unknown
-            "server_id": a.server_id,
+            "destination_id": a.destination_id,
             "panel_id": a.panel_id,
             "placement": a.placement,  # creation snapshot (destination keys only, never credentials)
         }

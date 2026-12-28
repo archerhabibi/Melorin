@@ -12,12 +12,12 @@ def _ui(name: str) -> str:
 
 
 def test_servers_ui_uses_only_endpoints_that_exist():
-    ui = _ui("PanelsView.tsx") + _ui("ServerForm.tsx")
+    ui = _ui("PanelsView.tsx") + _ui("DestinationForm.tsx")
     for route, decorator in (
-        ("/api/v1/admin/servers", '@router.get("/servers"'),
-        ("/api/v1/admin/servers", '@router.post("/servers"'),
-        ("/api/v1/admin/servers/{server_id}", '@router.patch("/servers/{server_id}"'),
-        ("/api/v1/admin/servers/{server_id}/state", '@router.post("/servers/{server_id}/state"'),
+        ("/api/v1/admin/destinations", '@router.get("/destinations"'),
+        ("/api/v1/admin/destinations", '@router.post("/destinations"'),
+        ("/api/v1/admin/destinations/{destination_id}", '@router.patch("/destinations/{destination_id}"'),
+        ("/api/v1/admin/destinations/{destination_id}/state", '@router.post("/destinations/{destination_id}/state"'),
     ):
         assert route in ui and decorator in ROUTER
     infra = _ui("infra.tsx")
@@ -28,11 +28,11 @@ def test_servers_live_inside_their_panel_screen():
     """A server is only a capacity slot of one panel: no separate Servers screen, one merged page."""
     assert not SRC.joinpath("ServersView.tsx").exists()
     panels = _ui("PanelsView.tsx") + _ui("PanelsOverlays.tsx")  # overlays split out of PanelsView
-    assert "ServerForm" in panels and "ServerImport" in panels
+    assert "DestinationForm" in panels and "TargetWizard" in panels
     extra = _ui("AdminExtra.tsx")
-    assert '"پنل‌ها و سرورها": PanelsView' in extra and "ServersView" not in extra
+    assert '"پنل‌ها و مقصدهای فروش": PanelsView' in extra and "ServersView" not in extra
     app = _ui("adminNav.ts")  # menu groups live in adminNav.ts since the App.tsx split
-    assert '["پنل‌ها و سرورها", PanelTop, "panels"]' in app and '"servers"' not in app
+    assert '["پنل‌ها و مقصدهای فروش", PanelTop, "panels"]' in app and '"servers"' not in app
     # menu regroup: the panel screen leads the infrastructure group; bundles and products are catalog entries next to marketing
     infra_group = app[app.index('"زیرساخت و عملیات پنل"') : app.index('"سیستم و امنیت"')]
     assert '"panels"' in infra_group and '"bundles"' not in infra_group
@@ -44,7 +44,7 @@ def test_servers_live_inside_their_panel_screen():
 
 def test_infra_screens_share_one_dependency_model():
     infra = _ui("infra.tsx")
-    for endpoint in ("/api/v1/admin/panels", "/api/v1/admin/servers", "/api/v1/admin/bundles", "/api/v1/admin/products"):
+    for endpoint in ("/api/v1/admin/panels", "/api/v1/admin/destinations", "/api/v1/admin/bundles", "/api/v1/admin/products"):
         assert endpoint in infra
     for page in ("PanelsView.tsx", "BundlesView.tsx", "ProductsView.tsx"):
         ui = _ui(page)
@@ -55,18 +55,19 @@ def test_infra_screens_share_one_dependency_model():
 
 
 def test_server_edit_never_resends_unchanged_fields():
-    form = _ui("ServerForm.tsx")
-    assert 'client.patch("/api/v1/admin/servers/{server_id}"' in form and "JSON.stringify(v) !== JSON.stringify(was[k])" in form
+    form = _ui("DestinationForm.tsx")
+    assert 'client.patch("/api/v1/admin/destinations/{destination_id}"' in form and "JSON.stringify(v) !== JSON.stringify(was[k])" in form
 
 
 def test_group_membership_is_saved_with_the_field_the_api_reads():
-    """Regression: the panel form used to PATCH {panels: [...]}, which the API ignores (field is panel_ids)."""
+    """Regression: a form once PATCHed a field the API ignores. Membership is ``destination_ids``, saved by the bundle screen only."""
     schemas = read_source(Path(__file__).parents[2].joinpath("melorin", "modules", "admin", "schemas.py"))
-    update = schemas[schemas.index("class UpdateBundle") : schemas.index("class BundleMemberInput")]
-    assert "panel_ids" in update
-    infra = _ui("infra.tsx")
-    assert "JSON.stringify({panel_ids: panelIds})" in infra
-    assert "JSON.stringify({ panels:" not in _ui("PanelsView.tsx")
+    update = schemas[schemas.index("class UpdateBundle") : schemas.index("class UpdateBundleDestination")]
+    assert "destination_ids" in update and "panel_ids" not in update
+    screen = _ui("BundlesView.tsx")
+    assert "destination_ids" in screen and "destination_labels" in screen
+    for name in ("BundlesView.tsx", "infra.tsx", "PanelsView.tsx", "PanelDrawer.tsx"):
+        assert "panel_ids" not in _ui(name) and "member_labels" not in _ui(name), name
 
 
 def test_bundle_screen_manages_packages_through_bundle_endpoints():
@@ -74,6 +75,6 @@ def test_bundle_screen_manages_packages_through_bundle_endpoints():
     groups = (
         _ui("BundlesView.tsx") + _ui("bundles/BundleDrawer.tsx") + _ui("bundles/BundleParts.tsx") + _ui("bundles/BundlePackages.tsx")
     )  # split by T31 and the r22 pass
-    assert "/products/" in groups and "kind_label" in groups and "member_labels" in groups
+    assert "/products/" in groups and "kind_label" in groups and "destination_labels" in groups
     assert "default_bundle_id" not in groups
     assert "PRODUCT_DEFAULT_BUNDLE" in ROUTER and "/bundles/{bundle_id}/products" in ROUTER

@@ -61,8 +61,21 @@ class Panel(IdMixin, TimestampMixin, Base):
     settings_drift_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class Server(IdMixin, TimestampMixin, Base):
-    __tablename__ = "servers"
+class Destination(IdMixin, TimestampMixin, Base):
+    """One real place on a panel where an account can be created (ADR-001). Capacity and health live here, once."""
+
+    __tablename__ = "destinations"
+    __table_args__ = (
+        Index(
+            "uq_destinations_identity",
+            "panel_id",
+            "target_type",
+            "remote_target_id",
+            unique=True,
+            postgresql_where=text("remote_target_id IS NOT NULL"),
+            sqlite_where=text("remote_target_id IS NOT NULL"),
+        ),
+    )
     name: Mapped[str] = mapped_column(String(100))
     panel_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("panels.id"), index=True)
     location: Mapped[str | None] = mapped_column(String(100))
@@ -72,6 +85,15 @@ class Server(IdMixin, TimestampMixin, Base):
     # Where on the panel this slot sends new accounts: {"group_ids": [..]} | {"user_template_id": n[, "limits_from": ..]} |
     # {"inbound_ids": [..]}. NULL = inherit panel.config (the pre-target behaviour). Merged over panel.config at create time only.
     target: Mapped[dict | None] = mapped_column(JSON)
+    # Canonical identity, derived from ``target`` by ``panel_integrations.targets.identity_of``:
+    # group | template | inbound (with ``remote_target_id``), none (the provider offers nothing to pick) or legacy (ambiguous).
+    target_type: Mapped[str] = mapped_column(String(10), default="legacy", server_default="legacy")
+    remote_target_id: Mapped[str | None] = mapped_column(String(64))
+    remote_name: Mapped[str | None] = mapped_column(String(120))  # the panel's own name, last seen
+    remote_state: Mapped[str] = mapped_column(String(10), default="unknown", server_default="unknown")  # present | missing | unknown
+    remote_usage: Mapped[int | None] = mapped_column(Integer)  # the panel's own user count, dated by remote_usage_at
+    remote_usage_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    remote_active: Mapped[int | None] = mapped_column(Integer)  # of those, serving now (active + on_hold); same date
     last_assigned_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))  # round_robin key; written once per new order
     # PG-08: the destination's REAL state on the panel (group/host/node), refreshed by the health job. ``sellable`` is the sell-guard:
     # False removes this destination from new-order selection (existing accounts are untouched). A check that could not run keeps the old value.
@@ -87,6 +109,18 @@ class Server(IdMixin, TimestampMixin, Base):
     capacity_checked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class DestinationReservation(IdMixin, TimestampMixin, Base):
+    """The one place a paid NEW account holds on a destination until it exists (ADR-001). One row per order, written in the
+    transaction that takes the money; it has no expiry because payment is a synchronous wallet debit."""
+
+    __tablename__ = "destination_reservations"
+    __table_args__ = (Index("ix_destination_reservations_destination_id_status", "destination_id", "status"),)
+    order_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("orders.id", ondelete="CASCADE"), unique=True)
+    destination_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("destinations.id"))
+    bundle_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("bundles.id"), index=True)
+    status: Mapped[str] = mapped_column(String(10), default="held", server_default="held")  # held | consumed | released
+
+
 class VpnAccount(IdMixin, TimestampMixin, Base):
     __tablename__ = "vpn_accounts"
     # DB-001: per-panel account lists (sync, reconcile, panel operations) filter on panel_id + status.
@@ -96,7 +130,7 @@ class VpnAccount(IdMixin, TimestampMixin, Base):
     store_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("stores.id"), index=True)
     order_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("orders.id"), index=True)
     product_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("products.id"))
-    server_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("servers.id"), index=True)
+    destination_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("destinations.id"), index=True)
     panel_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("panels.id"))
     panel_ref: Mapped[str | None] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(20), index=True)
@@ -116,7 +150,7 @@ class VpnAccount(IdMixin, TimestampMixin, Base):
     archived_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     # PG-09: a prepaid package queued on the panel (``next_plan``): {"template_id", "product_id", "order_id", "queued_at"}; None = nothing queued.
     queued_plan: Mapped[dict | None] = mapped_column(JSON)
-    # Immutable snapshot written once at creation (audit/support only, NEVER a routing source: that is server_id/panel_id).
+    # Immutable snapshot written once at creation (audit/support only, NEVER a routing source: that is destination_id/panel_id).
     placement: Mapped[dict | None] = mapped_column(JSON)
 
 

@@ -198,14 +198,14 @@ async def test_settings_drift_and_early_capacity_warnings_are_group_only_but_a_d
         await s.flush()
         await panel_notices.notify_settings_drift(s, panel, 0, 1)
         await panel_notices.notify_settings_drift(s, panel, 1, 0)
-        warn = types.SimpleNamespace(kind="capacity", old="0", new="95", server="srv-1", detail=None)
-        await panel_notices.notify_server_capacity(s, panel, [warn])
+        warn = types.SimpleNamespace(kind="capacity", old="0", new="95", destination="srv-1", detail=None)
+        await panel_notices.notify_destination_capacity(s, panel, [warn])
         await _tap_queued(s)
         assert await _dms(s) == []
         assert await _group(s) == [(ADMIN_GROUP, "panels")] * 3
 
-        stopped = types.SimpleNamespace(kind="sellable", old="sellable", new="blocked", server="srv-2", detail="group disabled")
-        await panel_notices.notify_server_capacity(s, panel, [stopped, warn])
+        stopped = types.SimpleNamespace(kind="sellable", old="sellable", new="blocked", destination="srv-2", detail="group disabled")
+        await panel_notices.notify_destination_capacity(s, panel, [stopped, warn])
         await _tap_queued(s)
         assert await _dms(s) == ["panel_sell_blocked"]
         (dm,) = await _rows(s, events.ADMIN_ALERT)

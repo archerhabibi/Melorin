@@ -108,37 +108,38 @@ class PanelState(BaseModel):
 class CreateBundle(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     selection_mode: str = Field(default="automatic", pattern="^(automatic|manual)$")
-    balancing: str = Field(default="round_robin", pattern="^(round_robin|least_fill|fill_first)$")
+    balancing: str = Field(default="round_robin", pattern="^(round_robin|least_active|least_fill|fill_first)$")
     naming_mode: str = Field(default="automatic", pattern="^(automatic|custom)$")
     kind_label: str = Field(default="", max_length=40)
     is_enabled: bool = True
     reseller_enabled: bool = True
     sales_limit: int | None = Field(default=None, gt=0, le=MAX_COUNT)
-    panel_ids: list[uuid.UUID] = Field(default_factory=list)
-    member_labels: dict[uuid.UUID, str] = Field(default_factory=dict)  # panel_id -> what the customer sees (manual bundles)
+    destination_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
+    destination_labels: dict[uuid.UUID, str] = Field(default_factory=dict)  # destination id -> what the customer sees (manual)
 
 
 class UpdateBundle(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=120)
     selection_mode: str | None = Field(default=None, pattern="^(automatic|manual)$")
-    balancing: str | None = Field(default=None, pattern="^(round_robin|least_fill|fill_first)$")
+    balancing: str | None = Field(default=None, pattern="^(round_robin|least_active|least_fill|fill_first)$")
     naming_mode: str | None = Field(default=None, pattern="^(automatic|custom)$")
     kind_label: str | None = Field(default=None, max_length=40)
     is_enabled: bool | None = None
     reseller_enabled: bool | None = None
     sales_limit: int | None = Field(default=None, gt=0, le=MAX_COUNT)
-    panel_ids: list[uuid.UUID] | None = None
-    member_labels: dict[uuid.UUID, str] | None = None
+    destination_ids: list[uuid.UUID] | None = Field(default=None, max_length=500)
+    destination_labels: dict[uuid.UUID, str] | None = None
 
 
-class BundleMemberInput(BaseModel):
-    panel_id: uuid.UUID
-    is_enabled: bool = True
-    sales_limit: int | None = Field(default=None, gt=0)
-    sort: int = 0
+class UpdateBundleDestination(BaseModel):
+    """One destination INSIDE one bundle. Only the fields sent are changed; other bundles are never affected."""
+
+    is_enabled: bool | None = None
+    sales_limit: int | None = Field(default=None, gt=0, le=MAX_COUNT)  # explicit null = no limit
+    label: str | None = Field(default=None, max_length=80)
 
 
-class CreateServer(BaseModel):
+class CreateDestination(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     panel_id: uuid.UUID
     location: str | None = Field(default=None, max_length=100)
@@ -147,7 +148,7 @@ class CreateServer(BaseModel):
     target: dict | None = None  # destination on the panel (group/template/inbound set); null = inherit the panel config
 
 
-class UpdateServer(BaseModel):
+class UpdateDestination(BaseModel):
     """Partial update: only the fields present in the request body are changed."""
 
     name: str | None = Field(default=None, min_length=1, max_length=100)
@@ -159,7 +160,7 @@ class UpdateServer(BaseModel):
     capacity_source: str | None = Field(default=None, pattern="^(melorin|panel)$")  # PG-08: whose count fills the destination
 
 
-class ServerOut(BaseModel):
+class DestinationOut(BaseModel):
     id: uuid.UUID
     name: str
     panel_id: uuid.UUID
@@ -171,6 +172,8 @@ class ServerOut(BaseModel):
     active_accounts: int = 0
     total_accounts: int = 0
     target: dict | None = None
+    target_type: str = "legacy"  # group | template | inbound | none | legacy (ADR-001)
+    remote_target_id: str | None = None
     effective_target: dict = Field(default_factory=dict)  # what new accounts really use (target laid over the panel config)
     capacity_label: str = "ظرفیت مقصد"  # گروه / تمپلیت / اینباند / مقصد (D7)
     last_assigned_at: dt.datetime | None = None
@@ -181,6 +184,7 @@ class ServerOut(BaseModel):
     destination_health: dict | None = None
     capacity_info: dict = Field(default_factory=dict)
     capacity_source: str = "panel"
+    sale_blocker: str | None = None  # why it takes no new sale now, by the same rule checkout uses (None = sellable)
     capacity_checked_at: dt.datetime | None = None
     created_at: dt.datetime | None = None
     updated_at: dt.datetime | None = None
@@ -213,7 +217,7 @@ class OrderAction(BaseModel):
 
 
 class AttachExistingAccount(BaseModel):
-    server_id: uuid.UUID
+    destination_id: uuid.UUID
     username: str
     panel_ref: str | None = None
     subscription_url: str | None = None

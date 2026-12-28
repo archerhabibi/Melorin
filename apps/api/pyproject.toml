@@ -96,10 +96,10 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "catalog.allocation is a one-way stack: offers <- routing <- sale (reseller_prices only needs offers)"
+name = "catalog.allocation is a one-way stack: offers <- routing <- sale/reservation (reseller_prices only needs offers)"
 type = "layers"
 layers = [
-  "melorin.modules.catalog.allocation.sale | melorin.modules.catalog.allocation.reseller_prices",
+  "melorin.modules.catalog.allocation.sale | melorin.modules.catalog.allocation.reservation | melorin.modules.catalog.allocation.reseller_prices",
   "melorin.modules.catalog.allocation.routing",
   "melorin.modules.catalog.allocation.offers",
 ]

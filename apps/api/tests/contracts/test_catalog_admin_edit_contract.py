@@ -9,8 +9,8 @@ ROUTER = read_source(ROOT / "melorin/modules/admin/router.py")
 def test_bundle_edit_keeps_member_stats_and_can_clear_limit():
     block = ROUTER[ROUTER.index("async def update_bundle") : ROUTER.index("async def set_bundle_store")]
     assert 'k == "sales_limit"' in block  # explicit null = unlimited
-    assert "delete(BundleMember)" not in block  # members are synced, not recreated
-    assert "existing[pid].sort = i" in block
+    assert "delete(BundleDestination)" not in block  # members are synced, not recreated
+    assert "existing[did].sort = i" in block
 
 
 def test_product_patch_can_clear_optional_fields_and_guards_duplicate_code():

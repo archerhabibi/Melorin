@@ -57,6 +57,19 @@ async def fetch_listing(panel: Panel) -> dict | None:
         await close_adapter(adapter)
 
 
+async def fetch_live_users(panel: Panel, group_ids: list[int]) -> dict[int, int]:
+    """Users in service per group, for destinations about to be registered; {} when the panel cannot say."""
+    adapter = None
+    try:
+        adapter = build_adapter(panel)
+        return await capacity.count_live_users(adapter, group_ids)
+    except (AppError, PanelError, ValueError) as exc:  # no adapter for this panel (kind, credentials, address)
+        log.info("live user count skipped panel=%s: %s", panel.id, exc)
+        return {}
+    finally:
+        await close_adapter(adapter)
+
+
 async def refresh_panel_capacity(session: AsyncSession, panel: Panel) -> list:
     """Run the check the health job runs, now, and store the verdicts. Raises ``AppError`` when the panel cannot do it or is down."""
     if not providers.supports(panel.kind, "panel_ops"):

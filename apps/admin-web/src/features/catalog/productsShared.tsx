@@ -88,7 +88,7 @@ export function Route({ p, idx }: { p?: Json; idx?: Json }) {
         className="inline-flex items-center gap-1 font-bold hover:text-[var(--ac)]"
       >
         <ServerCog size={12} />
-        {num(r.live.length)} سرور آماده · {num(r.free)} ظرفیت آزاد
+        {num(r.live.length)} مقصد آماده · {num(r.free)} ظرفیت آزاد
       </a>
     </div>
   );

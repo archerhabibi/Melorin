@@ -15,8 +15,8 @@ from melorin.kernel.models.orders import Order
 from melorin.kernel.models.system import AuditEvent, OutboxEvent
 from melorin.modules.orders import provisioning as vpn
 from melorin.modules.panel_integrations.adapters.base import AccountSpec, ErrorKind, PanelAccount, PanelError
-from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct
-from melorin.kernel.models.vpn import Panel, ProvisioningAttempt, Server, VpnAccount
+from melorin.kernel.models.bundles import Bundle, BundleDestination, BundleProduct
+from melorin.kernel.models.vpn import Panel, ProvisioningAttempt, Destination, VpnAccount
 from melorin.modules.wallet import service as wallet
 
 
@@ -79,17 +79,17 @@ def panel_factory(monkeypatch):
     return install
 
 
-async def _world(s, *, order_status="paid", balance=2_000, with_server=True):
+async def _world(s, *, order_status="paid", balance=2_000):
     store, user, product = await make_store(s), await make_user(s), await make_product(s, price=2_000)
     group = Bundle(name="G", selection_mode="automatic", is_enabled=True)
     panel = Panel(name="P1", kind="mock", base_url="http://x", is_enabled=True, health_status="healthy")
     s.add_all([group, panel])
     await s.flush()
-    s.add(BundleMember(bundle_id=group.id, panel_id=panel.id, sort=0))
     s.add(BundleProduct(bundle_id=group.id, product_id=product.id))
-    server = Server(name="S1", panel_id=panel.id) if with_server else None
-    if server:
-        s.add(server)
+    destination = Destination(id=uuid.uuid4(), name="S1", panel_id=panel.id)
+    s.add(destination)
+    await s.flush()  # the membership row references it
+    s.add(BundleDestination(bundle_id=group.id, destination_id=destination.id, sort=0))
     w = await wallet.get_wallet(s, user.id, store.id)
     await wallet.post(
         s,
@@ -106,7 +106,7 @@ async def _world(s, *, order_status="paid", balance=2_000, with_server=True):
     if order_status != "paid":
         order.status = order_status
     await s.commit()
-    return dict(store=store, user=user, product=product, group=group, panel=panel, server=server, wallet=w, order=order)
+    return dict(store=store, user=user, product=product, group=group, panel=panel, destination=destination, wallet=w, order=order)
 
 
 async def _topics(s):
@@ -207,6 +207,25 @@ async def test_successful_provisioning_completes_the_order_and_activates_the_acc
         assert "order.completed" in topics and "order.delivery" in topics
         attempt = await s.scalar(select(ProvisioningAttempt))
         assert (attempt.status, attempt.action) == ("succeeded", "create")
+
+
+@pytest.mark.parametrize("reconciled", [False, True])
+async def test_a_completed_sale_is_counted_on_the_bundle_and_on_its_destination(panel_factory, reconciled):
+    async with open_session() as s:
+        w = await _world(s)
+        remote = PanelAccount(
+            ref="remote-1",
+            username="m_remote",
+            status="active",
+            expire_at=dt.datetime.now(dt.UTC) + dt.timedelta(days=30),
+            traffic_limit_bytes=10 * 1024**3,
+            traffic_used_bytes=0,
+            subscription_url="https://sub.test/remote",
+        )
+        panel_factory(ScriptedPanel([PanelError(ErrorKind.UNKNOWN, "read timeout")], remote=remote) if reconciled else ScriptedPanel())
+        assert (await vpn.provision_order(s, w["order"].id)).startswith("completed")
+        member = await s.scalar(select(BundleDestination).where(BundleDestination.bundle_id == w["group"].id))
+        assert (member.sold_count, (await s.get(Bundle, w["group"].id)).sold_count) == (1, 1)
 
 
 async def test_second_run_after_completion_is_ignored_and_never_creates_a_second_account(panel_factory):
@@ -339,6 +358,16 @@ async def test_unresolved_upstream_bot_purchase_goes_to_review_instead_of_auto_r
         assert panel.created == []
 
 
+async def test_permanent_panel_error_is_refunded_at_once_instead_of_retried(panel_factory):
+    async with open_session() as s:
+        w = await _world(s)
+        panel = panel_factory(ScriptedPanel([PanelError(ErrorKind.PERMANENT, "422 rejected")] * 4))
+        assert await vpn.provision_order(s, w["order"].id) == "refunded"
+        order = await s.get(Order, w["order"].id, populate_existing=True)
+        assert order.status == "refunded" and order.provisioning_attempts == 1
+        assert len(panel.script) == 3  # the panel was asked exactly once
+
+
 async def test_exhausted_retries_trigger_an_automatic_refund_and_an_admin_notification(panel_factory):
     async with open_session() as s:
         w = await _world(s)
@@ -356,12 +385,14 @@ async def test_exhausted_retries_trigger_an_automatic_refund_and_an_admin_notifi
 
 async def test_no_compatible_server_is_retried_then_refunded(panel_factory):
     async with open_session() as s:
-        w = await _world(s, with_server=False)
+        w = await _world(s)
+        w["destination"].is_enabled = False  # it was fine when the money was taken
+        await s.commit()
         panel_factory(ScriptedPanel())
         results = [await vpn.provision_order(s, w["order"].id) for _ in range(4)]
         assert results[-1] == "refunded" and results[0] == "retry_scheduled"
         order = await s.get(Order, w["order"].id)
-        assert "no healthy compatible server" in (order.last_error or "") or order.last_error
+        assert "مقصد غیرفعال است" in (order.last_error or "") and order.destination_id == w["destination"].id
 
 
 async def test_unexpected_adapter_exception_is_treated_like_a_failure_not_a_crash(panel_factory):
@@ -470,7 +501,7 @@ async def test_completed_provisioning_is_audited_and_counts_one_bundle_sale(pane
 
 
 async def test_renewal_of_an_account_whose_panel_vanished_stops_for_review_instead_of_crashing(panel_factory, monkeypatch):
-    """r15 (mypy ratchet 1 -> 0): a dangling panel/server reference is a data defect no retry fixes; park the order, touch no panel."""
+    """r15 (mypy ratchet 1 -> 0): a dangling panel/destination reference is a data defect no retry fixes; park the order, touch no panel."""
     async with open_session() as s:
         w = await _world(s)
         panel = panel_factory(ScriptedPanel())

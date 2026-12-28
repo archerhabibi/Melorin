@@ -2,6 +2,7 @@
 the package's CURRENT price inside the original bundle, and after renewal the account shows exactly the package's time
 and volume (usage back to zero). Everything runs through ``orders.create_order`` / ``vpn.provision_order``."""
 
+import uuid
 import datetime as dt
 import itertools
 import types
@@ -21,8 +22,8 @@ from melorin.modules.catalog import allocation
 from melorin.modules.vpn_accounts import renewal
 from melorin.modules.orders import provisioning as vpn
 from melorin.modules.panel_integrations.adapters.base import ErrorKind, PanelAccount, PanelError
-from melorin.kernel.models.bundles import Bundle, BundleMember, BundleProduct
-from melorin.kernel.models.vpn import Panel, Server, VpnAccount
+from melorin.kernel.models.bundles import Bundle, BundleDestination, BundleProduct
+from melorin.kernel.models.vpn import Panel, Destination, VpnAccount
 from melorin.modules.wallet import service as wallet
 
 GIB = 1024**3
@@ -103,9 +104,11 @@ async def _world(s, *, expired_days_ago=3, status="expired", funds=50_000, store
     panel = Panel(name="p1", kind="mock", base_url="http://x", is_enabled=True, health_status="healthy")
     s.add_all([bundle, panel])
     await s.flush()
-    server = Server(name="srv", panel_id=panel.id)
+    destination = Destination(id=uuid.uuid4(), name="srv", panel_id=panel.id)
     bp = BundleProduct(bundle_id=bundle.id, product_id=product.id, is_listed=True, sort=0)
-    s.add_all([BundleMember(bundle_id=bundle.id, panel_id=panel.id, sort=0), server, bp])
+    s.add_all([destination, bp])
+    await s.flush()
+    s.add(BundleDestination(bundle_id=bundle.id, destination_id=destination.id, sort=0))
     for p in (product, other):
         s.add(
             StoreProduct(
@@ -129,7 +132,7 @@ async def _world(s, *, expired_days_ago=3, status="expired", funds=50_000, store
         store_id=store.id,
         order_id=first.id,
         product_id=product.id,
-        server_id=server.id,
+        destination_id=destination.id,
         panel_id=panel.id,
         panel_ref="r",
         status=status,
@@ -167,7 +170,14 @@ async def _balance(s, t):
 
 # ------------------------------------------------------------------ the 10-day window (pure rule)
 def _acc(**kw):
-    base = dict(is_test=False, status="expired", archived_at=None, sold_expires_at=NOW - dt.timedelta(days=1))
+    base = dict(
+        is_test=False,
+        status="expired",
+        archived_at=None,
+        sold_expires_at=NOW - dt.timedelta(days=1),
+        panel_id=uuid.uuid4(),
+        destination_id=uuid.uuid4(),
+    )
     return types.SimpleNamespace(**{**base, **kw})
 
 
@@ -230,6 +240,18 @@ async def test_renewal_on_the_last_day_is_accepted():
     async with open_session() as s:
         t = await _world(s, expired_days_ago=9)
         assert (await _renew(s, t)).status == "paid"
+
+
+async def test_an_account_without_a_destination_is_refused_before_payment():
+    async with open_session() as s:
+        t = await _world(s)
+        t.account.destination_id = None
+        await s.commit()
+        before = await _balance(s, t)
+        with pytest.raises(AppError) as e:
+            await _renew(s, t)
+        assert (e.value.code, e.value.status) == ("ACCOUNT_NOT_RENEWABLE", 409)
+        assert await _balance(s, t) == before
 
 
 async def test_someone_elses_account_is_not_renewable():
@@ -413,7 +435,8 @@ def test_account_list_tells_the_clients_whether_renewal_is_open():
         is_test=False,
         sold_expires_at=now - dt.timedelta(days=11),
         sold_traffic_bytes=0,
-        server_id=None,
+        destination_id=__import__("uuid").uuid4(),
+        panel_id=__import__("uuid").uuid4(),
         created_at=now,
         updated_at=now,
     )
@@ -421,6 +444,8 @@ def test_account_list_tells_the_clients_whether_renewal_is_open():
     assert "۱۰" in out(a).renew_note or "10" in out(a).renew_note  # Core words the reason; no channel hardcodes the window
     a.sold_expires_at = now - dt.timedelta(days=9)
     assert out(a).can_renew is True and out(a).renew_until is not None and out(a).renew_note is None
+    a.destination_id = None
+    assert out(a).can_renew is False  # a renewal stays on the account's own destination
 
 
 # ------------------------------------------------------------------ the reseller renews: own accounts + own customers only
@@ -476,7 +501,7 @@ async def test_reseller_renews_his_own_account_without_an_owner_audit_entry():
             store_id=t.store.id,
             order_id=first.id,
             product_id=t.product.id,
-            server_id=t.account.server_id,
+            destination_id=t.account.destination_id,
             panel_id=t.panel.id,
             panel_ref="r2",
             status="expired",

@@ -11,7 +11,7 @@ class CreateOrder(BaseModel):
     kind: str = Field(default="purchase", pattern="^(purchase|renewal)$")
     vpn_account_id: uuid.UUID | None = None
     bundle_id: uuid.UUID | None = None
-    selected_panel_id: uuid.UUID | None = None
+    selected_destination_id: uuid.UUID | None = None
     account_name: str | None = Field(default=None, max_length=40)
     renewal_mode: str = Field(default="replace", pattern="^(replace|queue)$")  # PG-09: only meaningful for kind=renewal
 
@@ -35,7 +35,7 @@ class OrderOut(BaseModel):
     product_snapshot: dict
     vpn_account_id: uuid.UUID | None
     bundle_id: uuid.UUID | None = None
-    selected_panel_id: uuid.UUID | None = None
+    selected_destination_id: uuid.UUID | None = None
     requested_account_name: str | None = None
     needs_review: bool
     created_at: dt.datetime

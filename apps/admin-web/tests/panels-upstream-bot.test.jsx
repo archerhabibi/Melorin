@@ -32,7 +32,7 @@ function mockApi(panels) {
     if (method === 'GET' && path === '/api/v1/admin/panels') return json(panels);
     if (method === 'GET') return json([]);
     if (method === 'POST' && path === '/api/v1/admin/panels') return json({ id: 'new-id' }, 201);
-    if (method === 'POST' && path === '/api/v1/admin/servers') return json({ id: 'srv' }, 201);
+    if (method === 'POST' && path === '/api/v1/admin/destinations') return json({ id: 'srv' }, 201);
     return json({ ok: true });
   });
   return calls;
@@ -111,7 +111,7 @@ describe('PanelsView · upstream_bot', () => {
       config: { max_price: 100000, renew: { enabled: true } },
     });
     expect(body.config).not.toHaveProperty('verify_tls');
-    await waitFor(() => expect(calls.some((c) => c[1] === '/api/v1/admin/servers')).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c[1] === '/api/v1/admin/destinations')).toBe(true));
   }, 20000); // long typed form: slow on a loaded CI box
 
   it('previews the flow with the configured button texts', async () => {

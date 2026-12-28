@@ -6,11 +6,13 @@ from melorin.core.errors import AppError
 from melorin.domain.order_state import RETRYABLE
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order
+from melorin.modules.catalog import allocation
 from melorin.modules.orders.service.base import S, transition
 
 
 async def cancel(session: AsyncSession, order: Order, actor_id) -> None:
     await transition(session, order, S.CANCELLED, actor_id=actor_id)
+    await allocation.release_place(session, order.id)
     audit.record(session, "order.cancelled", actor_id=actor_id, entity_type="order", entity_id=order.id, store_id=order.store_id)
     await session.commit()
 

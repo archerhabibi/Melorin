@@ -4,11 +4,11 @@ Vocabulary: a *bundle* (UI: بسته فروش) is a ``Bundle``. Every account is
 bundle; there is no bundle-less route.
 
 The channels (Telegram bot, store website, reseller panel, admin, API) say *what* is bought and, when the
-customer is allowed to choose, *which bundle* (and in a manual bundle *which panel*). They never choose a
-server. The core validates every choice and decides the rest:
+customer is allowed to choose, *which bundle* (and in a manual bundle *which destination*). They never choose a
+destination. The core validates every choice and decides the rest:
 
     bundle = the bundle named on the order, else the product's default bundle
-    bundle --enabled members--> panel --enabled server with matching product code--> server
+    bundle --enabled bundle_destinations--> eligible destination (healthy, sellable, with a free place)
 
 A bundle must sell the package (``BundleProduct``), be enabled, have capacity and be open to the store.
 
@@ -17,13 +17,15 @@ Two entry points share the same rules:
 * ``resolve_order_group``  - called when an order is CREATED (before any money moves). It applies the
   product default group and rejects an unusable group with a clear error instead of letting a paid
   order fall into manual review.
-* ``resolve_allocation``   - called when the order is PROVISIONED. It re-checks the group (state may
-  have changed since checkout) and picks the (server, panel).
+* ``hold_place``           - called by the payment itself: under row locks it picks the destination and reserves a
+  place on it, so a paid order always has one.
+* ``resolve_allocation``   - called when the order is PROVISIONED. It returns that reserved destination and never
+  picks another one.
 
 Everything about the SALE route lives here too, so no channel and no other module decides it:
 
 * ``plan_sale``           - the one entry point for "what does this purchase/renewal/quote mean": bundle,
-  panel choice, account name, package membership and the price (a bundle may override the product price).
+  destination choice, account name, package membership and the price (a bundle may override the product price).
 * the prices: ``main_price`` (store), ``reseller_price`` (cost, may differ per bundle) and the reseller's
   retail price, which has two levels: ``StoreProduct.customer_price`` (the store-wide price of a package)
   and ``StoreBundlePrice`` (the price of that package in ONE bundle, which wins when set). A retail price below
@@ -37,8 +39,10 @@ unit-tested without a database.
 
 Layout (a one-way stack, lower modules never import higher ones):
 
+* ``eligibility``     - WHICH destinations of a bundle can take one more account (one rule for list, quote, order, worker).
 * ``offers``          - what a store offers and at what price: sellable bundles/packages, price layers, below-cost rule.
-* ``routing``         - WHERE the account is created: pure selection rules + loaders (bundle -> panel -> server).
+* ``routing``         - WHERE an account may be created: pure selection rules and the order rules.
+* ``reservation``     - the locked hold a paid account keeps on its destination (payment, worker, refund).
 * ``sale``            - ``plan_sale`` / ``renewal_offers``: the single entry point for a purchase, renewal or quote.
 * ``reseller_prices`` - the reseller's price table and the store-wide / per-bundle price setters.
 
@@ -47,6 +51,12 @@ This package re-exports the public names, so callers keep writing ``allocation.p
 
 from __future__ import annotations
 
+from melorin.modules.catalog.allocation.eligibility import (
+    Candidate,
+    bundle_candidates,
+    eligible,
+    sale_blocker,
+)
 from melorin.modules.catalog.allocation.offers import (
     BundleView,
     account_bundle_id,
@@ -67,13 +77,19 @@ from melorin.modules.catalog.allocation.offers import (
 )
 from melorin.modules.catalog.allocation.routing import (
     BALANCING_MODES,
-    Candidate,
     group_policy_violation,
     placement_snapshot,
     requested_account_name,
-    resolve_allocation,
     resolve_order_group,
     select_allocation,
+)
+from melorin.modules.catalog.allocation.reservation import (
+    consume_place,
+    fulfil_place,
+    hold_place,
+    release_place,
+    reservation_of,
+    resolve_allocation,
 )
 from melorin.modules.catalog.allocation.sale import (
     SalePlan,
@@ -94,16 +110,24 @@ __all__ = [
     "SalePlan",
     "account_bundle_id",
     "below_cost",
+    "bundle_candidates",
     "bundle_packages",
     "bundle_product",
+    "consume_place",
     "effective_prices",
+    "eligible",
     "ensure_customer_price",
+    "fulfil_place",
     "group_policy_violation",
+    "hold_place",
     "packages_for_bundle",
     "placement_snapshot",
     "plan_sale",
+    "release_place",
     "renewal_offers",
     "requested_account_name",
+    "reservation_of",
+    "sale_blocker",
     "reseller_price_floor",
     "reseller_price_table",
     "resolve_allocation",

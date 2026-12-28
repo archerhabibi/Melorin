@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from _db import make_user, open_schema_engine
 from melorin.core.errors import AppError
-from melorin.kernel.models.vpn import ReconciliationIssue, Server, VpnAccount
+from melorin.kernel.models.vpn import ReconciliationIssue, Destination, VpnAccount
 from melorin.modules.admin import panel_reconciliation
 from melorin.modules.vpn_accounts import issues
 from melorin.modules.panelops import recreate
@@ -47,10 +47,10 @@ async def _setup(maker, monkeypatch, fake, *, days=30, status="active", with_ser
         acc.sold_expires_at = dt.datetime.now(dt.UTC) + dt.timedelta(days=days)
         acc.status = status
         if with_server:
-            server = Server(name="srv", panel_id=panel_id)
-            s.add(server)
+            destination = Destination(name="srv", panel_id=panel_id)
+            s.add(destination)
             await s.flush()
-            acc.server_id = server.id
+            acc.destination_id = destination.id
         issue = await issues.open_issue(s, acc.id, issues.MISSING, {})
         admin = types.SimpleNamespace(id=(await make_user(s)).id)
         await s.commit()
@@ -59,7 +59,7 @@ async def _setup(maker, monkeypatch, fake, *, days=30, status="active", with_ser
     async def owner_for(session, panel, store_id, adapter):
         return "ml_main"
 
-    monkeypatch.setattr(recreate, "build_adapter", lambda panel, server=None: fake)
+    monkeypatch.setattr(recreate, "build_adapter", lambda panel, destination=None: fake)
     monkeypatch.setattr(recreate.panel_admins, "owner_for", owner_for)
 
     async def fake_reconcile(session, account_id):

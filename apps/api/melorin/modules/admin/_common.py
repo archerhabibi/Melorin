@@ -8,7 +8,7 @@ from melorin.core.errors import AppError
 log = logging.getLogger("melorin.admin")
 
 
-# ----- Safe deletion (products / panels / servers / sales bundles) -----
+# ----- Safe deletion (products / panels / destinations / sales bundles) -----
 # Rule: an entity that already took part in a sale is never erased, because orders and VPN accounts keep
 # pointing at it. Those are refused with 409 + a plain reason; the admin disables them instead.
 # Anything nobody has used yet is removed for real. Nothing here talks to the remote VPN panel.

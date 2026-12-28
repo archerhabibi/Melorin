@@ -37,7 +37,7 @@ async def test_wallet_purchase_debits_customer_credits_revenue_and_marks_paid():
     async with open_session() as s:
         store, user, product = await make_store(s), await make_user(s), await make_product(s)
         cust = await _fund(s, user, store, 5_000)
-        order = await make_order(s, user=user, store=store, product=product, total=2_000, status="pending")
+        order = await make_order(s, user=user, store=store, product=product, total=2_000, status="pending", on_sale=True)
         await orders.pay_with_wallet(s, order, store)
         await s.commit()
         assert cust.balance == 3_000 and order.status == "paid" and order.paid_at is not None
@@ -50,7 +50,7 @@ async def test_wallet_purchase_with_insufficient_balance_is_402_and_changes_noth
     async with open_session() as s:
         store, user, product = await make_store(s), await make_user(s), await make_product(s)
         cust = await _fund(s, user, store, 1_999)
-        order = await make_order(s, user=user, store=store, product=product, total=2_000, status="pending")
+        order = await make_order(s, user=user, store=store, product=product, total=2_000, status="pending", on_sale=True)
         with pytest.raises(AppError) as exc:
             await orders.pay_with_wallet(s, order, store)
         assert exc.value.code == "INSUFFICIENT_FUNDS" and exc.value.status == 402
@@ -63,7 +63,7 @@ async def test_paying_an_already_paid_order_is_rejected_by_the_state_machine():
     async with open_session() as s:
         store, user, product = await make_store(s), await make_user(s), await make_product(s)
         await _fund(s, user, store, 9_000)
-        order = await make_order(s, user=user, store=store, product=product, total=2_000, status="pending")
+        order = await make_order(s, user=user, store=store, product=product, total=2_000, status="pending", on_sale=True)
         await orders.pay_with_wallet(s, order, store)
         with pytest.raises(AppError) as exc:
             await orders.pay_with_wallet(s, order, store)
@@ -73,7 +73,7 @@ async def test_paying_an_already_paid_order_is_rejected_by_the_state_machine():
 async def test_free_order_posts_no_ledger_transaction_but_still_becomes_paid():
     async with open_session() as s:
         store, user, product = await make_store(s), await make_user(s), await make_product(s)
-        order = await make_order(s, user=user, store=store, product=product, total=0, status="pending")
+        order = await make_order(s, user=user, store=store, product=product, total=0, status="pending", on_sale=True)
         await orders.pay_with_wallet(s, order, store)
         assert order.status == "paid"
         assert await wallet.find_tx(s, f"order:{order.id}:payment") is None
@@ -92,7 +92,9 @@ async def _reseller_setup(s, *, debt_limit=10_000, sales_enabled=True):
 async def test_reseller_sale_charges_customer_and_books_reseller_cost_as_debt():
     async with open_session() as s:
         main, owner, customer, product, reseller, cust = await _reseller_setup(s)
-        order = await make_order(s, user=customer, store=reseller, product=product, total=5_000, status="pending", reseller_cost=3_000)
+        order = await make_order(
+            s, user=customer, store=reseller, product=product, total=5_000, status="pending", reseller_cost=3_000, on_sale=True
+        )
         await orders.pay_with_wallet(s, order, reseller, main=main)
         credit = await wallet.get_wallet(s, owner.id, main.id)
         assert cust.balance == 15_000 and credit.balance == -3_000 and order.status == "paid"
@@ -101,7 +103,9 @@ async def test_reseller_sale_charges_customer_and_books_reseller_cost_as_debt():
 async def test_reseller_sale_beyond_debt_limit_is_blocked_before_any_debit():
     async with open_session() as s:
         main, owner, customer, product, reseller, cust = await _reseller_setup(s, debt_limit=2_000)
-        order = await make_order(s, user=customer, store=reseller, product=product, total=5_000, status="pending", reseller_cost=3_000)
+        order = await make_order(
+            s, user=customer, store=reseller, product=product, total=5_000, status="pending", reseller_cost=3_000, on_sale=True
+        )
         with pytest.raises(orders.ResellerDebtLimitReached):
             await orders.pay_with_wallet(s, order, reseller, main=main)
         credit = await wallet.get_wallet(s, owner.id, main.id)
@@ -111,7 +115,9 @@ async def test_reseller_sale_beyond_debt_limit_is_blocked_before_any_debit():
 async def test_reseller_sale_is_blocked_when_sales_are_disabled():
     async with open_session() as s:
         main, owner, customer, product, reseller, cust = await _reseller_setup(s, sales_enabled=False)
-        order = await make_order(s, user=customer, store=reseller, product=product, total=1_000, status="pending", reseller_cost=500)
+        order = await make_order(
+            s, user=customer, store=reseller, product=product, total=1_000, status="pending", reseller_cost=500, on_sale=True
+        )
         with pytest.raises(AppError) as exc:
             await orders.pay_with_wallet(s, order, reseller, main=main)
         assert exc.value.code == "RESELLER_SALES_DISABLED" and exc.value.status == 403
@@ -121,7 +127,9 @@ async def test_reseller_sale_is_blocked_when_sales_are_disabled():
 async def test_reaching_the_debt_limit_emits_a_reseller_debt_event():
     async with open_session() as s:
         main, owner, customer, product, reseller, _ = await _reseller_setup(s, debt_limit=3_000)
-        order = await make_order(s, user=customer, store=reseller, product=product, total=5_000, status="pending", reseller_cost=3_000)
+        order = await make_order(
+            s, user=customer, store=reseller, product=product, total=5_000, status="pending", reseller_cost=3_000, on_sale=True
+        )
         await orders.pay_with_wallet(s, order, reseller, main=main)
         assert "reseller.debt" in await _topics(s)
 
@@ -132,7 +140,7 @@ async def test_reaching_the_debt_limit_emits_a_reseller_debt_event():
 async def _paid_order(s, *, total=2_000, funded=5_000):
     store, user, product = await make_store(s), await make_user(s), await make_product(s)
     cust = await _fund(s, user, store, funded)
-    order = await make_order(s, user=user, store=store, product=product, total=total, status="pending")
+    order = await make_order(s, user=user, store=store, product=product, total=total, status="pending", on_sale=True)
     await orders.pay_with_wallet(s, order, store)
     await s.commit()
     return store, user, product, cust, order
@@ -180,7 +188,9 @@ async def test_orders_that_were_not_paid_cannot_be_refunded(status):
 async def test_reseller_refund_reverses_both_customer_payment_and_reseller_cost():
     async with open_session() as s:
         main, owner, customer, product, reseller, cust = await _reseller_setup(s)
-        order = await make_order(s, user=customer, store=reseller, product=product, total=5_000, status="pending", reseller_cost=3_000)
+        order = await make_order(
+            s, user=customer, store=reseller, product=product, total=5_000, status="pending", reseller_cost=3_000, on_sale=True
+        )
         await orders.pay_with_wallet(s, order, reseller, main=main)
         await s.commit()
         admin = await make_user(s, super_admin=True)
@@ -233,7 +243,7 @@ async def test_transition_rejects_illegal_moves_with_a_409_and_writes_no_audit_r
 async def test_cancel_only_works_before_payment():
     async with open_session() as s:
         store, user, product = await make_store(s), await make_user(s), await make_product(s)
-        pending = await make_order(s, user=user, store=store, product=product, status="pending")
+        pending = await make_order(s, user=user, store=store, product=product, status="pending", on_sale=True)
         paid = await make_order(s, user=user, store=store, product=product, status="paid")
         await orders.cancel(s, pending, user.id)
         assert pending.status == "cancelled"

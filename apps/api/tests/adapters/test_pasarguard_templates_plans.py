@@ -91,11 +91,10 @@ class FakeAdapter:
         return {}
 
     # next plan
-    async def set_next_plan(self, username, *, template_id, add_remaining_traffic=False):
-        self._go("set_next_plan", template_id)
-        self.state.next_plan = (
-            {"user_template_id": template_id, "add_remaining_traffic": add_remaining_traffic} if self.echo_next_plan else None
-        )
+    async def set_next_plan(self, username, *, data_limit, expire_seconds, add_remaining_traffic=False):
+        self._go("set_next_plan", data_limit, expire_seconds)
+        plan = {"data_limit": data_limit, "expire": expire_seconds, "add_remaining_traffic": add_remaining_traffic}
+        self.state.next_plan = plan if self.echo_next_plan else None
         return self.state
 
     async def clear_next_plan(self, username):
@@ -107,9 +106,14 @@ class FakeAdapter:
         self._go("activate_next")
         return self.state
 
-    async def apply_template(self, username, template_id):
-        self._go("apply_template", template_id)
-        self.state.expire_at, self.state.traffic_limit_bytes, self.state.traffic_used_bytes = NOW + dt.timedelta(days=90), 50 * GIB, 0
+    async def apply_package(self, username, *, data_limit, expire_at, max_devices=None):
+        self._go("apply_package", data_limit, max_devices)
+        self.state.expire_at, self.state.traffic_limit_bytes, self.state.next_plan = expire_at, data_limit, None
+        return self.state
+
+    async def reset_traffic(self, username):
+        self._go("reset_traffic")
+        self.state.traffic_used_bytes = 0
         return self.state
 
     async def get_account(self, username):
@@ -326,11 +330,14 @@ async def test_the_promise_never_invents_a_start_date_and_keeps_the_days_left(ad
 async def test_apply_queue_trusts_only_what_the_panel_shows(adapter):
     async with open_session() as s:
         t = await _prepare(s)
-        pa = await plans.apply_queue(adapter, t.account, 7)
-        assert plans.queued_landed(pa, 7) and not plans.queued_landed(pa, 8)
+        package = plans.queued_package(t.product)
+        pa = await plans.apply_queue(adapter, t.account, package)
+        assert plans.queued_landed(pa, package)
+        assert not plans.queued_landed(pa, plans.QueuedPackage(package.data_limit + 1, package.expire_seconds))
+        assert not plans.queued_landed(pa, plans.QueuedPackage(package.data_limit, package.expire_seconds + 1))
         adapter.state.next_plan, adapter.echo_next_plan = None, False
         with pytest.raises(PanelError) as e:  # the panel accepted the call but does not show the plan: never report success
-            await plans.apply_queue(adapter, t.account, 7)
+            await plans.apply_queue(adapter, t.account, package)
         assert e.value.kind == ErrorKind.TRANSIENT
 
 
@@ -338,13 +345,13 @@ def test_a_panel_that_does_not_report_next_plan_never_says_nothing_is_queued():
     remote = PanelAccount(
         ref="r", username="a", status="active", expire_at=None, traffic_limit_bytes=0, traffic_used_bytes=0, next_plan_reported=False
     )
-    assert not plans.queued_landed(remote, 7)
+    assert not plans.queued_landed(remote, plans.QueuedPackage(GIB, 86400))
 
 
 async def test_the_slot_is_released_only_when_the_panel_reports_nothing_queued(adapter):
     async with open_session() as s:
         t = await _prepare(s)
-        plans.mark_queued(t.account, template_id=7, product_id=t.product.id, order_id=t.account.order_id, now=NOW)
+        plans.mark_queued(t.account, package=plans.queued_package(t.product), product_id=t.product.id, order_id=t.account.order_id, now=NOW)
         t.account.near_expiry_notified, t.account.traffic_notified_level = True, 90
         still = PanelAccount(
             ref="r",
@@ -388,7 +395,7 @@ async def test_the_slot_is_released_only_when_the_panel_reports_nothing_queued(a
 async def test_sync_releases_the_slot_through_apply_remote(adapter):
     async with open_session() as s:
         t = await _prepare(s)
-        plans.mark_queued(t.account, template_id=7, product_id=t.product.id, order_id=t.account.order_id, now=NOW)
+        plans.mark_queued(t.account, package=plans.queued_package(t.product), product_id=t.product.id, order_id=t.account.order_id, now=NOW)
         remote = PanelAccount(
             ref="r", username="acc_1", status="active", remote_status="active", expire_at=NOW + dt.timedelta(days=30),
             traffic_limit_bytes=10 * GIB, traffic_used_bytes=0, next_plan=None, next_plan_reported=True,
@@ -416,7 +423,8 @@ async def test_a_prepaid_order_is_priced_like_a_renewal_and_carries_the_template
         t = await _prepare(s)
         o = await _queue_order(s, t)
         assert o.kind == "renewal" and o.renewal_mode == "queue" and o.total == 2_000
-        assert o.pricing_snapshot["renewal_queue"] == {"template_id": 7} and o.pricing_snapshot["renewal"]["mode"] == "queue"
+        assert o.pricing_snapshot["renewal_queue"] == plans.queued_package(t.product).snapshot()
+        assert o.pricing_snapshot["renewal"]["mode"] == "queue"
         assert await _balance(s, t) == 50_000 - 2_000
 
 
@@ -469,7 +477,9 @@ async def test_provisioning_a_prepaid_order_queues_the_package_and_leaves_the_ru
         names = [c[0] for c in adapter.calls]
         assert "set_next_plan" in names and "extend" not in names and "reset_traffic" not in names
         await s.refresh(t.account)
-        assert t.account.queued_plan["template_id"] == 7 and t.account.queued_plan["order_id"] == str(o.id)
+        package = plans.queued_package(t.product)
+        assert ("set_next_plan", package.data_limit, package.expire_seconds) in adapter.calls  # volume and time, no template
+        assert t.account.queued_plan["expire_seconds"] == package.expire_seconds and t.account.queued_plan["order_id"] == str(o.id)
         assert t.account.near_expiry_notified is True
         assert (t.account.sold_expires_at, t.account.sold_traffic_bytes) == (adapter.state.expire_at, adapter.state.traffic_limit_bytes)
         assert t.account.sold_traffic_bytes == before[1]
@@ -480,10 +490,11 @@ async def test_a_timed_out_queue_call_that_really_landed_is_settled_without_a_se
         t = await _prepare(s)
         o = await _queue_order(s, t)
         adapter.fail["set_next_plan"] = PanelError(ErrorKind.UNKNOWN, "timeout")
-        adapter.state.next_plan = {"user_template_id": 7}  # the panel did queue it before the connection died
+        package = plans.queued_package(t.product)
+        adapter.state.next_plan = {"data_limit": package.data_limit, "expire": package.expire_seconds}  # queued, then the line died
         assert await vpn.provision_order(s, o.id) == "completed_after_reconcile"
         await s.refresh(t.account)
-        assert t.account.queued_plan["template_id"] == 7 and o.status == "completed"
+        assert t.account.queued_plan["data_limit"] == package.data_limit and o.status == "completed"
 
 
 async def test_a_timed_out_queue_call_that_did_not_land_is_retried_not_reported_done(adapter):
@@ -545,13 +556,15 @@ async def test_change_plan_moves_the_account_drops_the_queue_and_is_audited(adap
         t = await _prepare(s)
         admin = await make_user(s, super_admin=True)
         s.add(ProductTemplate(panel_id=t.panel.id, product_id=t.other.id, remote_template_id=12))
-        plans.mark_queued(t.account, template_id=7, product_id=t.product.id, order_id=t.account.order_id, now=NOW)
+        plans.mark_queued(t.account, package=plans.queued_package(t.product), product_id=t.product.id, order_id=t.account.order_id, now=NOW)
         adapter.state.next_plan = {"user_template_id": 7}
         await s.commit()
         account = await plans.change_plan(s, t.account, t.other, admin_id=admin.id, reason="customer upgraded by phone")
         assert account.product_id == t.other.id and account.queued_plan is None
-        assert account.sold_traffic_bytes == 50 * GIB and adapter.state.traffic_used_bytes == 0
-        assert [c[0] for c in adapter.calls if c[0] in ("apply_template", "clear_next_plan")] == ["apply_template", "clear_next_plan"]
+        assert account.sold_traffic_bytes == t.other.traffic_gb * GIB and adapter.state.next_plan is None
+        assert adapter.state.traffic_used_bytes == 0  # otherwise a smaller plan would be over its limit at once
+        assert [c[0] for c in adapter.calls if c[0] in ("apply_package", "reset_traffic")] == ["apply_package", "reset_traffic"]
+        assert ("apply_package", t.other.traffic_gb * GIB, t.other.max_devices) in adapter.calls
         (audit,) = await _audits(s, "vpn_account.plan_changed")
         assert (
             audit.data["reason"] == "customer upgraded by phone"
@@ -592,7 +605,7 @@ def test_the_account_output_tells_every_channel_that_a_package_is_waiting():
 
     acc = types.SimpleNamespace(
         id=__import__("uuid").uuid4(), username="a", status="active", is_test=False, sold_expires_at=NOW + dt.timedelta(days=3),
-        sold_traffic_bytes=GIB, delivery_snapshot=None, panel_id=None, server_id=None, store_id=None,
+        sold_traffic_bytes=GIB, delivery_snapshot=None, panel_id=None, destination_id=None, store_id=None,
         created_at=NOW, updated_at=NOW, archived_at=None, queued_plan={"template_id": 7, "queued_at": NOW.isoformat()},
     )  # fmt: skip
     out = inquiry.account_out(acc, NOW)

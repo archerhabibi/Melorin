@@ -19,7 +19,7 @@ export const SECTION_AREA: Record<string, string> = {
   کوپن‌ها: 'catalog',
   'برنامه‌های معرفی': 'catalog',
   'باشگاه مشتریان': 'catalog',
-  'پنل‌ها و سرورها': 'infrastructure',
+  'پنل‌ها و مقصدهای فروش': 'infrastructure',
   'اپراتور پنل فروشگاه': 'infrastructure',
   'بسته‌های فروش': 'catalog',
   'محصولات VPN': 'catalog',

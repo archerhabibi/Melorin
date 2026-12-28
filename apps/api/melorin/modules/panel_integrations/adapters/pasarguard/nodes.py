@@ -1,5 +1,7 @@
 """PasarGuard infrastructure listings: groups, user templates, destination picker (and, below, nodes)."""
 
+import asyncio
+import logging
 from typing import TYPE_CHECKING, Any
 from melorin.modules.panel_integrations.adapters.base import ErrorKind, PanelError
 from melorin.modules.panel_integrations.adapters.pasarguard.core import as_rows
@@ -7,6 +9,12 @@ from melorin.modules.panel_integrations.adapters.reach import group_inbound_tags
 
 NODE_PAGE = 100
 NODE_MAX_PAGES = 50  # 5,000 nodes: far beyond any real panel, but a runaway loop is never acceptable
+_LIVE_GIVE_UP = 3  # groups lost one after another: the panel stopped answering, stop asking
+# Seconds for one whole live reading. The health job has 120 s for every panel together; a panel that answers slowly
+# must cost the counts it did not deliver, never the job (and with it the capacity reading that keeps sales open).
+_LIVE_BUDGET = 45.0
+
+log = logging.getLogger("melorin.panel_integrations.pasarguard")
 
 
 class NodesMixin:
@@ -110,6 +118,67 @@ class NodesMixin:
     async def list_groups_full(self) -> list[dict]:
         """Every group with ``total_users``, ``is_disabled`` and its ``inbound_tags`` (what ``/groups/simple`` leaves out)."""
         return [g for g in await self._paged("/api/groups", "groups", "items") if g.get("id") is not None]
+
+    async def live_group_users(self, group_ids: list[int]) -> dict[int, int]:
+        """Users of each group that are in service or wait for their first connection (``active`` + ``on_hold``). The group
+        list only has ``total_users``, which keeps expired and used-up ones.
+
+        A group without an answer is left out (unknown), never the whole reading: one slow request among the hundred of a
+        large panel must not blind ``least_active``. A failed request is asked once more, and groups not answered within
+        ``_LIVE_BUDGET`` seconds are left out too. Raises ``PanelError`` when the panel refuses the request (every group
+        would be refused) or stopped answering."""
+        gate = asyncio.Semaphore(4)
+        failed_in_a_row = 0
+        lost: list[PanelError] = []
+
+        async def ask(params: dict[str, str | int]) -> object:
+            try:
+                return await self._req("GET", "/api/users", params=params)
+            except PanelError as exc:
+                if exc.kind == ErrorKind.PERMANENT:
+                    raise
+                return await self._req("GET", "/api/users", params=params)
+
+        async def count(group_id: int) -> int | None:
+            nonlocal failed_in_a_row
+            total = 0
+            async with gate:
+                if failed_in_a_row >= _LIVE_GIVE_UP:
+                    return None
+                for status in ("active", "on_hold"):
+                    try:
+                        data = await ask({"group": group_id, "status": status, "limit": 1, "load_sub": "false"})
+                    except PanelError as exc:
+                        if exc.kind == ErrorKind.PERMANENT:
+                            raise
+                        failed_in_a_row += 1
+                        lost.append(exc)
+                        return None
+                    failed_in_a_row = 0
+                    found = data.get("total") if isinstance(data, dict) else None
+                    if not isinstance(found, int):
+                        return None
+                    total += found
+            return total
+
+        if not group_ids:
+            return {}
+        tasks = {asyncio.ensure_future(count(g)): g for g in group_ids}
+        try:
+            done, late = await asyncio.wait(tasks, timeout=_LIVE_BUDGET, return_when=asyncio.FIRST_EXCEPTION)
+            for task in done:
+                if (error := task.exception()) is not None:
+                    raise error
+        finally:  # a refusal or the budget ends the reading: do not leave the other requests running
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+        if failed_in_a_row >= _LIVE_GIVE_UP:
+            raise lost[-1]
+        if late:
+            log.warning("live user count: %d of %d groups not answered in %.0f s", len(late), len(group_ids), _LIVE_BUDGET)
+        counted = {g: task.result() for task, g in tasks.items() if task in done}
+        return {g: n for g, n in counted.items() if n is not None}
 
     async def list_hosts(self) -> list[dict]:
         """Every host (``inbound_tag``, ``is_disabled``, ...): a group serves customers only through an enabled host."""

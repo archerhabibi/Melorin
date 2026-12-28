@@ -181,7 +181,7 @@ export function CodeDialog({
 export function CheckoutDialog({
   active,
   bundle,
-  panelLabel,
+  destinationLabel,
   customName,
   accountName,
   selectedQuote,
@@ -193,7 +193,7 @@ export function CheckoutDialog({
 }: {
   active?: Json;
   bundle?: Json;
-  panelLabel?: Json;
+  destinationLabel?: Json;
   customName?: Json;
   accountName?: Json;
   selectedQuote?: Json;
@@ -216,7 +216,7 @@ export function CheckoutDialog({
             <dt className="text-muted">بسته</dt>
             <dd className="font-bold">
               {bundle.name}
-              {panelLabel ? ` · ${panelLabel}` : ''}
+              {destinationLabel ? ` · ${destinationLabel}` : ''}
             </dd>
           </div>
         )}

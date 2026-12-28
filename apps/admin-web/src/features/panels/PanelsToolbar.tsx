@@ -86,8 +86,8 @@ export function PanelsToolbar({
 
       <div className="tool">
         <SearchBox
-          label="جستجوی پنل یا سرور"
-          placeholder="جستجو در پنل، سرور، موقعیت یا آدرس…"
+          label="جستجوی پنل یا مقصد"
+          placeholder="جستجو در پنل، مقصد، موقعیت یا آدرس…"
           value={q}
           onChange={setQ}
         />
@@ -142,7 +142,7 @@ export function PanelsToolbar({
           {group && <>پنل‌های بسته «{group.name}»</>}
           {productObj && (
             <>
-              {group || only ? ' · ' : ''}پنل‌ها و سرورهایی که «{productObj.name}» را پوشش می‌دهند
+              {group || only ? ' · ' : ''}پنل‌ها و مقصدهایی که «{productObj.name}» را پوشش می‌دهند
             </>
           )}
           <button className="mr-auto underline" onClick={clearScope}>

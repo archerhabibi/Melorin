@@ -27,7 +27,7 @@ describe('PanelCapacityTab (PG-08)', () => {
     groups: {
       2: { status: 'blocked', score: 0, reasons: ['هیچ نود متصلی ندارد'], hosts: 3, nodes: 0, total_users: 4 },
     },
-    servers: [
+    destinations: [
       {
         id: 's1',
         name: 'srv-a',
@@ -61,7 +61,7 @@ describe('PanelCapacityTab (PG-08)', () => {
 
   it('refresh posts and reloads', async () => {
     const { calls } = mk((path, o) =>
-      o.method === 'POST' ? json({ changes: [{ server: 'srv-a', kind: 'blocked', to: 'x' }] }) : json(capacity),
+      o.method === 'POST' ? json({ changes: [{ destination: 'srv-a', kind: 'blocked', to: 'x' }] }) : json(capacity),
     );
     render(<PanelCapacityTab api={{ base: 'http://core.test' }} panelId="p1" toast={() => {}} />);
     await userEvent.click(await screen.findByRole('button', { name: /بررسی همین حالا/ }));

@@ -25,6 +25,16 @@ export async function errOf(r: Json, fallback: Json) {
     return fallback;
   }
 }
+// Core's answers that mean the list on the page is older than the truth: a destination filled up, a bundle closed.
+const STALE_CHOICE = ['BUNDLE_UNAVAILABLE', 'DESTINATION_UNAVAILABLE', 'DESTINATION_NOT_IN_BUNDLE'];
+/** True when Core refused the chosen bundle or destination. Reads a copy, so the caller can still read the message. */
+export async function refusedChoice(r: Json) {
+  const d = await r
+    .clone()
+    .json()
+    .catch(() => null);
+  return STALE_CHOICE.includes(d?.error?.code);
+}
 export const WHY = [
   [WalletIcon, 'کیف پول شفاف', 'شارژ، خرید و تمدید را در یک گردش مالی ساده ببین؛ هر تراکنش ردیف مشخصی دارد.'],
   [LifeBuoy, 'پشتیبانی انسانی', 'اگر جایی گیر کردی، از بخش تیکت‌ها پیام بده و پاسخ همان‌جا بیاید.'],

@@ -10,9 +10,10 @@ from melorin.core import audit
 from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError, NotFound
 from melorin.kernel.models.catalog import Product
+from melorin.modules.catalog import allocation
 from melorin.modules.orders import service as order_service
 from melorin.kernel.models.orders import Order
-from melorin.kernel.models.vpn import Server, VpnAccount
+from melorin.kernel.models.vpn import Destination, VpnAccount
 from melorin.modules.admin.schemas import (
     AttachExistingAccount,
     OrderAction,
@@ -37,6 +38,7 @@ async def orders(
             "number": o.number,
             "user_id": o.user_id,
             "store_id": o.store_id,
+            "kind": o.kind,
             "status": o.status,
             "total": o.total,
             "currency": o.currency,
@@ -77,11 +79,13 @@ async def refund_order(order_id: uuid.UUID, body: OrderAction, admin: AdminUser,
 @router.post("/orders/{order_id}/attach-account")
 async def attach_account(order_id: uuid.UUID, body: AttachExistingAccount, admin: AdminUser, session: Session):
     o = await session.get(Order, order_id, with_for_update=True)
-    s = await session.get(Server, body.server_id)
+    s = await session.get(Destination, body.destination_id)
     if not o or not s:
-        raise NotFound("سفارش یا سرور")
+        raise NotFound("سفارش یا مقصد")
     if o.status not in ("provisioning_failed", "manual_review"):
         raise AppError("INVALID_ORDER_STATE", "سفارش در وضعیت بررسی دستی نیست.", 409)
+    if o.kind == "renewal":  # it already has an account on its own destination; attaching would record a second one
+        raise AppError("ATTACH_NOT_FOR_RENEWAL", "سفارش تمدید اکانت دارد؛ آن را دوباره تلاش یا مسترد کنید.", 409)
     product = await session.get(Product, o.product_id)
     if not product:
         raise NotFound("محصول")
@@ -91,7 +95,7 @@ async def attach_account(order_id: uuid.UUID, body: AttachExistingAccount, admin
         store_id=o.store_id,
         order_id=o.id,
         product_id=o.product_id,
-        server_id=s.id,
+        destination_id=s.id,
         panel_id=s.panel_id,
         panel_ref=body.panel_ref,
         delivery_snapshot={"subscription_url": body.subscription_url, "links": None, "taken_at": None},
@@ -101,7 +105,11 @@ async def attach_account(order_id: uuid.UUID, body: AttachExistingAccount, admin
     )
     session.add(a)
     await session.flush()
-    o.vpn_account_id, o.status, o.needs_review = a.id, "completed", False
+    why = (body.reason or "")[:500] or None  # the history column holds 500
+    await order_service.transition(session, o, order_service.S.COMPLETED, reason=why, actor_id=admin.id)
+    o.vpn_account_id, o.needs_review, o.completed_at = a.id, False, utcnow()
+    o.destination_id = s.id
+    await allocation.fulfil_place(session, o, s.id)  # the account takes the place the order was holding
     audit.record(
         session,
         "provisioning.account_attached",

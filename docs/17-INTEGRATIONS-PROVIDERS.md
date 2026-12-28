@@ -227,7 +227,7 @@ Request shapes (`AdminRoleCreate`, `APIKeyCreate`) were read from the live panel
 
 ##### PG-04 decision 1 - assigning a manual account (DECIDED and built, 8 Nov 2026)
 
-`POST /admin/panel-orphans/{id}/assign {store_id, user_id, product_id, server_id?, note?}` gives a panel user (status `open` or `manual`) to a store customer.
+`POST /admin/panel-orphans/{id}/assign {store_id, user_id, product_id, destination_id?, note?}` gives a panel user (status `open` or `manual`) to a store customer. `destination_id` may be left out only when the panel has exactly one enabled destination; otherwise the answer is `422 DESTINATION_REQUIRED` and nothing is created (ADR-001).
 
 **Why an order exists:** `vpn_accounts.order_id` / `product_id` are NOT NULL, so the account hangs on a synthetic order, `kind="manual"`, `total=0`, `payment_method="free"`, `channel="admin"`, `reseller_cost=NULL`, `status=completed`, `idempotency_key=manual:<orphan id>`. Melorin is unreleased, so the schema was not bent for it: no migration.
 

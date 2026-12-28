@@ -70,12 +70,12 @@ export const groups: [string, [string, LucideIcon, string][], string?][] = [
       ['برنامه‌های معرفی', Gift, 'referral-programs'],
       ['باشگاه مشتریان', Award, 'loyalty-club'],
     ],
-    'مسیر فروش: پنل و سرور ← بسته فروش ← پکیج',
+    'مسیر فروش: پنل و مقصد ← بسته فروش ← پکیج',
   ],
   [
     'زیرساخت و عملیات پنل',
     [
-      ['پنل‌ها و سرورها', PanelTop, 'panels'],
+      ['پنل‌ها و مقصدهای فروش', PanelTop, 'panels'],
       ['پایش و سلامت', ShieldCheck, 'infra-health'],
       ['عملیات مدیریتی', Activity, 'panel-ops'], // tabs: عملیات پنل / عملیات گروهی (bulk runs: previews + resumable, infrastructure permission)
     ],

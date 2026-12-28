@@ -24,7 +24,7 @@ async def test_reseller_store_without_owner_never_reaches_the_wallet(monkeypatch
     store = SimpleNamespace(id=uuid.uuid4(), kind="reseller", owner_user_id=None)
     profile = SimpleNamespace(sales_enabled=True, debt_limit=0)
     session = SimpleNamespace(scalar=AsyncMock(return_value=profile))
-    order = SimpleNamespace(store_id=store.id, user_id=uuid.uuid4(), currency="IRT", reseller_cost=100, pricing_snapshot={})
+    order = SimpleNamespace(store_id=store.id, user_id=uuid.uuid4(), currency="IRT", reseller_cost=100, pricing_snapshot={}, kind="renewal")
     main = SimpleNamespace(id=uuid.uuid4())
     with pytest.raises(AppError) as exc:
         await payment.pay_with_wallet(session, order, store, main=main)

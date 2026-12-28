@@ -1,4 +1,4 @@
-import { health, serverState, free } from '../panel-operations/infra.tsx';
+import { health, destinationState, free } from '../panel-operations/infra.tsx';
 import { kindOf } from './panelUi.tsx';
 import type { Json, Rec } from '../../shared/types.ts';
 
@@ -18,12 +18,12 @@ export function countPanels(rows: Row[]) {
   return c;
 }
 
-export function capacityOf(allServers: Row[], idx: Row) {
+export function capacityOf(allDestinations: Row[], idx: Row) {
   let freeN = 0,
     total = 0;
-  allServers.forEach((s) => {
+  allDestinations.forEach((s) => {
     total += s.capacity || 0;
-    if (serverState(s, idx.panelById.get(s.panel_id)).ok) freeN += free(s);
+    if (destinationState(s, idx.panelById.get(s.panel_id)).ok) freeN += free(s);
   });
   return { free: freeN, total };
 }
@@ -40,7 +40,7 @@ export function filterPanels(
       (f.filter === 'all' || (f.filter === 'healthy' ? health(p) === 'healthy' : attention(p))) &&
       (!f.groupPanels || f.groupPanels.has(p.id)) &&
       (!f.productPanels || f.productPanels.has(p.id)) &&
-      `${p.name} ${p.base_url} ${kindOf(p.kind).title} ${(idx.serversByPanel.get(p.id) || []).map((s: Row) => `${s.name} ${s.location || ''}`).join(' ')}`
+      `${p.name} ${p.base_url} ${kindOf(p.kind).title} ${(idx.destinationsByPanel.get(p.id) || []).map((s: Row) => `${s.name} ${s.location || ''}`).join(' ')}`
         .toLowerCase()
         .includes(needle),
   );

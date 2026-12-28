@@ -33,7 +33,7 @@ async def create_order(
     kind: str = "purchase",
     vpn_account_id: uuid.UUID | None = None,
     bundle_id: uuid.UUID | None = None,
-    selected_panel_id: uuid.UUID | None = None,
+    selected_destination_id: uuid.UUID | None = None,
     account_name: str | None = None,
     channel: str = "web",
     renewal_mode: str = "replace",
@@ -60,7 +60,7 @@ async def create_order(
         "kind": kind,
         "vpn_account_id": str(vpn_account_id) if vpn_account_id else None,
         "bundle_id": str(bundle_id) if bundle_id else None,
-        "selected_panel_id": str(selected_panel_id) if selected_panel_id else None,
+        "selected_destination_id": str(selected_destination_id) if selected_destination_id else None,
         "account_name": account_name,
         "renewal_mode": mode,
     }
@@ -115,22 +115,29 @@ async def create_order(
         product, sp = await catalog.get_sellable(session, store, product_id)
     else:
         raise AppError("BAD_ORDER_KIND", "نوع سفارش نامعتبر است.", 400)
-    # Every channel gets the same answer from the core: bundle, package membership, panel choice, account name
+    # Every channel gets the same answer from the core: bundle, package membership, destination choice, account name
     # and price are decided there, before any money moves. Nothing below chooses or prices a route.
-    plan = await allocation.plan_sale(
-        session,
-        store=store,
-        product=product,
-        sp=sp,
-        kind=kind,
-        account=account,
-        bundle_id=bundle_id,
-        selected_panel_id=selected_panel_id,
-        account_name=account_name,
-    )
+    try:
+        plan = await allocation.plan_sale(
+            session,
+            store=store,
+            product=product,
+            sp=sp,
+            kind=kind,
+            account=account,
+            bundle_id=bundle_id,
+            selected_destination_id=selected_destination_id,
+            account_name=account_name,
+        )
+    except AppError:
+        # A request with this key may have committed meanwhile and taken the last place: answer with its order.
+        existing = await existing_order()
+        if existing:
+            return existing
+        raise
     bundle = plan.group if kind == "purchase" else None
     if kind == "purchase":
-        bundle_id, selected_panel_id, account_name = plan.group_id, plan.selected_panel_id, plan.account_name
+        bundle_id, selected_destination_id, account_name = plan.group_id, plan.selected_destination_id, plan.account_name
 
     main = await main_store(session)
     unit = plan.unit_price
@@ -174,7 +181,7 @@ async def create_order(
             "mode": mode,
         }
         if mode == plans.QUEUE:
-            snapshot["renewal_queue"] = {"template_id": queue_check.template_id}  # the panel template to queue (provisioning reads it)
+            snapshot["renewal_queue"] = plans.queued_package(product).snapshot()  # what was paid for (provisioning reads it)
     order = Order(
         number=await codes.next_code(session, codes.ORDER_SEQ),
         user_id=user.id,
@@ -195,7 +202,7 @@ async def create_order(
         pricing_snapshot=snapshot,
         product_snapshot=catalog.product_snapshot(product),
         bundle_id=bundle_id,
-        selected_panel_id=selected_panel_id,
+        selected_destination_id=selected_destination_id,
         requested_account_name=account_name,
         idempotency_key=idempotency_key,
     )
@@ -272,10 +279,10 @@ async def create_test_order(session: AsyncSession, ctx: StoreContext, channel: s
     if grants and grants[0].created_at.replace(tzinfo=dt.UTC) > utcnow() - dt.timedelta(hours=cooldown):
         raise AppError("TEST_COOLDOWN", "هنوز امکان دریافت اکانت تست جدید در این فروشگاه نیست.", 409)
     # Test accounts are placed by the same core rule as purchases (product default group, same eligibility).
-    bundle_id, selected_panel_id = await allocation.resolve_order_group(session, store_id=ctx.store.id, product=product)
+    bundle_id, selected_destination_id = await allocation.resolve_order_group(session, store_id=ctx.store.id, product=product)
     order = Order(
         bundle_id=bundle_id,
-        selected_panel_id=selected_panel_id,
+        selected_destination_id=selected_destination_id,
         number=await codes.next_code(session, codes.ORDER_SEQ),
         user_id=ctx.user.id,
         store_id=ctx.store.id,
@@ -294,6 +301,7 @@ async def create_test_order(session: AsyncSession, ctx: StoreContext, channel: s
     )
     session.add(order)
     await session.flush()
+    await allocation.hold_place(session, order)  # a free account takes a place like a paid one
     ids = [f"{i.provider}:{i.subject}" for i in ctx.user.identities]
     session.add(TestAccountGrant(user_id=ctx.user.id, store_id=ctx.store.id, order_id=order.id, identity_keys=ids))
     order.paid_at = utcnow()

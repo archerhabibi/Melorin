@@ -16,8 +16,8 @@ export function PlansSection({
   pkgLoading,
   manual,
   customName,
-  panelId,
-  setPanelId,
+  destinationId,
+  setDestinationId,
   accountName,
   setAccountName,
   active,
@@ -35,8 +35,8 @@ export function PlansSection({
   pkgLoading?: Json;
   manual?: Json;
   customName?: Json;
-  panelId?: Json;
-  setPanelId?: Json;
+  destinationId?: Json;
+  setDestinationId?: Json;
   accountName?: Json;
   setAccountName?: Json;
   active?: Json;
@@ -84,30 +84,30 @@ export function PlansSection({
             </div>
           </div>
         )}
-        {!catalogLoading && bundle && manual && (
+        {!catalogLoading && bundle && manual && (bundle.destinations || []).length !== 1 && (
           <div className="mt-8">
             <div className="text-sm font-bold text-white/70">گزینه / لوکیشن را انتخاب کن</div>
             <div className="mt-3 flex flex-wrap gap-3">
-              {(bundle.panels || []).map((x: Json) => (
+              {(bundle.destinations || []).map((x: Json) => (
                 <button
                   key={x.id}
                   onClick={() => {
-                    setPanelId(x.id);
+                    setDestinationId(x.id);
                     setSelectedQuote(null);
                   }}
-                  aria-pressed={panelId === x.id}
-                  className={`rounded-2xl px-5 py-3 text-sm font-extrabold transition ${panelId === x.id ? 'bg-[#f7c85c] text-[#10233f]' : 'bg-white/[.07] text-white ring-1 ring-white/10 hover:bg-white/[.12]'}`}
+                  aria-pressed={destinationId === x.id}
+                  className={`rounded-2xl px-5 py-3 text-sm font-extrabold transition ${destinationId === x.id ? 'bg-[#f7c85c] text-[#10233f]' : 'bg-white/[.07] text-white ring-1 ring-white/10 hover:bg-white/[.12]'}`}
                 >
                   {x.label}
                 </button>
               ))}
-              {!(bundle.panels || []).length && (
+              {!(bundle.destinations || []).length && (
                 <span className="text-sm text-white/60">فعلاً گزینه‌ای در این بسته موجود نیست.</span>
               )}
             </div>
           </div>
         )}
-        {!catalogLoading && bundle && customName && (!manual || panelId) && (
+        {!catalogLoading && bundle && customName && (!manual || destinationId) && (
           <div className="mt-8 max-w-sm">
             <label className="block text-sm font-bold text-white/70">
               نام کاربری اکانت (اختیاری)
@@ -144,7 +144,7 @@ export function PlansSection({
                 تلاش دوباره
               </button>
             </div>
-          ) : !bundleId || (manual && !panelId) ? (
+          ) : !bundleId || (manual && !destinationId) ? (
             <div className="rounded-3xl border border-white/15 bg-white/5 p-10 text-center text-white/75 md:col-span-2 lg:col-span-3">
               {!bundleId
                 ? 'برای دیدن پکیج‌ها، یک بسته فروش را انتخاب کن.'
