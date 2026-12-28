@@ -35,10 +35,14 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 
 <!-- BEGIN GENERATED ROUTES (scripts/gen_docs.py) -->
 
-### `admin` (209)
+### `admin` (214)
 
 | Method | Path | Operation |
 |---|---|---|
+| GET | `/api/v1/admin/account-returns` | Account Returns |
+| POST | `/api/v1/admin/account-returns/{return_id}/approve` | Approve Account Return |
+| POST | `/api/v1/admin/account-returns/{return_id}/reject` | Reject Account Return |
+| POST | `/api/v1/admin/account-returns/{return_id}/retry` | Retry Account Return |
 | GET | `/api/v1/admin/audit` | Audit Log |
 | GET | `/api/v1/admin/backups` | Overview |
 | PUT | `/api/v1/admin/backups/policy` | Update Policy |
@@ -198,6 +202,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | PUT | `/api/v1/admin/reseller-stores/{store_id}/api` | Toggle Reseller Api |
 | PUT | `/api/v1/admin/resellers/{store_id}/suspend-policy` | Set Suspend Policy |
 | GET | `/api/v1/admin/settings` | Settings |
+| PUT | `/api/v1/admin/settings/returns-policy` | Update Return Policy |
 | PUT | `/api/v1/admin/settings/{key}` | Update Setting |
 | GET | `/api/v1/admin/store-admins` | Governance List |
 | POST | `/api/v1/admin/store-admins/refresh` | Governance Refresh |
@@ -290,6 +295,13 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | POST | `/api/v1/admin/admins/{admin_id}/reset-access` | Reset Admin Access |
 | POST | `/api/v1/admin/admins/{admin_id}/revoke-sessions` | Revoke Admin Sessions |
 | GET | `/api/v1/admin/me` | Admin Me |
+
+### `admin-wallet` (2)
+
+| Method | Path | Operation |
+|---|---|---|
+| GET | `/api/v1/admin/users/{customer_id}/wallet` | Main Store Customer Wallet |
+| POST | `/api/v1/admin/users/{customer_id}/wallet` | Adjust Main Store Customer Wallet |
 
 ### `auth` (32)
 
@@ -441,7 +453,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | GET | `/api/v1/stores/{store_id}/orders/{order_id}` | Get Order |
 | POST | `/api/v1/stores/{store_id}/test-account` | Test Account |
 
-### `payments` (7)
+### `payments` (8)
 
 | Method | Path | Operation |
 |---|---|---|
@@ -450,6 +462,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | POST | `/api/v1/payments/callbacks/{provider}` | Payment Callback Post |
 | GET | `/api/v1/stores/{store_id}/payments` | My Payments |
 | GET | `/api/v1/stores/{store_id}/payments/{payment_id}` | Get Payment |
+| GET | `/api/v1/stores/{store_id}/payments/{payment_id}/purchase-intent` | Get Purchase Intent |
 | POST | `/api/v1/stores/{store_id}/payments/{payment_id}/receipt` | Upload Receipt |
 | POST | `/api/v1/stores/{store_id}/wallet/topups` | Topup |
 
@@ -608,10 +621,11 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | POST | `/api/v1/stores/{store_id}/vpn-accounts/{account_id}/tools/rotate-subscription` | Rotate Customer |
 | GET | `/api/v1/stores/{store_id}/vpn-accounts/{account_id}/tools/usage` | Usage Customer |
 
-### `vpn-accounts` (7)
+### `vpn-accounts` (9)
 
 | Method | Path | Operation |
 |---|---|---|
+| GET | `/api/v1/stores/{store_id}/account-returns/{return_id}` | Get Return |
 | GET | `/api/v1/stores/{store_id}/vpn-accounts` | Mine |
 | GET | `/api/v1/stores/{store_id}/vpn-accounts/return-rules` | Return Rules |
 | GET | `/api/v1/stores/{store_id}/vpn-accounts/summary` | Summary |
@@ -619,6 +633,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | GET | `/api/v1/stores/{store_id}/vpn-accounts/{account_id}/qr.png` | Qr |
 | POST | `/api/v1/stores/{store_id}/vpn-accounts/{account_id}/refresh` | Refresh |
 | POST | `/api/v1/stores/{store_id}/vpn-accounts/{account_id}/return` | Return Vpn Account |
+| GET | `/api/v1/stores/{store_id}/vpn-accounts/{account_id}/return-preview` | Return Preview |
 
 ### `wallet` (2)
 
