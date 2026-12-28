@@ -283,24 +283,34 @@ function ReturnAccount({
     <div className="mt-2 rounded-xl bg-surface2 p-3 text-xs leading-6" role="alertdialog" aria-label="مرجوعی اکانت">
       <p className="font-bold text-ink">مرجوعی اکانت «{account.username}»</p>
       {error ? (
-        <p role="alert" className="mt-2 text-danger">{error}</p>
+        <p role="alert" className="mt-2 text-danger">
+          {error}
+        </p>
       ) : !preview ? (
-        <p role="status" className="mt-2 text-muted">در حال بررسی وضعیت پنل و محاسبه مبلغ تقریبی…</p>
+        <p role="status" className="mt-2 text-muted">
+          در حال بررسی وضعیت پنل و محاسبه مبلغ تقریبی…
+        </p>
       ) : (
         <>
           <div className="mt-3 rounded-xl border border-line bg-surface p-3">
             <div className="flex justify-between gap-3">
               <span className="text-muted">مبلغ تقریبی برگشت</span>
-              <b className="text-mint">{fa(preview.estimated_refund)} {preview.currency}</b>
+              <b className="text-mint">
+                {fa(preview.estimated_refund)} {preview.currency}
+              </b>
             </div>
             <div className="mt-2 flex justify-between gap-3">
               <span className="text-muted">کسر بابت مصرف</span>
-              <b>{fa(preview.estimated_deduction)} {preview.currency}</b>
+              <b>
+                {fa(preview.estimated_deduction)} {preview.currency}
+              </b>
             </div>
           </div>
           <p className="mt-2 text-muted">{preview.notice}</p>
           {rules && <p className="mt-2 text-muted">{rules}</p>}
-          <label className="mt-3 block font-bold text-ink" htmlFor="account-return-reason">دلیل مرجوعی</label>
+          <label className="mt-3 block font-bold text-ink" htmlFor="account-return-reason">
+            دلیل مرجوعی
+          </label>
           <select
             id="account-return-reason"
             className={`${inp} mt-1 w-full`}
@@ -314,13 +324,17 @@ function ReturnAccount({
             <option value="other">سایر</option>
           </select>
           <p className="mt-2 text-muted">
-            با تأیید، اکانت ابتدا در پنل غیرفعال و مصرف نهایی دوباره بررسی می‌شود. در صورت خطا پیش از استرداد، وضعیت قبلی اکانت
-            بازیابی می‌شود و مبلغی جابه‌جا نخواهد شد.
+            با تأیید، اکانت ابتدا در پنل غیرفعال و مصرف نهایی دوباره بررسی می‌شود. در صورت خطا پیش از استرداد، وضعیت
+            قبلی اکانت بازیابی می‌شود و مبلغی جابه‌جا نخواهد شد.
           </p>
         </>
       )}
       <div className="mt-3 flex gap-2">
-        <button onClick={go} disabled={busy || !preview || !reason || Boolean(error)} className="btn-primary flex-1 !py-2 text-xs">
+        <button
+          onClick={go}
+          disabled={busy || !preview || !reason || Boolean(error)}
+          className="btn-primary flex-1 !py-2 text-xs"
+        >
           {busy ? <Loader2 size={14} className="animate-spin" /> : <Undo2 size={14} />}تأیید و ثبت مرجوعی
         </button>
         <button onClick={onClose} disabled={busy} className="btn-soft flex-1 !py-2 text-xs">
