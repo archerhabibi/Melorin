@@ -503,6 +503,247 @@ Never write secrets (tokens, passwords, keys, `.env` values) in this file.
 
 <!-- AUTO-ENTRIES-BELOW (newest first) -->
 
+### 2026-12-27 14:46 UTC - melorin-dev-bot - api, tests, docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(orders): record when and how a manual account attach completed an order - The order became completed with no completed_at and no status history, so reports that count sales by completion time did not see it. Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Session: https://claud…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/api/melorin/modules/admin/orders.py`, `apps/api/tests/http/test_admin_ops_http.py`, `docs/implementation/sales-destination-redesign-progress.md`
+- **Ref:** `49bbc5e`
+
+### 2026-12-27 14:45 UTC - melorin-dev-bot - api, tests, docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(sales): refuse at checkout a package that is hidden in the bundle - Hiding a package in a bundle only removed it from the lists: an old bot button, an open web page or a request naming it could still buy it. Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Session: https://claud…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/api/melorin/modules/catalog/allocation/routing.py`, `apps/api/tests/unit/test_core_allocation_db.py`, `docs/implementation/sales-destination-redesign-progress.md`
+- **Ref:** `324c5ba`
+
+### 2026-12-27 11:33 UTC - melorin-dev-bot - docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** docs(sales): record the read-only check of the configured live catalogue
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `docs/implementation/sales-destination-redesign-progress.md`
+- **Ref:** `bf2b7f7`
+
+### 2026-12-27 10:57 UTC - melorin-dev-bot - docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** the progress log and report stopped before least_active and the later review fixes.
+- **Action:** added that work, the distribution methods and the current upgrade/rollback target (0010).
+- **After:** 53 real-panel checks passed after deployment; 0005<->0010 round trip passed on a copy of the pre-redesign backup.
+- **Files (2):** `docs/implementation/sales-destination-redesign-progress.md`, `docs/implementation/sales-destination-redesign-report.md`
+- **Ref:** `6279ed6`
+
+### 2026-12-27 07:27 UTC - melorin-dev-bot - admin-web  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(admin-web): warn when least_active would compare panel counts with Melorin-only counts
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/admin-web/src/features/catalog/bundles/BundleDrawer.tsx`, `apps/admin-web/src/help/content/catalog.ts`, `apps/admin-web/tests/bundle-destinations.test.jsx`
+- **Ref:** `17430ef`
+
+### 2026-12-27 07:25 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(bot): page the destination list so a large bundle stays usable
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/telegram-main/tests/test_destination_choice_screens.py`, `apps/telegram-main/tgmain/core.py`, `apps/telegram-main/tgmain/handlers/plans.py`
+- **Ref:** `6da9d47`
+
+### 2026-12-27 07:24 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(bot): offer the destinations again when Core refuses the chosen one
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/telegram-main/tests/test_destination_choice_screens.py`, `apps/telegram-main/tgmain/handlers/plans.py`
+- **Ref:** `9e02b71`
+
+### 2026-12-27 07:24 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(worker): commit panel health per panel so buyers do not wait on the next panel
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/api/melorin/worker/jobs_panels.py`, `apps/api/tests/service/test_worker_jobs_db.py`
+- **Ref:** `2b0d0db`
+
+### 2026-12-27 07:24 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(pasarguard): bound the live user count so a slow panel costs only the late groups
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/api/melorin/modules/panel_integrations/adapters/pasarguard/nodes.py`, `apps/api/tests/adapters/test_pasarguard_group_listing.py`
+- **Ref:** `45d8740`
+
+### 2026-12-27 07:24 UTC - melorin-dev-bot - admin-web, api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(sales): never show a customer two identical destination choices
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/admin-web/src/features/catalog/bundles/SalesPath.tsx`, `apps/api/melorin/modules/catalog/allocation/eligibility.py`, `apps/api/tests/unit/test_core_allocation.py`
+- **Ref:** `f924a29`
+
+### 2026-12-27 06:22 UTC - melorin-dev-bot - store-web  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(store): ask for the destination again when Core refuses the chosen one - A destination can fill up between opening the page and paying. The page kept the refused choice and the old list, so every retry failed the same way. On BUNDLE_UNAVAILABLE, DESTINATION_UNAVAILABLE or DESTINATION_NOT_IN_BUN…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/store-web/src/App.tsx`, `apps/store-web/src/landing.tsx`, `apps/store-web/tests/destination-choice.test.jsx`
+- **Ref:** `0156251`
+
+### 2026-12-27 06:12 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(bot): back button on the package list no longer loops - With one destination the customer is not asked, yet the back button reopened the «destination list», which picked that destination again and showed the same screen. It now goes back to the list only after a real choice. Opening the only bu…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/telegram-main/tests/test_destination_choice_screens.py`, `apps/telegram-main/tgmain/handlers/plans.py`
+- **Ref:** `cd4894d`
+
+### 2026-12-27 06:12 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(sales): refuse a reseller store a bundle that is closed to resellers - «active for resellers» only hid the bundle from the reseller's list and price screens. Checkout did not read it, so a request that named the bundle (an old Telegram button, a saved link, a direct API call) was still sold. Th…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/api/melorin/modules/catalog/allocation/routing.py`, `apps/api/tests/service/test_destination_reservation_db.py`
+- **Ref:** `c78b08c`
+
+### 2026-12-27 06:04 UTC - Claude - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(pasarguard): one slow answer no longer blinds least_active for every group - The live user count asks the panel twice per group (96 requests on a 48 group panel). A single timeout cancelled the whole reading, so every destination became "unknown" and least_active silently behaved like round_rob…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/api/melorin/modules/panel_integrations/adapters/pasarguard/nodes.py`, `apps/api/tests/adapters/test_pasarguard_group_listing.py`
+- **Ref:** `dddfe97`
+
+### 2026-12-27 05:59 UTC - melorin-dev-bot - tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** style(tests): format the least_active selection test (fixes the CI quality lane) - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Session: https://claude.ai/code/session_01Seff8MA2V53NAPVKxLBy64
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `apps/api/tests/unit/test_core_allocation.py`
+- **Ref:** `803bcea`
+
+### 2026-12-27 04:59 UTC - melorin-dev-bot - admin-web  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(admin-web): choose destinations and the distribution method in one place - The bundle form asks who picks the destination and how new sales are spread next to the destination list instead of under more settings. Every ready destination the search shows can be added in one step, and the list ca…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (4):** `apps/admin-web/src/features/catalog/bundles/BundleDrawer.tsx`, `apps/admin-web/src/features/catalog/bundles/SalesPath.tsx`, `apps/admin-web/src/help/content/catalog.ts`, `apps/admin-web/tests/bundle-destinations.test.jsx`
+- **Ref:** `b219f39`
+
+### 2026-12-27 04:54 UTC - melorin-dev-bot - admin-web, db, api  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(bundles): distribute new sales to the destination with the fewest accounts in service - New method least_active for automatic bundles. It counts the accounts that are serving or waiting for first use (expired and used-up ones do not count) plus the paid places on their way. For a panel-sourced…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (30):** `apps/admin-web/src/features/catalog/bundles/BundleDrawer.tsx`, `apps/admin-web/src/features/catalog/bundles/SalesPath.tsx`, `apps/admin-web/src/features/panels/DestinationsView.tsx`, `apps/admin-web/src/features/panels/PanelCapacityTab.tsx`, `apps/admin-web/src/features/panels/targets.ts`, `apps/admin-web/src/help/content/catalog.ts`, `apps/admin-web/src/styles.css`, `apps/admin-web/tests/sales-path.test.jsx` (+22 more)
+- **Ref:** `d559338`
+
+### 2026-12-27 03:43 UTC - melorin-dev-bot - api, tests, docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(admin): do not report Melorin's own ended accounts as users made outside Melorin
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (5):** `apps/api/melorin/modules/admin/capacity.py`, `apps/api/melorin/modules/admin/panels.py`, `apps/api/melorin/modules/panel_integrations/capacity.py`, `apps/api/tests/service/test_destination_reservation_db.py`, `docs/implementation/sales-destination-redesign-progress.md`
+- **Ref:** `1bc192b`
+
+### 2026-12-27 03:04 UTC - melorin-dev-bot - docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** docs(sales): record the real-panel check of queued renewal and plan change
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `docs/implementation/sales-destination-redesign-progress.md`, `docs/implementation/sales-destination-redesign-report.md`
+- **Ref:** `df71f9e`
+
+### 2026-12-27 03:01 UTC - melorin-dev-bot - admin-web, api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(pasarguard): a queued renewal and a plan change keep the account on its destination - Both acts applied a PasarGuard user template to an existing account, and the panel replaces the account's groups with the template's. Send volume, time and device limit only; store the queued package on the or…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (14):** `apps/admin-web/src/features/panels/PanelTemplatesTab.tsx`, `apps/admin-web/src/help/content/glossary.ts`, `apps/admin-web/src/help/content/panels.ts`, `apps/admin-web/src/help/content/sales.ts`, `apps/api/melorin/modules/orders/provisioning.py`, `apps/api/melorin/modules/orders/service/create.py`, `apps/api/melorin/modules/panel_integrations/adapters/base.py`, `apps/api/melorin/modules/panel_integrations/adapters/pasarguard/capabilities.py` (+6 more)
+- **Ref:** `b2a3b3d`
+
+### 2026-12-27 01:57 UTC - melorin-dev-bot - admin-web, api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(orders): refuse a manual account attach for a renewal order - A renewal already has an account on its own destination. Attaching one recorded a second account and could move the order to another destination. The order list now carries the kind, and the panel hides the form for renewals. Co-Auth…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (5):** `apps/admin-web/src/features/orders/OrdersView.tsx`, `apps/admin-web/src/shared/types.ts`, `apps/api/melorin/modules/admin/orders.py`, `apps/api/tests/http/test_admin_ops_http.py`, `docs/implementation/sales-destination-redesign-progress.md`
+- **Ref:** `b4d7a06`
+
+### 2026-12-27 01:12 UTC - melorin-dev-bot - admin-web, tests, docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** refactor(admin-web): rename the remaining server names to destinations
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (23):** `apps/admin-web/src/features/catalog/BundlesView.tsx`, `apps/admin-web/src/features/catalog/bundles/BundleDrawer.tsx`, `apps/admin-web/src/features/catalog/bundles/BundleParts.tsx`, `apps/admin-web/src/features/panel-operations/InfraChain.tsx`, `apps/admin-web/src/features/panel-operations/InfraHealthView.tsx`, `apps/admin-web/src/features/panel-operations/infra.tsx`, `apps/admin-web/src/features/panels/DestinationForm.tsx`, `apps/admin-web/src/features/panels/DestinationsView.tsx` (+15 more)
+- **Ref:** `4915bcc`
+
+### 2026-12-27 01:12 UTC - melorin-dev-bot - api, tests, docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** refactor(api): name the destination wizard and its error after destinations
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (7):** `apps/api/melorin/modules/admin/targets.py`, `apps/api/melorin/modules/vpn_accounts/manual_assign.py`, `apps/api/tests/unit/test_target_rules_and_admin.py`, `docs/API.md`, `docs/STATUS.md`, `packages/api-client/openapi.json`, `packages/api-client/src/schema.d.ts`
+- **Ref:** `bef05f3`
+
+### 2026-12-26 23:53 UTC - melorin-dev-bot - docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** docs(sales): final report of the destination redesign with the acceptance matrix and rollback
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `docs/implementation/sales-destination-redesign-progress.md`, `docs/implementation/sales-destination-redesign-report.md`
+- **Ref:** `f6513ea`
+
+### 2026-12-26 23:41 UTC - melorin-dev-bot - tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** test(destinations): insert rows in the order PostgreSQL checks their keys - SQLite does not enforce foreign keys in these helpers, so a membership row written before its destination, or a place reserved for an order that does not exist, passed locally and failed the postgres-lane job.
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (7):** `apps/api/tests/http/test_admin_as_customer_http.py`, `apps/api/tests/http/test_golden_purchase_flow.py`, `apps/api/tests/http/test_reseller_routes_http.py`, `apps/api/tests/service/test_provisioning_db.py`, `apps/api/tests/service/test_reseller_purchase_flow.py`, `apps/api/tests/service/test_target_selection_db.py`, `apps/api/tests/unit/test_core_allocation_db.py`
+- **Ref:** `d8a747c`
+
+### 2026-12-26 22:20 UTC - melorin-dev-bot - tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** ci(tests): name failed tests in run annotations - The postgres lane has been red on GitHub since 077720c2 while the same suite passes on the server, and the job log needs repository access. Annotations can be read through the public API. Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `apps/api/tests/conftest.py`
+- **Ref:** `e6ee1cd`
+
+### 2026-12-26 22:05 UTC - melorin-dev-bot - docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** docs(integrations): manual assignment names a destination, not a server - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `docs/17-INTEGRATIONS-PROVIDERS.md`
+- **Ref:** `b2ab8ce`
+
+### 2026-12-26 21:26 UTC - melorin-dev-bot - tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** test(reservation): the worker keeps the reserved destination - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `apps/api/tests/service/test_destination_reservation_db.py`
+- **Ref:** `cfe511d`
+
+### 2026-12-26 21:25 UTC - melorin-dev-bot - tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** test(migrations): an account sold by v0.5.0 renews after the upgrade - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `apps/api/tests/postgres/test_upgraded_account_renewal.py`
+- **Ref:** `81c27c2`
+
+### 2026-12-26 21:23 UTC - melorin-dev-bot - admin-web, docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(admin-web): the bundle form shows what a customer goes through - Switched off and sold out memberships and a sold out bundle count as they do at checkout. The custom account name is optional, and the texts now say so. Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (5):** `apps/admin-web/src/features/catalog/bundles/BundleDrawer.tsx`, `apps/admin-web/src/features/catalog/bundles/SalesPath.tsx`, `apps/admin-web/src/help/content/catalog.ts`, `apps/admin-web/tests/sales-path.test.jsx`, `docs/implementation/sales-destination-redesign-progress.md`
+- **Ref:** `eeef012`
+
+
 ### 2026-12-26 04:26 UTC - melorin-dev-bot - infra  _(auto)_
 - **Before:** version 0.4.0
 - **Problem:** the new terminal menu was not part of a release
