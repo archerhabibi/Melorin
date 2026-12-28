@@ -428,7 +428,7 @@ async def request_return(session: AsyncSession, scope: StoreScope, account_id: u
                     {
                         "store_id": row.store_id,
                         "topic": "orders",
-                        "text": f"🕒 درخواست مرجوعی نیازمند تأیید مدیر است\\nاکانت: {account.username}\\nسفارش: {order.number}\\nمبلغ تقریبی برگشت: {refund_amount:,} {order.currency}",
+                        "text": f"🕒 درخواست مرجوعی نیازمند تأیید مدیر است\nاکانت: {account.username}\nسفارش: {order.number}\nمبلغ تقریبی برگشت: {refund_amount:,} {order.currency}",
                     },
                     dedup_key=f"ec:account-return-pending:{row.id}",
                 )
@@ -786,7 +786,7 @@ async def finalize_return(session: AsyncSession, return_id: uuid.UUID) -> Accoun
                 {
                     "store_id": row.store_id,
                     "topic": "orders",
-                    "text": f"↩️ مرجوعی اکانت تکمیل شد\\nسفارش: {order.number}\\nبرگشت به کیف پول: {row.amount:,} {currency}\\nمبلغ کسرشده و باقی‌مانده فروش: {row.deducted_amount:,} {currency}",
+                    "text": f"↩️ مرجوعی اکانت تکمیل شد\nسفارش: {order.number}\nبرگشت به کیف پول: {row.amount:,} {currency}\nمبلغ کسرشده و باقی‌مانده فروش: {row.deducted_amount:,} {currency}",
                 },
                 dedup_key=f"ec:account-return-completed:{row.id}",
             )

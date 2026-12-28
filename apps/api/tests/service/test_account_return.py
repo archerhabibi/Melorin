@@ -5,10 +5,12 @@ import pytest
 from sqlalchemy import select
 
 from _db import make_order, make_product, make_store, make_user, open_session
+from melorin.core import events
 from melorin.core.db import utcnow
 from melorin.core.scope import StoreScope
 from melorin.domain.order_state import OrderStatus, VpnStatus
 from melorin.kernel.models.loyalty import LoyaltyAccount, LoyaltyTransaction
+from melorin.kernel.models.system import OutboxEvent
 from melorin.kernel.models.vpn import AccountReturn, Panel, VpnAccount
 from melorin.modules.orders.service import account_return
 from melorin.modules.panel_integrations.adapters.base import AccountSpec
@@ -56,6 +58,11 @@ async def _account_world(s, *, used=2 * GB, total=750_000, user=None, store=None
     remote = await adapter.create_account(AccountSpec(username, account.sold_expires_at, account.sold_traffic_bytes))
     remote.traffic_used_bytes = used
     return user, store, product, order, panel, account, remote, StoreScope(store.id, user.id)
+
+
+async def _event_center_texts(s):
+    rows = await s.scalars(select(OutboxEvent).where(OutboxEvent.topic == events.EVENT_CENTER))
+    return [row.payload["text"] for row in rows]
 
 
 def _allow_mock(monkeypatch):
@@ -132,6 +139,9 @@ async def test_return_is_partially_refunded_once_and_account_is_removed_after_fi
         assert account.status == VpnStatus.REVOKED
         assert await MockPanelAdapter("http://mock.panel").get_account(account.username) is None
 
+        (text,) = [t for t in await _event_center_texts(s) if order.number in t]
+        assert text.count("\n") == 3 and "\\n" not in text
+
 
 @pytest.mark.asyncio
 async def test_third_return_waits_for_admin_and_rejection_restores_original_panel_state_without_money_move(monkeypatch):
@@ -168,6 +178,8 @@ async def test_third_return_waits_for_admin_and_rejection_restores_original_pane
         assert account.status == VpnStatus.SUSPENDED
         assert remote.status == "disabled"
         assert pending.amount == 100_000
+        (text,) = [t for t in await _event_center_texts(s) if order.number in t]
+        assert text.count("\n") == 3 and "\\n" not in text
 
         rejected = await account_return.reject_return(s, pending.id, admin, "بررسی فنی نشان داد سرویس سالم است")
         await s.commit()
