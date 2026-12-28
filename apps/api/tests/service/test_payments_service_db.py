@@ -921,8 +921,14 @@ async def test_purchase_intent_survives_topup_creation_and_approval_adds_resume_
             "coupon_code": "WELCOME",
         }
         p, _ = await payments.create_intent(
-            s, user=user, store=store, amount=5_000, provider="fake_gw",
-            idempotency_key="purchase-intent-topup-1", callback_base="https://shop.test", purchase_intent=intent
+            s,
+            user=user,
+            store=store,
+            amount=5_000,
+            provider="fake_gw",
+            idempotency_key="purchase-intent-topup-1",
+            callback_base="https://shop.test",
+            purchase_intent=intent,
         )
         pid = p.id
         assert (p.meta or {}).get("purchase_intent") == intent
@@ -944,13 +950,24 @@ async def test_topup_idempotency_key_cannot_be_reused_for_another_purchase_inten
             "vpn_account_id": None, "renewal_mode": "replace",
         }
         await payments.create_intent(
-            s, user=user, store=store, amount=5_000, provider="fake_gw",
-            idempotency_key="purchase-intent-topup-2", callback_base="https://shop.test", purchase_intent=first
+            s,
+            user=user,
+            store=store,
+            amount=5_000,
+            provider="fake_gw",
+            idempotency_key="purchase-intent-topup-2",
+            callback_base="https://shop.test",
+            purchase_intent=first,
         )
         with pytest.raises(AppError) as exc:
             await payments.create_intent(
-                s, user=user, store=store, amount=5_000, provider="fake_gw",
-                idempotency_key="purchase-intent-topup-2", callback_base="https://shop.test",
-                purchase_intent={**first, "product_id": str(uuid.uuid4())}
+                s,
+                user=user,
+                store=store,
+                amount=5_000,
+                provider="fake_gw",
+                idempotency_key="purchase-intent-topup-2",
+                callback_base="https://shop.test",
+                purchase_intent={**first, "product_id": str(uuid.uuid4())},
             )
         assert exc.value.code == "IDEMPOTENCY_KEY_REUSE"
