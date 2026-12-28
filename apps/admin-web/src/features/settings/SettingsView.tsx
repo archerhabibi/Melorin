@@ -339,7 +339,13 @@ export default function Settings({ api, toast }: { api?: Json; toast: Toast }) {
   const flags = useList(api, '/api/v1/admin/feature-flags', toast);
   const [obj, setObj] = useState<Rec>({});
   const [graceDays, setGraceDays] = useState(30);
-  const [returnPolicy, setReturnPolicy] = useState({ max_days: 3, max_usage_percent: 5, free_mb: 200, auto_limit: 2, window_days: 30 });
+  const [returnPolicy, setReturnPolicy] = useState({
+    max_days: 3,
+    max_usage_percent: 5,
+    free_mb: 200,
+    auto_limit: 2,
+    window_days: 30,
+  });
   const [tick, setTick] = useState(0);
   useEffect(() => {
     flags
@@ -425,11 +431,14 @@ export default function Settings({ api, toast }: { api?: Json; toast: Toast }) {
         return toast(`مقدار ${key} باید عدد صحیح بین ${min} تا ${max} باشد`);
       }
     }
-    if (!(await confirmDialog('قوانین مرجوعی مشتریان با مقادیر جدید ذخیره شود؟', {
-      title: 'تغییر سیاست مرجوعی',
-      ok: 'ذخیره قوانین',
-      help: { slug: 'settings', anchor: 'account-return-policy' },
-    }))) return;
+    if (
+      !(await confirmDialog('قوانین مرجوعی مشتریان با مقادیر جدید ذخیره شود؟', {
+        title: 'تغییر سیاست مرجوعی',
+        ok: 'ذخیره قوانین',
+        help: { slug: 'settings', anchor: 'account-return-policy' },
+      }))
+    )
+      return;
     const r = await flags.call('/api/v1/admin/settings/returns-policy', {
       method: 'PUT',
       body: JSON.stringify(returnPolicy),
@@ -442,7 +451,17 @@ export default function Settings({ api, toast }: { api?: Json; toast: Toast }) {
     setTick((x) => x + 1);
   };
   const rawSettings = Object.entries(obj).filter(
-    ([k]) => !['card.info', 'gateway.zarinpal', 'renewal.grace_days', 'returns.max_days', 'returns.max_usage_percent', 'returns.free_mb', 'returns.auto_limit', 'returns.window_days'].includes(k),
+    ([k]) =>
+      ![
+        'card.info',
+        'gateway.zarinpal',
+        'renewal.grace_days',
+        'returns.max_days',
+        'returns.max_usage_percent',
+        'returns.free_mb',
+        'returns.auto_limit',
+        'returns.window_days',
+      ].includes(k),
   );
   return (
     <div className="space-y-5">
@@ -501,32 +520,70 @@ export default function Settings({ api, toast }: { api?: Json; toast: Toast }) {
             <div>
               <h3 className="font-extrabold">سیاست مرجوعی اکانت مشتریان</h3>
               <p className="mt-1 text-xs leading-6 text-[var(--mu)]">
-                همه مقادیر در Core اعمال می‌شوند. دو مرجوعی در بازه پیش‌فرض ۳۰ روز خودکار انجام می‌شود؛ از مورد بعدی درخواست در صف بررسی مدیر قرار می‌گیرد. شمارنده فقط در پنل ادمین نمایش داده می‌شود.
+                همه مقادیر در Core اعمال می‌شوند. دو مرجوعی در بازه پیش‌فرض ۳۰ روز خودکار انجام می‌شود؛ از مورد بعدی
+                درخواست در صف بررسی مدیر قرار می‌گیرد. شمارنده فقط در پنل ادمین نمایش داده می‌شود.
               </p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <Field label="مهلت مرجوعی از تاریخ خرید (روز)">
-                <input dir="ltr" type="number" min={1} max={3650} className={inp} value={returnPolicy.max_days}
-                  onChange={(e) => setReturnPolicy({ ...returnPolicy, max_days: Number(e.target.value) })} />
+                <input
+                  dir="ltr"
+                  type="number"
+                  min={1}
+                  max={3650}
+                  className={inp}
+                  value={returnPolicy.max_days}
+                  onChange={(e) => setReturnPolicy({ ...returnPolicy, max_days: Number(e.target.value) })}
+                />
               </Field>
               <Field label="حداکثر مصرف مجاز (درصد)">
-                <input dir="ltr" type="number" min={1} max={100} className={inp} value={returnPolicy.max_usage_percent}
-                  onChange={(e) => setReturnPolicy({ ...returnPolicy, max_usage_percent: Number(e.target.value) })} />
+                <input
+                  dir="ltr"
+                  type="number"
+                  min={1}
+                  max={100}
+                  className={inp}
+                  value={returnPolicy.max_usage_percent}
+                  onChange={(e) => setReturnPolicy({ ...returnPolicy, max_usage_percent: Number(e.target.value) })}
+                />
               </Field>
               <Field label="حجم رایگان مصرف (MB)">
-                <input dir="ltr" type="number" min={0} max={100000} className={inp} value={returnPolicy.free_mb}
-                  onChange={(e) => setReturnPolicy({ ...returnPolicy, free_mb: Number(e.target.value) })} />
+                <input
+                  dir="ltr"
+                  type="number"
+                  min={0}
+                  max={100000}
+                  className={inp}
+                  value={returnPolicy.free_mb}
+                  onChange={(e) => setReturnPolicy({ ...returnPolicy, free_mb: Number(e.target.value) })}
+                />
               </Field>
               <Field label="تعداد مرجوعی خودکار در بازه">
-                <input dir="ltr" type="number" min={0} max={100} className={inp} value={returnPolicy.auto_limit}
-                  onChange={(e) => setReturnPolicy({ ...returnPolicy, auto_limit: Number(e.target.value) })} />
+                <input
+                  dir="ltr"
+                  type="number"
+                  min={0}
+                  max={100}
+                  className={inp}
+                  value={returnPolicy.auto_limit}
+                  onChange={(e) => setReturnPolicy({ ...returnPolicy, auto_limit: Number(e.target.value) })}
+                />
               </Field>
               <Field label="طول بازه شمارش (روز)">
-                <input dir="ltr" type="number" min={1} max={3650} className={inp} value={returnPolicy.window_days}
-                  onChange={(e) => setReturnPolicy({ ...returnPolicy, window_days: Number(e.target.value) })} />
+                <input
+                  dir="ltr"
+                  type="number"
+                  min={1}
+                  max={3650}
+                  className={inp}
+                  value={returnPolicy.window_days}
+                  onChange={(e) => setReturnPolicy({ ...returnPolicy, window_days: Number(e.target.value) })}
+                />
               </Field>
             </div>
-            <button className={btn} onClick={saveReturnPolicy}>ذخیره سیاست مرجوعی</button>
+            <button className={btn} onClick={saveReturnPolicy}>
+              ذخیره سیاست مرجوعی
+            </button>
           </section>
           <Table
             title="Feature Flags"
