@@ -651,8 +651,11 @@ async def test_notify_delivers_purchase_resume_inline_button(maker, tg):
         user = await _tg_user(s)
         markup = {"inline_keyboard": [[{"text": "ادامه خرید", "callback_data": "resume:payment-id"}]]}
         await runner._notify(
-            s, {"user_id": user.id, "dedup_key": "resume-dk", "reply_markup": markup},
-            "payment", "پرداخت تأیید شد", "کیف پول شارژ شد؛ ادامه خرید"
+            s,
+            {"user_id": user.id, "dedup_key": "resume-dk", "reply_markup": markup},
+            "payment",
+            "پرداخت تأیید شد",
+            "کیف پول شارژ شد؛ ادامه خرید",
         )
         await s.commit()
     assert tg.sent == [("MAIN-TOKEN", "main", "555", "پرداخت تأیید شد\nکیف پول شارژ شد؛ ادامه خرید", markup)]
