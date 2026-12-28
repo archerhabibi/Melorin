@@ -36,6 +36,13 @@ class Fake:
         self.core_calls.append((request.method, path, dict(request.headers), request_body))
         if path == "/api/v1/stores/main":
             return httpx.Response(200, json={"id": "s1", "name": "Main"})
+        if path == "/api/v1/stores/s1/wallet":
+            return httpx.Response(200, json={"balance": 50000, "currency": "IRT"})
+        if path == "/api/v1/stores/s1/vpn-accounts":
+            return httpx.Response(
+                200,
+                json=[{"id": "acc-1", "status": "active"}, {"id": "acc-2", "status": "expired"}],
+            )
         if path == "/api/v1/auth/telegram/bot":
             assert request.headers["x-bot-secret"] == "sek"
             return httpx.Response(200, json={"access_token": "A", "refresh_token": "R"})
@@ -204,12 +211,22 @@ def test_start_sends_one_welcome_with_the_existing_reply_menu(runner):
     r.logo_png = no_logo
     r.main_menu_rows = lambda chat_id: [["🛒 خرید اکانت", "💰 کیف پول و شارژ حساب"]]
     r.cmd_home = forbidden_home
-    ctx = SimpleNamespace(chat_id=9, user={"first_name": "Test"}, pair={}, update_id=90, idem="tg-90")
+    # cmd_start runs after core_login in the real update flow, so its context
+    # must carry the authenticated Core access token.
+    ctx = SimpleNamespace(
+        chat_id=9,
+        user={"first_name": "Test"},
+        pair={"access_token": "A"},
+        update_id=90,
+        idem="tg-90",
+    )
     asyncio.run(r.cmd_start(ctx, ""))
     assert len(sent) == 1
     assert sent[0][2] == [["🛒 خرید اکانت", "💰 کیف پول و شارژ حساب"]]
     assert sent[0][3] is True
     assert "خوش آمدید" in sent[0][1]
+    assert "50,000 تومان" in sent[0][1]
+    assert "1</b> از 2" in sent[0][1]
 
 
 def test_purchase_invoice_displays_volume_and_duration_from_core_quote(runner):
