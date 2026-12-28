@@ -6,8 +6,36 @@ release-oriented summary. Until v0.1.0 the project was pre-release and breaking 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
+Sales are redesigned around panels, destinations and bundles ([ADR-001](docs/architecture/decisions/ADR-001-sales-destinations.md)).
+
+### Upgrading
+- Back up the database first (`melorin backup now`). The update applies migrations `0006` to `0010`.
+- Old destinations that do not name one panel object become `legacy` and are **not sold**, and a bundle without a destination is not offered. After upgrading, create destinations from the panel's groups or inbounds, add them to your bundles and make a test purchase ([steps and rollback](docs/implementation/sales-destination-redesign-report.md)).
+
 ### Breaking
-- The capacity slot "server" is now a **destination** (database revision `0006_destinations`): `/admin/servers` is `/admin/destinations`, `server_id` / `allocated_server_id` are `destination_id`, and the metric `melorin_server_capacity_ratio` is `melorin_destination_capacity_ratio`. Back up the database before upgrading.
+- The capacity slot "server" is now a **destination** (database revision `0006_destinations`): `/admin/servers` is `/admin/destinations`, `server_id` / `allocated_server_id` are `destination_id`, and the metric `melorin_server_capacity_ratio` is `melorin_destination_capacity_ratio`.
+- A destination names exactly one panel object (group, template or inbound) and is the only owner of its capacity, usage and health.
+- Bundles sell destinations instead of whole panels; an order stores `selected_destination_id` instead of `selected_panel_id`.
+- No payment is taken without a reserved place on a destination. A panel count that is missing or older than 10 minutes stops new sales there.
+- A manual account assignment must name a destination.
+
+### Added
+- "Panels and sales destinations": two views of one screen, showing shared usage, the bundles and why a destination cannot be sold.
+- Destinations and the distribution method are chosen in the bundle form, with a preview of the customer's buying path.
+- Distribution method `least_active`: new sales go to the destination with the fewest accounts in service.
+- The web store, the main bot and reseller bots let the customer pick a destination when a bundle is manual; the bots page long lists.
+
+### Changed
+- A bundle can only be switched on when it has a listed package and a valid destination.
+- An order the panel itself rejects is refunded at once instead of being retried (paid bot renewals and upstream-bot purchases still retry).
+
+### Fixed
+- A package hidden in a bundle, or a bundle closed to resellers, could still be bought through an old button or a direct request.
+- A queued renewal and an admin's plan change could move a PasarGuard account out of its destination.
+- Attaching an account by hand accepted renewal orders, and did not record when the order was completed.
+- Renewing an account that has no destination took the money before failing.
 
 ## [0.5.0] - 2026-12-26
 

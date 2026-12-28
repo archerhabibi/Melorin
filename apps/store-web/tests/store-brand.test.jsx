@@ -126,7 +126,8 @@ describe('storefront App', () => {
     stubCore({ id: 's1', name: 'Tehran Net', bot_username: null });
     const { container } = render(<App />);
     await waitFor(() => expect(screen.getAllByText('Tehran Net').length).toBeGreaterThan(0));
-    expect(document.title).toMatch(/^Tehran Net \| /);
+    // the title is written by an effect, which can run after the name is already on screen
+    await waitFor(() => expect(document.title).toMatch(/^Tehran Net \| /));
     expect(document.querySelector('meta[name="description"]').getAttribute('content')).toContain('Tehran Net');
 
     await userEvent.click(screen.getAllByRole('button', { name: /ورود/ })[0]);
