@@ -1,6 +1,6 @@
 """Add durable customer-return saga state and partial-refund accounting.
 
-Revision ID: 0011_account_return_partial_refund
+Revision ID: 0011_account_return_refund
 Revises: 0010_destination_live_users
 Create Date: 2026-12-28
 """
@@ -8,7 +8,7 @@ Create Date: 2026-12-28
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0011_account_return_partial_refund"
+revision = "0011_account_return_refund"
 down_revision = "0010_destination_live_users"
 branch_labels = None
 depends_on = None
