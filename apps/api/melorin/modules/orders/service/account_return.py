@@ -92,6 +92,7 @@ async def _open_panel(session: AsyncSession, account: VpnAccount):
     if not supports(adapter, "suspend"):
         await close_adapter(adapter)
         raise AppError("RETURN_PANEL_CANNOT_DISABLE", "اتصال پنل امکان غیرفعال‌سازی موقت اکانت را تأیید نمی‌کند.", 409)
+    ready = False
     try:
         if not await adapter.health_check():
             raise AppError("RETURN_PANEL_UNAVAILABLE", "پنل مقصد پاسخ‌گو نیست؛ بعداً دوباره تلاش کنید.", 503)
@@ -100,10 +101,11 @@ async def _open_panel(session: AsyncSession, account: VpnAccount):
             raise AppError("RETURN_PANEL_ACCOUNT_MISSING", "اکانت در پنل مقصد پیدا نشد؛ برای بررسی با پشتیبانی تماس بگیرید.", 409)
         if remote.status not in _PANEL_STATUS_TO_VPN:
             raise AppError("RETURN_PANEL_STATE_UNKNOWN", "وضعیت اکانت در پنل قابل تشخیص نیست؛ مرجوعی متوقف شد.", 409)
+        ready = True
         return panel, adapter, remote
-    except Exception:
-        await close_adapter(adapter)
-        raise
+    finally:
+        if not ready:
+            await close_adapter(adapter)
 
 
 async def _renewed(session: AsyncSession, account_id: uuid.UUID) -> bool:

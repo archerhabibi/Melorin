@@ -4,6 +4,77 @@
  */
 
 export interface paths {
+    "/api/v1/admin/account-returns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Account Returns
+         * @description Admin-only return queue. Per-customer return counts are never exposed by customer endpoints.
+         */
+        get: operations["account_returns_api_v1_admin_account_returns_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/account-returns/{return_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve Account Return */
+        post: operations["approve_account_return_api_v1_admin_account_returns__return_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/account-returns/{return_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Account Return */
+        post: operations["reject_account_return_api_v1_admin_account_returns__return_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/account-returns/{return_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry Account Return */
+        post: operations["retry_account_return_api_v1_admin_account_returns__return_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/admins": {
         parameters: {
             query?: never;
@@ -2989,6 +3060,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/settings/returns-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Return Policy
+         * @description Atomically update the five shared customer-return rules used by Core, website and Telegram.
+         */
+        put: operations["update_return_policy_api_v1_admin_settings_returns_policy_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/settings/{key}": {
         parameters: {
             query?: never;
@@ -3732,6 +3823,24 @@ export interface paths {
         get: operations["users_api_v1_admin_users_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{customer_id}/wallet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Main Store Customer Wallet */
+        get: operations["main_store_customer_wallet_api_v1_admin_users__customer_id__wallet_get"];
+        put?: never;
+        /** Adjust Main Store Customer Wallet */
+        post: operations["adjust_main_store_customer_wallet_api_v1_admin_users__customer_id__wallet_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5424,6 +5533,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stores/{store_id}/account-returns/{return_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Return
+         * @description A customer can inspect only their own return in the current store.
+         */
+        get: operations["get_return_api_v1_stores__store_id__account_returns__return_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stores/{store_id}/accounts/{account_id}/renewal": {
         parameters: {
             query?: never;
@@ -5936,6 +6065,26 @@ export interface paths {
         };
         /** Get Payment */
         get: operations["get_payment_api_v1_stores__store_id__payments__payment_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stores/{store_id}/payments/{payment_id}/purchase-intent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Purchase Intent
+         * @description Return the owner's original checkout choices after a successful top-up; prices are always re-quoted by Core.
+         */
+        get: operations["get_purchase_intent_api_v1_stores__store_id__payments__payment_id__purchase_intent_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7215,7 +7364,7 @@ export interface paths {
         };
         /**
          * Return Rules
-         * @description The rules as text and numbers, so every channel shows the same words.
+         * @description Current admin-configured policy; no customer-visible return counter is included.
          */
         get: operations["return_rules_api_v1_stores__store_id__vpn_accounts_return_rules_get"];
         put?: never;
@@ -7314,11 +7463,29 @@ export interface paths {
         put?: never;
         /**
          * Return Vpn Account
-         * @description مرجوعی: give this account back (volume accounts only, <= 3 days, <= 5 % used, 3 per day). The money goes to the
-         *     caller's wallet of THIS store. Core decides; the answer for a refused return is a 409 with the reason in Persian.
-         *     Lives in the orders layer because the return is an order refund (the rules are in ``vpn.returns``).
+         * @description Run the Core customer-return saga; the customer never triggers panel or wallet operations directly.
          */
         post: operations["return_vpn_account_api_v1_stores__store_id__vpn_accounts__account_id__return_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stores/{store_id}/vpn-accounts/{account_id}/return-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Return Preview
+         * @description Approximate refund before reason selection and explicit confirmation.
+         */
+        get: operations["return_preview_api_v1_stores__store_id__vpn_accounts__account_id__return_preview_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -9578,6 +9745,20 @@ export interface components {
             /** Username */
             username?: string | null;
         };
+        /**
+         * ManualWalletAdjustmentIn
+         * @description Signed amount: positive credits, negative debits. Zero is not an operation.
+         */
+        ManualWalletAdjustmentIn: {
+            /** Amount */
+            amount: number;
+            /** Idempotency Key */
+            idempotency_key: string;
+            /** Reason */
+            reason: string;
+            /** Reference */
+            reference?: string | null;
+        };
         /** MeOut */
         MeOut: {
             /**
@@ -9764,6 +9945,11 @@ export interface components {
             kind: string;
             /** Needs Review */
             needs_review: boolean;
+            /**
+             * Net Total
+             * @default 0
+             */
+            net_total: number;
             /** Number */
             number: string;
             /** Paid At */
@@ -9781,6 +9967,11 @@ export interface components {
             product_id: string;
             /** Product Snapshot */
             product_snapshot: Record<string, never>;
+            /**
+             * Refunded Total
+             * @default 0
+             */
+            refunded_total: number;
             /**
              * Renewal Mode
              * @default replace
@@ -10542,6 +10733,39 @@ export interface components {
             referral_bonus: number;
         };
         /**
+         * PurchaseIntentIn
+         * @description The customer's selected purchase, not a price/order authorization. Core re-quotes before any wallet debit.
+         */
+        PurchaseIntentIn: {
+            /** Account Name */
+            account_name?: string | null;
+            /** Bundle Id */
+            bundle_id?: string | null;
+            /** Coupon Code */
+            coupon_code?: string | null;
+            /**
+             * Kind
+             * @default purchase
+             * @enum {string}
+             */
+            kind: "purchase" | "renewal";
+            /**
+             * Product Id
+             * Format: uuid
+             */
+            product_id: string;
+            /**
+             * Renewal Mode
+             * @default replace
+             * @enum {string}
+             */
+            renewal_mode: "replace" | "queue";
+            /** Selected Destination Id */
+            selected_destination_id?: string | null;
+            /** Vpn Account Id */
+            vpn_account_id?: string | null;
+        };
+        /**
          * QueueAfter
          * @description PG-09 prepaid renewal: the package that starts when the current one ends (no invented start date).
          */
@@ -10598,6 +10822,8 @@ export interface components {
             currency: string;
             /** Discount */
             discount: number;
+            /** Duration Days */
+            duration_days?: number | null;
             /**
              * Payment
              * @default wallet
@@ -10608,6 +10834,8 @@ export interface components {
              * Format: uuid
              */
             product_id: string;
+            /** Product Name */
+            product_name?: string | null;
             renewal?: components["schemas"]["RenewalAfter"] | null;
             renewal_queue?: components["schemas"]["QueueAfter"] | null;
             /**
@@ -10619,6 +10847,8 @@ export interface components {
             sufficient_funds: boolean;
             /** Total */
             total: number;
+            /** Traffic Gb */
+            traffic_gb?: number | null;
             /** Unit Price */
             unit_price: number;
             /** Wallet Balance */
@@ -10781,6 +11011,83 @@ export interface components {
             site_enabled?: boolean | null;
             /** Status */
             status?: ("active" | "suspended") | null;
+        };
+        /** ReturnOut */
+        ReturnOut: {
+            /** Completed At */
+            completed_at?: string | null;
+            /** Currency */
+            currency: string;
+            /** Deducted Amount */
+            deducted_amount: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Message */
+            message: string;
+            /**
+             * Order Id
+             * Format: uuid
+             */
+            order_id: string;
+            /** Reason */
+            reason: string;
+            /** Refund Amount */
+            refund_amount: number;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /** Status */
+            status: string;
+        };
+        /** ReturnPolicyUpdate */
+        ReturnPolicyUpdate: {
+            /** Auto Limit */
+            auto_limit: number;
+            /** Free Mb */
+            free_mb: number;
+            /** Max Days */
+            max_days: number;
+            /** Max Usage Percent */
+            max_usage_percent: number;
+            /** Window Days */
+            window_days: number;
+        };
+        /** ReturnPreviewOut */
+        ReturnPreviewOut: {
+            /** Currency */
+            currency: string;
+            /** Eligible */
+            eligible: boolean;
+            /** Estimated */
+            estimated: boolean;
+            /** Estimated Deduction */
+            estimated_deduction: number;
+            /** Estimated Refund */
+            estimated_refund: number;
+            /** Free Mb */
+            free_mb: number;
+            /** Limit Bytes */
+            limit_bytes: number;
+            /** Max Days */
+            max_days: number;
+            /** Max Usage Percent */
+            max_usage_percent: number;
+            /** Notice */
+            notice: string;
+            /** Usage Bytes */
+            usage_bytes: number;
+        };
+        /** ReturnRequestIn */
+        ReturnRequestIn: {
+            /** Confirm */
+            confirm: boolean;
+            /** Reason */
+            reason: string;
         };
         /** ReviewIn */
         ReviewIn: {
@@ -11579,6 +11886,7 @@ export interface components {
              * @default manual_card
              */
             provider: string;
+            purchase_intent?: components["schemas"]["PurchaseIntentIn"] | null;
         };
         /** TotpEnable */
         TotpEnable: {
@@ -11911,6 +12219,135 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    account_returns_api_v1_admin_account_returns_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+                store_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_account_return_api_v1_admin_account_returns__return_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                return_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_account_return_api_v1_admin_account_returns__return_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                return_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderAction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_account_return_api_v1_admin_account_returns__return_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                return_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_admins_api_v1_admin_admins_get: {
         parameters: {
             query?: never;
@@ -17700,6 +18137,39 @@ export interface operations {
             };
         };
     };
+    update_return_policy_api_v1_admin_settings_returns_policy_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReturnPolicyUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_setting_api_v1_admin_settings__key__put: {
         parameters: {
             query?: never;
@@ -19233,6 +19703,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>[];
+                };
+            };
+        };
+    };
+    main_store_customer_wallet_api_v1_admin_users__customer_id__wallet_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                customer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adjust_main_store_customer_wallet_api_v1_admin_users__customer_id__wallet_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                customer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualWalletAdjustmentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -22150,6 +22686,38 @@ export interface operations {
             };
         };
     };
+    get_return_api_v1_stores__store_id__account_returns__return_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                return_id: string;
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReturnOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     renewal_info_api_v1_stores__store_id__accounts__account_id__renewal_get: {
         parameters: {
             query?: never;
@@ -23200,6 +23768,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PaymentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_purchase_intent_api_v1_stores__store_id__payments__payment_id__purchase_intent_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: string;
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -26091,6 +26691,42 @@ export interface operations {
             };
             cookie?: never;
         };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReturnRequestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReturnOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    return_preview_api_v1_stores__store_id__vpn_accounts__account_id__return_preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+                store_id: string;
+            };
+            cookie?: never;
+        };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
@@ -26099,7 +26735,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReturnPreviewOut"];
                 };
             };
             /** @description Validation Error */

@@ -308,14 +308,14 @@ class PlansMixin:
         if bundle_id and bundle is None:
             raise CoreError(409, "بسته انتخاب‌شده دیگر قابل فروش نیست؛ لطفاً از فهرست سرویس‌ها انتخاب کنید.")
         choices = (bundle or {}).get("destinations") or []
-        destination_id = intent.get("selected_destination_id")
-        choice = next((item for item in choices if str(item.get("id")) == str(destination_id)), None)
+        selected_destination_id = intent.get("selected_destination_id")
+        choice = next((item for item in choices if str(item.get("id")) == str(selected_destination_id)), None)
         flow = {
             "bundle": str(bundle_id) if bundle_id else None,
             "pname": bundle.get("name") if bundle else None,
             "naming": (bundle or {}).get("naming_mode") or "automatic",
             "multi": len(bundles) > 1,
-            "destination": str(destination_id) if destination_id else None,
+            "destination": str(selected_destination_id) if selected_destination_id else None,
             "plabel": choice.get("label") if choice else None,
             "name": intent.get("account_name"),
             "product_id": str(pid),

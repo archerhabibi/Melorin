@@ -293,6 +293,21 @@ class TelegramRunner(
         welcome = f"به {store_display_name(store)} خوش آمدید 👋\nاز منوی زیر شروع کنید."
         if ctx.pair.get("admin_account"):  # recognition only: an admin is an ordinary customer here
             welcome += f"\n\n{ADMIN_ACCOUNT_NOTE}"
+        # The welcome itself is the dashboard entry point: one Telegram message
+        # keeps the persistent reply keyboard attached and avoids a duplicate /start screen.
+        try:
+            wallet = await self.api(ctx, "GET", f"/api/v1/stores/{store['id']}/wallet")
+            accounts = await self.api(ctx, "GET", f"/api/v1/stores/{store['id']}/vpn-accounts")
+            active = sum(1 for account in accounts if account.get("status") == "active")
+            name = esc(ctx.user.get("first_name") or "دوست عزیز")
+            welcome += (
+                f"\n\nسلام {name} 👋"
+                f"\n\n💰 موجودی کیف پول: <b>{esc(fmt(wallet['balance'], wallet['currency']))}</b>"
+                f"\n🔑 اکانت‌های فعال: <b>{active}</b> از {len(accounts)}"
+            )
+        except (CoreError, httpx.HTTPError):
+            # Keep /start available when Core or the network is temporarily unavailable.
+            pass
         await self.send_welcome(ctx.chat_id, welcome)
 
     async def cmd_home(self, ctx, arg):

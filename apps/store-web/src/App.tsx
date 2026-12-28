@@ -50,7 +50,7 @@ export default function App() {
   const [selectedQuote, setSelectedQuote] = useState<Json>(null);
   const [pendingPurchase, setPendingPurchase] = useState<Json>(() => {
     try {
-      return JSON.parse(localStorage.getItem('melorin:pending-purchase') || 'null');
+      return JSON.parse(sessionStorage.getItem('melorin:pending-purchase') || 'null');
     } catch {
       return null;
     }
@@ -75,8 +75,8 @@ export default function App() {
   const clearPendingPurchase = () => {
     setPendingPurchase(null);
     try {
-      localStorage.removeItem('melorin:pending-purchase');
-      localStorage.removeItem('melorin:dashboard-tab');
+      sessionStorage.removeItem('melorin:pending-purchase');
+      sessionStorage.removeItem('melorin:dashboard-tab');
     } catch {
       /* Session storage is optional; the server-side payment intent remains owner-scoped. */
     }
@@ -424,8 +424,8 @@ export default function App() {
     }
     const envelope = { account_id: account.id, store_id: storeId, intent };
     try {
-      localStorage.setItem('melorin:pending-purchase', JSON.stringify(envelope));
-      localStorage.setItem('melorin:dashboard-tab', 'wallet');
+      sessionStorage.setItem('melorin:pending-purchase', JSON.stringify(envelope));
+      sessionStorage.setItem('melorin:dashboard-tab', 'wallet');
     } catch {
       notify('ذخیره موقت سفارش در مرورگر ممکن نیست؛ لطفاً صفحه را نبندید.');
       return;
@@ -455,7 +455,7 @@ export default function App() {
     const approvedEnvelope = { account_id: account.id, store_id: storeId, intent, approved: true };
     setPendingPurchase(approvedEnvelope);
     try {
-      localStorage.setItem('melorin:pending-purchase', JSON.stringify(approvedEnvelope));
+      sessionStorage.setItem('melorin:pending-purchase', JSON.stringify(approvedEnvelope));
     } catch {
       /* The approved payment still retains its server-side intent. */
     }
