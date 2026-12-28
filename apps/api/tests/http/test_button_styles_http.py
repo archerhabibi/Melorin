@@ -119,7 +119,10 @@ async def test_admin_can_configure_renewal_grace_days_and_invalid_values_are_rej
         assert saved.status_code == 200
         current = await c.get(settings_url, headers=h)
         assert current.json()["renewal.grace_days"] == 15
-        for invalid in (0, -1, 3651, True, "15"):
+        disabled = await c.put(settings_url + "/renewal.grace_days", json={"value": 0}, headers=h)
+        assert disabled.status_code == 200
+        assert (await c.get(settings_url, headers=h)).json()["renewal.grace_days"] == 0
+        for invalid in (-1, 3651, True, "15"):
             rejected = await c.put(settings_url + "/renewal.grace_days", json={"value": invalid}, headers=h)
             assert rejected.status_code == 400
             assert "BAD_RENEWAL_GRACE" in rejected.text

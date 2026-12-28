@@ -7,6 +7,7 @@ from melorin.core import audit, backup_policy, settings_store
 from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError
 from melorin.core.limits import MAX_OFFSET
+from melorin.domain.renewal_policy import is_valid_grace_days
 from melorin.kernel.models.system import AuditEvent, FeatureFlag
 from melorin.modules.admin.schemas import (
     FeatureUpdate,
@@ -79,8 +80,8 @@ async def update_return_policy(body: ReturnPolicyUpdate, admin: AdminUser, sessi
 async def update_setting(key: str, body: SettingUpdate, admin: AdminUser, session: Session):
     if key.startswith("integration."):
         raise AppError("SETTING_RESERVED", "این تنظیم فقط از بخش یکپارچه‌سازی‌ها قابل تغییر است.", 400)
-    if key == "renewal.grace_days" and (isinstance(body.value, bool) or not isinstance(body.value, int) or not 1 <= body.value <= 3650):
-        raise AppError("BAD_RENEWAL_GRACE", "مهلت تمدید باید عدد صحیحی بین ۱ تا ۳۶۵۰ روز باشد.", 400)
+    if key == "renewal.grace_days" and not is_valid_grace_days(body.value):
+        raise AppError("BAD_RENEWAL_GRACE", "مهلت تمدید باید عدد صحیحی بین ۰ تا ۳۶۵۰ روز باشد.", 400)
     return_bounds = {
         "returns.max_days": (1, 3650),
         "returns.max_usage_percent": (1, 100),

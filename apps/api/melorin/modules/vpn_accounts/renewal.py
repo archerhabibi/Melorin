@@ -24,7 +24,7 @@ from melorin.core import settings_store
 from melorin.core.db import utcnow
 from melorin.core.errors import AppError
 from melorin.domain.order_state import OrderStatus, VpnStatus
-from melorin.domain.renewal_policy import GRACE_DAYS
+from melorin.domain.renewal_policy import GRACE_DAYS, MAX_GRACE_DAYS, MIN_GRACE_DAYS, is_valid_grace_days
 from melorin.domain.timeutil import aware as _aware
 from melorin.kernel.models.vpn import AccountReturn
 
@@ -50,7 +50,7 @@ class Eligibility:
 def eligibility(account, *, now: dt.datetime | None = None, grace_days: int = GRACE_DAYS) -> Eligibility:
     """Pure rule: may ``account`` be renewed right now? (Ownership/store checks belong to the caller.)"""
     now = _aware(now) or utcnow()
-    grace_days = max(1, min(3650, int(grace_days)))
+    grace_days = max(MIN_GRACE_DAYS, min(MAX_GRACE_DAYS, int(grace_days)))
     expires = _aware(account.sold_expires_at)  # R9: the renewal window runs on what Melorin sold
     until = expires + dt.timedelta(days=grace_days) if expires else None
     if account.is_test:
@@ -61,7 +61,9 @@ def eligibility(account, *, now: dt.datetime | None = None, grace_days: int = GR
         return Eligibility(
             False,
             "RENEWAL_WINDOW_PASSED",
-            f"مهلت تمدید این اکانت ({grace_days} روز پس از انقضا) تمام شده است؛ لطفاً اکانت جدید تهیه کنید.",
+            f"مهلت تمدید این اکانت ({grace_days} روز پس از انقضا) تمام شده است؛ لطفاً اکانت جدید تهیه کنید."
+            if grace_days
+            else "این اکانت منقضی شده است و تمدید پس از انقضا غیرفعال است؛ لطفاً اکانت جدید تهیه کنید.",
             until,
         )
     if not (account.panel_id and account.destination_id):
@@ -101,9 +103,7 @@ async def has_open_renewal(session: AsyncSession, account_id: uuid.UUID) -> bool
 async def configured_grace_days(session: AsyncSession) -> int:
     """Current admin-configured grace window, with a safe 30-day fallback."""
     value = await settings_store.get(session, "renewal.grace_days")
-    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 3650:
-        return GRACE_DAYS
-    return value
+    return value if is_valid_grace_days(value) else GRACE_DAYS
 
 
 async def check_renewable(

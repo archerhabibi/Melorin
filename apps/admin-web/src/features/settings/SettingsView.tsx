@@ -393,8 +393,8 @@ export default function Settings({ api, toast }: { api?: Json; toast: Toast }) {
     } else toast('ذخیره ناموفق بود');
   };
   const saveGraceDays = async () => {
-    if (!Number.isInteger(graceDays) || graceDays < 1 || graceDays > 3650) {
-      toast('مهلت تمدید باید عدد صحیحی بین ۱ تا ۳۶۵۰ روز باشد');
+    if (!Number.isInteger(graceDays) || graceDays < 0 || graceDays > 3650) {
+      toast('مهلت تمدید باید عدد صحیحی بین ۰ تا ۳۶۵۰ روز باشد');
       return;
     }
     if (
@@ -503,7 +503,7 @@ export default function Settings({ api, toast }: { api?: Json; toast: Toast }) {
                 <input
                   dir="ltr"
                   type="number"
-                  min={1}
+                  min={0}
                   max={3650}
                   step={1}
                   className={`${inp} w-36`}

@@ -29,7 +29,7 @@ from melorin.kernel.models.vpn import Panel
 from melorin.modules.panel_integrations import capabilities as panel_caps
 from melorin.modules.panel_integrations.adapters.base import PanelError, supports
 from melorin.modules.panel_integrations.adapters.pasarguard.events import describe_webhook
-from melorin.domain.renewal_policy import GRACE_DAYS
+from melorin.domain.renewal_policy import GRACE_DAYS, is_valid_grace_days
 from melorin.modules.panelops.subscription_check import _origin
 
 log = logging.getLogger("melorin.vpn.settings_drift")
@@ -37,7 +37,7 @@ log = logging.getLogger("melorin.vpn.settings_drift")
 POLICIES = ("keep", "aligned")
 POLICY_LABELS = {
     "keep": "حذف خودکار کاربران منقضی در پنل خاموش بماند",
-    "aligned": f"حذف خودکار مجاز است، ولی نه زودتر از مهلت تمدید ({GRACE_DAYS} روز)",
+    "aligned": "حذف خودکار مجاز است، ولی نه زودتر از مهلت تمدید",
 }
 
 
@@ -52,9 +52,7 @@ def effective_days(panel: Panel, grace_days: int = GRACE_DAYS) -> int:
 
 async def configured_grace_days(session: AsyncSession) -> int:
     value = await settings_store.get(session, "renewal.grace_days")
-    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 3650:
-        return GRACE_DAYS
-    return value
+    return value if is_valid_grace_days(value) else GRACE_DAYS
 
 
 def finding(key: str, state: str, message: str, **extra) -> dict:

@@ -190,6 +190,17 @@ def test_window_is_thirty_days_by_default_and_can_be_overridden():
     assert not custom.ok and "15 روز" in custom.message
 
 
+def test_window_boundary_is_inclusive():
+    assert renewal.eligibility(_acc(sold_expires_at=NOW - dt.timedelta(days=30)), now=NOW).ok
+    assert not renewal.eligibility(_acc(sold_expires_at=NOW - dt.timedelta(days=30, seconds=1)), now=NOW).ok
+
+
+def test_zero_grace_days_allows_renewal_only_until_expiry():
+    assert renewal.eligibility(_acc(sold_expires_at=NOW), now=NOW, grace_days=0).ok
+    late = renewal.eligibility(_acc(sold_expires_at=NOW - dt.timedelta(seconds=1)), now=NOW, grace_days=0)
+    assert not late.ok and late.code == "RENEWAL_WINDOW_PASSED" and "غیرفعال" in late.message
+
+
 def test_active_account_and_account_without_expiry_are_renewable():
     assert renewal.eligibility(_acc(status="active", sold_expires_at=NOW + dt.timedelta(days=5)), now=NOW).ok
     assert renewal.eligibility(_acc(sold_expires_at=None), now=NOW).ok
@@ -539,3 +550,16 @@ async def test_admin_configured_grace_days_is_used_by_core_renewal_check():
             await renewal.check_renewable(s, t.account, user_id=t.user.id, store_id=t.store.id)
         assert exc.value.code == "RENEWAL_WINDOW_PASSED"
         assert "15 روز" in exc.value.message
+
+
+async def test_admin_can_switch_the_grace_window_off():
+    from melorin.core import settings_store
+
+    async with open_session() as s:
+        t = await _world(s, expired_days_ago=1)
+        await settings_store.set_value(s, "renewal.grace_days", 0)
+        await s.commit()
+        assert await renewal.configured_grace_days(s) == 0
+        with pytest.raises(AppError) as exc:
+            await renewal.check_renewable(s, t.account, user_id=t.user.id, store_id=t.store.id)
+        assert exc.value.code == "RENEWAL_WINDOW_PASSED"
