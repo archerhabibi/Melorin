@@ -945,9 +945,14 @@ async def test_topup_idempotency_key_cannot_be_reused_for_another_purchase_inten
     async with open_session() as s:
         store, user = await _setup(s)
         first = {
-            "kind": "purchase", "product_id": str(uuid.uuid4()), "bundle_id": None,
-            "selected_destination_id": None, "account_name": None, "coupon_code": None,
-            "vpn_account_id": None, "renewal_mode": "replace",
+            "kind": "purchase",
+            "product_id": str(uuid.uuid4()),
+            "bundle_id": None,
+            "selected_destination_id": None,
+            "account_name": None,
+            "coupon_code": None,
+            "vpn_account_id": None,
+            "renewal_mode": "replace",
         }
         await payments.create_intent(
             s,
