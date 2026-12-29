@@ -299,11 +299,12 @@ class TelegramRunner(
             wallet = await self.api(ctx, "GET", f"/api/v1/stores/{store['id']}/wallet")
             accounts = await self.api(ctx, "GET", f"/api/v1/stores/{store['id']}/vpn-accounts")
             active = sum(1 for account in accounts if account.get("status") == "active")
-            name = esc(ctx.user.get("first_name") or "دوست عزیز")
+            name = ctx.user.get("first_name") or "دوست عزیز"
+            # Plain text only: send_welcome escapes it for the picture caption, and its text fallback sends no parse_mode.
             welcome += (
                 f"\n\nسلام {name} 👋"
-                f"\n\n💰 موجودی کیف پول: <b>{esc(fmt(wallet['balance'], wallet['currency']))}</b>"
-                f"\n🔑 اکانت‌های فعال: <b>{active}</b> از {len(accounts)}"
+                f"\n\n💰 موجودی کیف پول: {fmt(wallet['balance'], wallet['currency'])}"
+                f"\n🔑 اکانت‌های فعال: {active} از {len(accounts)}"
             )
         except (CoreError, httpx.HTTPError):
             # Keep /start available when Core or the network is temporarily unavailable.

@@ -215,7 +215,7 @@ def test_start_sends_one_welcome_with_the_existing_reply_menu(runner):
     # must carry the authenticated Core access token.
     ctx = SimpleNamespace(
         chat_id=9,
-        user={"first_name": "Test"},
+        user={"first_name": "A&B"},
         pair={"access_token": "A"},
         update_id=90,
         idem="tg-90",
@@ -226,7 +226,10 @@ def test_start_sends_one_welcome_with_the_existing_reply_menu(runner):
     assert sent[0][3] is True
     assert "خوش آمدید" in sent[0][1]
     assert "50,000 تومان" in sent[0][1]
-    assert "1</b> از 2" in sent[0][1]
+    assert "1 از 2" in sent[0][1]
+    # send_welcome takes plain text (it escapes for the picture caption itself): markup or entities here reach the customer as-is.
+    assert "سلام A&B" in sent[0][1]
+    assert "<" not in sent[0][1] and "&amp;" not in sent[0][1]
 
 
 def test_purchase_invoice_displays_volume_and_duration_from_core_quote(runner):

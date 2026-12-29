@@ -10,13 +10,23 @@ Run on the server:
 from __future__ import annotations
 
 import asyncio
+import html
 import os
+import re
 import sys
 import tempfile
 
 sys.path.insert(0, os.getcwd())
 
 from runner import TelegramRunner  # noqa: E402
+
+RAW_MARKUP = re.compile(r"</?(?:b|i|u|s|code|pre|a)\b[^>]*>|&(?:lt|gt|amp|quot);")
+
+
+def shown(method: str, payload: dict) -> str:
+    """The text as Telegram displays it: HTML mode drops the tags and decodes entities, plain mode shows every character."""
+    text = payload.get("caption" if method == "sendPhoto" else "text") or ""
+    return html.unescape(re.sub(r"<[^>]+>", "", text)) if payload.get("parse_mode") == "HTML" else text
 
 
 async def main() -> int:
@@ -30,11 +40,17 @@ async def main() -> int:
             return {}
 
         async def send_photo(chat_id, png, caption, rows=None, **kwargs):
-            sent.append(("sendPhoto", {"rows": rows, "reply": kwargs.get("reply")}))
+            sent.append(("sendPhoto", {"caption": caption, "parse_mode": "HTML", "rows": rows, "reply": kwargs.get("reply")}))
 
         bot.tg, bot.send_photo = tg, send_photo
         failed = 0
-        for attempt in (1, 2):
+        for attempt, path in enumerate(("with the store logo", "again", "text only, no logo"), start=1):
+            if path == "text only, no logo":
+
+                async def no_logo():
+                    return None
+
+                bot.logo_png = no_logo
             sent.clear()
             user = {"id": telegram_id, "first_name": "smoke"}
             message = {"message_id": attempt, "chat": {"id": telegram_id, "type": "private"}, "from": user, "text": "/start"}
@@ -42,10 +58,12 @@ async def main() -> int:
             messages = [(m, p) for m, p in sent if m.startswith("send")]
             markup = [p.get("reply_markup", {}) for _, p in messages]
             persistent = bool(messages) and (messages[0][0] == "sendPhoto" and messages[0][1]["reply"] or "keyboard" in markup[0])
-            ok = len(messages) == 1 and bool(persistent)
+            raw = [found for m, p in messages for found in RAW_MARKUP.findall(shown(m, p))]
+            ok = len(messages) == 1 and bool(persistent) and not raw
             failed += not ok
             kinds = [m for m, _ in messages]
-            print(f"{'PASS' if ok else 'FAIL'}  9 /start #{attempt}: one message with the persistent keyboard  [{kinds}]")
+            detail = f"{kinds}" + (f" raw markup on screen: {sorted(set(raw))}" if raw else "")
+            print(f"{'PASS' if ok else 'FAIL'}  9 /start {path}: one message, persistent keyboard, no raw markup  [{detail}]")
         await bot.client.aclose()
     return 1 if failed else 0
 
