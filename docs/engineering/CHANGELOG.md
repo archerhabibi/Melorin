@@ -8,3 +8,5 @@
 - `/start` فقط یک پیام می‌فرستد.
 - مرجوعی با بازپرداخت جزئی و صف تأیید مدیر؛ migration `0011_account_return_refund`.
 - `scripts/live_smoke_rollback.py` و `scripts/live_smoke_start.py` برای آزمایش نصب زنده.
+- داشبورد `/start` دیگر تگ HTML را به‌صورت متن نشان نمی‌دهد.
+- `scripts/live_e2e_return.py`: خرید و مرجوعی واقعی روی نصب زنده.

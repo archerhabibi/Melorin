@@ -10,6 +10,8 @@ cd /opt/melorin
 docker exec -i melorin-api-1 python - < scripts/live_smoke_rollback.py
 # §9؛ شناسهٔ تلگرام یک مشتری موجود را بدهید (چیزی به تلگرام فرستاده نمی‌شود)
 docker exec -i -e SMOKE_TELEGRAM_ID=<id> melorin-telegram_main-1 python - < scripts/live_smoke_start.py
+# خرید و مرجوعی واقعی روی پنل: داده می‌نویسد و می‌ماند، پیام تلگرام می‌فرستد و یک نوبت مرجوعی خودکار مصرف می‌کند
+docker exec -i -e E2E_USER_ID=<users.id> -e E2E_CONFIRM=writes-real-data melorin-api-1 python - < scripts/live_e2e_return.py
 # backup و تمرین restore روی دیتابیس موقت
 melorin backup now
 melorin backup verify <NAME> --drill --identity secrets/backup/age-identity.txt
@@ -21,6 +23,6 @@ melorin backup verify <NAME> --drill --identity secrets/backup/age-identity.txt
 
 ## آزموده‌نشده روی نصب زنده
 
-- اجرای واقعی مرجوعی (غیرفعال‌کردن، خواندن مصرف، بازپرداخت و حذف روی پنل).
+- مرجوعی با مصرف واقعی (کسر جزئی)، صف تأیید مدیر و بازیابی اکانت پس از رد، روی پنل واقعی.
 - ادامهٔ خرید در مرورگر (فقط تست خودکار وب).
 - کسر دستی هم‌زمان (در CI روی PostgreSQL پوشش دارد).
