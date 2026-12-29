@@ -5393,8 +5393,8 @@ export interface paths {
         put?: never;
         /**
          * Submit Details
-         * @description Second step of a request the admin already approved: the applicant sends the store domain and the bot token,
-         *     both are validated, and the reseller store is created right away (the admin approval is the authorisation).
+         * @description Second step of a request the admin already approved: the applicant sends the bot token (a domain is optional),
+         *     it is validated, and the reseller store is created right away (the admin approval is the authorisation).
          */
         post: operations["submit_details_api_v1_reseller_applications__application_id__details_post"];
         delete?: never;
@@ -8065,18 +8065,19 @@ export interface components {
         };
         /**
          * ApplicationDetailsIn
-         * @description Second step of an approved request: the store hostname and the reseller's bot token.
+         * @description Second step of an approved request: the reseller's bot token (and, optionally, a store hostname).
          */
         ApplicationDetailsIn: {
             /** Bot Token */
             bot_token: string;
             /** Domain */
-            domain: string;
+            domain?: string | null;
         };
         /**
          * ApplicationIn
-         * @description Reseller application. ``domain`` and ``bot_token`` are given together (web form: one-step) or both omitted
-         *     (Telegram: request first, details are collected after the admin approves).
+         * @description Reseller application. ``bot_token`` may come with the request (web form: one step) or be left out (Telegram: request first,
+         *     the token is collected after the admin approves). A ``domain`` is never required: a reseller starts with the bot only and the
+         *     admin adds a domain later, which switches the reseller's website on.
          */
         ApplicationIn: {
             /**

@@ -840,7 +840,7 @@
         "type": "object"
       },
       "ApplicationDetailsIn": {
-        "description": "Second step of an approved request: the store hostname and the reseller's bot token.",
+        "description": "Second step of an approved request: the reseller's bot token (and, optionally, a store hostname).",
         "properties": {
           "bot_token": {
             "maxLength": 100,
@@ -849,21 +849,27 @@
             "type": "string"
           },
           "domain": {
-            "maxLength": 255,
-            "minLength": 4,
-            "title": "Domain",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 4,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
           }
         },
         "required": [
-          "domain",
           "bot_token"
         ],
         "title": "ApplicationDetailsIn",
         "type": "object"
       },
       "ApplicationIn": {
-        "description": "Reseller application. ``domain`` and ``bot_token`` are given together (web form: one-step) or both omitted\n(Telegram: request first, details are collected after the admin approves).",
+        "description": "Reseller application. ``bot_token`` may come with the request (web form: one step) or be left out (Telegram: request first,\nthe token is collected after the admin approves). A ``domain`` is never required: a reseller starts with the bot only and the\nadmin adds a domain later, which switches the reseller's website on.",
         "properties": {
           "bot_token": {
             "anyOf": [
@@ -28792,7 +28798,7 @@
     },
     "/api/v1/reseller/applications/{application_id}/details": {
       "post": {
-        "description": "Second step of a request the admin already approved: the applicant sends the store domain and the bot token,\nboth are validated, and the reseller store is created right away (the admin approval is the authorisation).",
+        "description": "Second step of a request the admin already approved: the applicant sends the bot token (a domain is optional),\nit is validated, and the reseller store is created right away (the admin approval is the authorisation).",
         "operationId": "submit_details_api_v1_reseller_applications__application_id__details_post",
         "parameters": [
           {
