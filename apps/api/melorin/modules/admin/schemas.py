@@ -146,6 +146,7 @@ class CreateDestination(BaseModel):
     capacity: int = Field(gt=0, le=100000)
     allow_test: bool = True
     target: dict | None = None  # destination on the panel (group/template/inbound set); null = inherit the panel config
+    capacity_source: str | None = Field(default=None, pattern="^(melorin|panel)$")  # PG-08; null = the default (panel)
 
 
 class UpdateDestination(BaseModel):

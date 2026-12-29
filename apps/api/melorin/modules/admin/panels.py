@@ -268,7 +268,10 @@ async def create_destination(body: CreateDestination, admin: AdminUser, session:
     target = check_target(panel, body.target)  # 422 with every problem; the panel itself is only asked for warnings
     require_single_target(panel, target)
     body = body.model_copy(update={"target": target})
-    s = Destination(**body.model_dump(), **await ensure_identity_free(session, panel, target))
+    data = body.model_dump(exclude={"capacity_source"} if body.capacity_source is None else None)
+    s = Destination(**data, **await ensure_identity_free(session, panel, target))
+    if body.capacity_source == "panel" and not reports_usage(s):
+        raise AppError("CAPACITY_SOURCE_UNAVAILABLE", "پنل فقط برای مقصدی که یک گروه است تعداد کاربر می‌دهد.", 422)
     session.add(s)
     await session.flush()
     audit.record(
