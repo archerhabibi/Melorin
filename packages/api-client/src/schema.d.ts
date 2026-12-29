@@ -9071,6 +9071,8 @@ export interface components {
             allow_test: boolean;
             /** Capacity */
             capacity: number;
+            /** Capacity Source */
+            capacity_source?: string | null;
             /** Location */
             location?: string | null;
             /** Name */
