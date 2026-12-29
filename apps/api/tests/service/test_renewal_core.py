@@ -305,6 +305,29 @@ async def test_package_no_longer_sold_blocks_renewal_with_a_clear_reason():
         assert await allocation.renewal_offers(s, t.store, t.account) == []
 
 
+@pytest.mark.parametrize("store_kind", ["main", "reseller"])
+async def test_a_package_hidden_from_the_storefront_takes_no_new_purchase_but_can_still_be_renewed(store_kind):
+    """Hiding it from the lists alone did not stop an old bot button or a request that named it."""
+    from melorin.modules.catalog import router as catalog_router
+    from melorin.modules.catalog.schemas import QuoteRequest
+
+    async with open_session() as s:
+        t = await _world(s, store_kind=store_kind)
+        sp = await s.scalar(select(StoreProduct).where(StoreProduct.store_id == t.store.id, StoreProduct.product_id == t.product.id))
+        sp.is_listed = False
+        await s.commit()
+        product_id, bundle_id, funds = t.product.id, t.bundle.id, await _balance(s, t)
+        with pytest.raises(AppError) as e:
+            await orders.create_order(s, t.ctx, product_id=product_id, bundle_id=bundle_id, idempotency_key="new-sale")
+        assert e.value.code == "PRODUCT_NOT_IN_STORE"
+        with pytest.raises(AppError) as e:
+            await catalog_router.checkout_quote(QuoteRequest(product_id=product_id, bundle_id=bundle_id), t.ctx, s)
+        assert e.value.code == "PRODUCT_NOT_IN_STORE"
+        assert await _balance(s, t) == funds
+        assert await allocation.renewal_offers(s, t.store, t.account) != []
+        assert (await _renew(s, t)).kind == "renewal"
+
+
 async def test_renewal_offer_is_exactly_one_package_at_the_current_price():
     async with open_session() as s:
         t = await _world(s)

@@ -277,7 +277,7 @@ async def _quote(
     enforce=False,
     renewal_mode="replace",
 ):
-    product, sp = await service.get_sellable(session, ctx.store, product_id)
+    product, sp = await service.get_sellable(session, ctx.store, product_id, new_sale=vpn_account_id is None)
     account = await _owned_account(session, ctx, vpn_account_id) if vpn_account_id else None
     if account is not None:
         await renewal.check_renewable(session, account, user_id=ctx.user.id, store_id=ctx.store.id)
