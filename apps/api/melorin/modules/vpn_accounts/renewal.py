@@ -112,9 +112,7 @@ async def check_renewable(
     """Everything the core checks before it takes money for a renewal. Raises ``AppError`` (409) with a Persian message."""
     if account is None or account.user_id != user_id or account.store_id != store_id:
         raise AppError("ACCOUNT_NOT_RENEWABLE", "این اکانت قابل تمدید نیست.", 409)
-    grace_days = await configured_grace_days(session) if grace_days is None else grace_days
-    state = eligibility(account, now=now, grace_days=grace_days)
-    state.raise_if_not_ok()
+    # Before the state check: a return disables the account on the panel, and "not renewable" would hide the real reason.
     pending_return = await session.scalar(
         select(AccountReturn.id)
         .where(
@@ -125,6 +123,9 @@ async def check_renewable(
     )
     if pending_return:
         raise AppError("ACCOUNT_RETURN_PENDING", "تا پایان بررسی درخواست مرجوعی، تمدید این اکانت امکان‌پذیر نیست.", 409)
+    grace_days = await configured_grace_days(session) if grace_days is None else grace_days
+    state = eligibility(account, now=now, grace_days=grace_days)
+    state.raise_if_not_ok()
     if await has_open_renewal(session, account.id):
         raise AppError("RENEWAL_IN_PROGRESS", "یک تمدید برای این اکانت در حال انجام است؛ چند لحظه بعد دوباره بررسی کنید.", 409)
     return state

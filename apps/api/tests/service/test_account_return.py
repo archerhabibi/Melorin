@@ -730,11 +730,10 @@ async def test_managers_are_told_once_about_a_return_that_stays_unfinished(monke
 async def test_a_pending_return_blocks_renewal_and_a_second_request(monkeypatch):
     _allow_mock(monkeypatch)
     async with open_session() as s:
-        user, store, _product, _order, _panel, account, _remote, scope = await _pending_world(s)
-        row = await account_return.request_return(s, scope, account.id, reason="other", confirm=True)
-        assert row.status == "pending_admin"
+        user, _order, account, _remote, _customer, _admin, row = await _pending_world(s)
+        scope = StoreScope(account.store_id, user.id)
         with pytest.raises(AppError) as err:
-            await renewal.check_renewable(s, account, user_id=user.id, store_id=store.id)
+            await renewal.check_renewable(s, account, user_id=user.id, store_id=account.store_id)
         assert err.value.code == "ACCOUNT_RETURN_PENDING"
         again = await account_return.request_return(s, scope, account.id, reason="other", confirm=True)
         assert again.id == row.id and again.status == "pending_admin"
