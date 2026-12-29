@@ -289,7 +289,7 @@ export function Editor({
         </Field>
         <Field
           label="دامنه"
-          hint="مثال: shop.example.com — بدون http و پورت. DNS باید به این سرور اشاره کند؛ گواهی TLS در اولین بازدید صادر می‌شود."
+          hint="اختیاری. مثال: shop.example.com — DNS باید به این سرور اشاره کند؛ با ثبت اولین دامنه سایت نماینده روشن می‌شود. خالی‌کردن آن سایت را برمی‌دارد."
         >
           <div className="flex items-center gap-2">
             <input dir="ltr" className="inp latin" value={f.domain} onChange={(e) => set('domain')(e.target.value)} />
@@ -397,7 +397,7 @@ export function Editor({
           checked={f.siteOn}
           onChange={set('siteOn')}
           label="وب‌سایت فروشگاه روشن باشد"
-          hint="به‌طور پیش‌فرض برای نماینده‌ها خاموش است؛ مشتریان از راه ربات خرید می‌کنند. با روشن‌کردن، دامنهٔ نماینده به مشتریان پاسخ می‌دهد."
+          hint="بدون دامنه خاموش است و مشتریان از راه ربات خرید می‌کنند. ثبت اولین دامنه آن را روشن می‌کند؛ اگر دامنه دارید و سایت باز نمی‌شود، همین کلید را روشن کنید."
         />
         <Field
           label={bot.has_token ? 'جایگزینی توکن ربات' : 'توکن ربات'}

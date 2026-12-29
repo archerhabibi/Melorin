@@ -8,7 +8,7 @@ import { BotCell, ReviewDrawer } from './ResellerReviewDrawer';
 
 const STATUS_PILLS = [
   ['pending', 'در انتظار'],
-  ['awaiting_details', 'منتظر دامنه و توکن'],
+  ['awaiting_details', 'منتظر توکن ربات'],
   ['approved', 'تأیید‌شده'],
   ['rejected', 'رد‌شده'],
   ['cancelled', 'لغو‌شده'],

@@ -30,7 +30,7 @@ const S: Rec = {
   review: ['b-wn', 'در بررسی'],
   receipt_submitted: ['b-wn', 'رسید ارسال شد'],
   awaiting_review: ['b-wn', 'در انتظار بررسی'],
-  awaiting_details: ['b-in', 'منتظر دامنه و توکن'],
+  awaiting_details: ['b-in', 'منتظر توکن ربات'],
   open: ['b-wn', 'باز'],
   unknown: ['b-mu', 'نامشخص'],
   processing: ['b-in', 'در حال پردازش'],
