@@ -57,12 +57,6 @@ def join_rows(channels) -> list:
 
 
 # Core error codes of the reseller details step that mean "send the domain again" / "send the token again".
-RESELLER_DOMAIN_ERRORS = {
-    "INVALID_DOMAIN",
-    "DOMAIN_RESERVED",
-    "DOMAIN_TAKEN",
-    "IDENTITY_TAKEN",
-}
 
 RESELLER_TOKEN_ERRORS = {
     "INVALID_BOT_TOKEN",

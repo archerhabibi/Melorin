@@ -209,12 +209,4 @@ export async function errOf(r: Json, fallback: Json) {
     return fallback;
   }
 }
-export const DOMAIN_RE = /^(?!-)([a-z0-9-]{1,63}\.)+[a-z]{2,24}$/i;
 export const TOKEN_RE = /^\d{6,15}:[A-Za-z0-9_-]{30,64}$/;
-export const cleanDomain = (v: Json) =>
-  v
-    .trim()
-    .replace(/^[a-z]+:\/\//i, '')
-    .split(/[/?#]/)[0]
-    .replace(/\.$/, '')
-    .toLowerCase();
