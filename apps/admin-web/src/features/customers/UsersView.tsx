@@ -1,7 +1,7 @@
 // Users screen — KPI filters, search, sorting and a detail drawer (incl. the stores a user owns).
 // Data: GET /api/v1/admin/users and /stores; Main Store wallet adjustments are permission-gated.
 import { useEffect, useMemo, useState } from 'react';
-import { MinusCircle, PlusCircle, ShieldCheck, Store, UserCheck, UserX, Users, Wallet } from 'lucide-react';
+import { ShieldCheck, Store, UserCheck, UserX, Users, Wallet } from 'lucide-react';
 import {
   Drawer,
   Empty,
@@ -14,7 +14,7 @@ import {
   tint,
   useRows,
 } from '../../shared/kit.tsx';
-import { Badge, confirmDialog, dt, promptDialog } from '../../shared/ui.tsx';
+import { Badge, dt } from '../../shared/ui.tsx';
 import {
   Avatar,
   Cell2,
@@ -30,6 +30,7 @@ import {
   pageOf,
   useCall,
 } from '../../shared/dataKit.tsx';
+import WalletAdjust from './WalletAdjust.tsx';
 import type { Json, Rec, Toast } from '../../shared/types.ts';
 import { can } from '../../app/adminAccess.ts';
 
@@ -276,7 +277,16 @@ function UserDrawer({
   const notify = toast || (() => undefined);
   const [wallet, setWallet] = useState<Json>(null);
   const [walletState, setWalletState] = useState('loading');
-  const [walletBusy, setWalletBusy] = useState(false);
+
+  // Silent: the form (and its idempotency key) must stay mounted after a failed attempt.
+  const refreshWallet = async () => {
+    try {
+      const r = await call(`/api/v1/admin/users/${u.id}/wallet`);
+      if (r.ok) setWallet(await r.json());
+    } catch {
+      /* the form already shows that the outcome is unknown */
+    }
+  };
 
   const loadWallet = async () => {
     setWalletState('loading');
@@ -313,62 +323,6 @@ function UserDrawer({
       alive = false;
     };
   }, [call, u.id]);
-
-  const adjustWallet = async (direction: 1 | -1) => {
-    const raw = await promptDialog('مبلغ را در واحد پول فروشگاه اصلی وارد کنید. فقط عدد مثبت بنویسید.', {
-      title: direction > 0 ? 'شارژ دستی کیف پول' : 'کسر دستی از کیف پول',
-      ok: 'مرحله بعد',
-      help: { slug: 'users', anchor: 'user-drawer' },
-    });
-    if (raw === null) return;
-    const normalised = raw.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٬,\s]/g, '');
-    const amount = Number(normalised);
-    if (!Number.isSafeInteger(amount) || amount <= 0) {
-      notify('مبلغ باید یک عدد صحیح مثبت باشد.');
-      return;
-    }
-    const reason = await promptDialog('دلیل این تغییر موجودی را وارد کنید.', {
-      title: 'ثبت دلیل عملیات مالی',
-      ok: 'ادامه',
-      help: { slug: 'users', anchor: 'user-drawer' },
-    });
-    if (reason === null) return;
-    const signedAmount = direction * amount;
-    if (
-      !(await confirmDialog(
-        `${money(amount, wallet?.currency)} ${direction > 0 ? 'به کیف پول اضافه' : 'از کیف پول کسر'} شود؟\nدلیل: ${reason}`,
-        {
-          title: 'تأیید عملیات مالی',
-          danger: direction < 0,
-          ok: direction > 0 ? 'شارژ کیف پول' : 'کسر موجودی',
-          help: { slug: 'users', anchor: 'user-drawer' },
-        },
-      ))
-    )
-      return;
-    setWalletBusy(true);
-    try {
-      const idempotencyKey =
-        globalThis.crypto?.randomUUID?.() || `admin-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const r = await call(`/api/v1/admin/users/${u.id}/wallet`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amount: signedAmount, reason, idempotency_key: idempotencyKey }),
-      });
-      if (!r.ok) {
-        const body = await r.json().catch(() => null);
-        notify(body?.error?.message || body?.detail || 'تغییر موجودی ناموفق بود.');
-        return;
-      }
-      const result = await r.json();
-      setWallet((current: Json) => ({ ...current, balance: result.balance, currency: result.currency }));
-      notify(direction > 0 ? 'کیف پول با موفقیت شارژ شد.' : 'موجودی کیف پول با موفقیت کسر شد.');
-    } catch {
-      notify('ارتباط با سرور برقرار نشد. وضعیت کیف پول را دوباره بررسی کنید.');
-    } finally {
-      setWalletBusy(false);
-    }
-  };
 
   return (
     <Drawer
@@ -416,16 +370,15 @@ function UserDrawer({
               <strong className="num mt-1 block text-xl">{money(wallet?.balance, wallet?.currency)}</strong>
             </div>
             {canAdjust ? (
-              <div className="flex flex-wrap gap-2">
-                <button className="btn btn-p" disabled={walletBusy} onClick={() => adjustWallet(1)}>
-                  <PlusCircle size={15} />
-                  شارژ دستی
-                </button>
-                <button className="btn btn-g" disabled={walletBusy} onClick={() => adjustWallet(-1)}>
-                  <MinusCircle size={15} />
-                  کسر دستی
-                </button>
-              </div>
+              <WalletAdjust
+                path={`/api/v1/admin/users/${u.id}/wallet`}
+                call={call}
+                balance={wallet.balance}
+                currency={wallet.currency}
+                notify={notify}
+                onBalance={(balance, currency) => setWallet({ ...wallet, balance, currency })}
+                reload={refreshWallet}
+              />
             ) : (
               <p className="text-[11px] text-[var(--mu)]">برای تغییر موجودی، دسترسی نوشتن در بخش مالی لازم است.</p>
             )}
