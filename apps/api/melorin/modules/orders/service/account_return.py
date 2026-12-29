@@ -751,8 +751,41 @@ async def recover_stranded_returns(session: AsyncSession, *, limit: int = 50) ->
             store_id=row.store_id,
             data={},
         )
+    await _alert_stuck_returns(session, now=now, limit=limit)
     await session.commit()
     return len(rows)
+
+
+async def _alert_stuck_returns(session: AsyncSession, *, now: dt.datetime, limit: int) -> None:
+    """Tell the managers once about a return the automatic retries have not finished (§10.5).
+
+    ``refunding``: the money went back but the panel account is still there. ``restore_failed``: the customer's account
+    is still disabled. Both keep retrying; the alert is what brings a person to look."""
+    stuck = (
+        await session.execute(
+            select(AccountReturn, VpnAccount.username)
+            .join(VpnAccount, VpnAccount.id == AccountReturn.vpn_account_id)
+            .where(AccountReturn.status.in_(("refunding", "restore_failed")), AccountReturn.updated_at < now - STRANDED_AFTER)
+            .order_by(AccountReturn.updated_at)
+            .limit(limit)
+        )
+    ).all()
+    for row, username in stuck:
+        problem = (
+            "پول به کیف پول برگشته ولی حذف اکانت از پنل انجام نشده است"
+            if row.status == "refunding"
+            else "بازیابی اکانت روی پنل انجام نشده و اکانت مشتری هنوز غیرفعال است"
+        )
+        await events.emit(
+            session,
+            events.EVENT_CENTER,
+            {
+                "store_id": row.store_id,
+                "topic": "orders",
+                "text": f"⚠️ مرجوعی گیر کرده است\nاکانت: {username}\n{problem}. تلاش خودکار ادامه دارد؛ صف مرجوعی پنل مدیر را ببینید.",
+            },
+            dedup_key=f"ec:account-return-stuck:{row.id}:{row.status}:{row.attempts}",
+        )
 
 
 async def finalize_return(session: AsyncSession, return_id: uuid.UUID) -> AccountReturn:

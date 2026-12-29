@@ -17,7 +17,7 @@ from melorin.kernel.models.vpn import AccountReturn, Panel, VpnAccount
 from melorin.modules.orders.service import account_return, refund as refund_order
 from melorin.modules.panel_integrations.adapters.base import AccountSpec, ErrorKind, PanelError
 from melorin.modules.panel_integrations.adapters.mock import MockPanelAdapter
-from melorin.modules.vpn_accounts import returns
+from melorin.modules.vpn_accounts import renewal, returns
 from melorin.modules.wallet import service as wallet
 
 GB = 1024**3
@@ -702,3 +702,39 @@ async def test_the_reseller_cost_comes_back_in_the_same_proportion(monkeypatch, 
             assert remote.status == "active"
             await s.refresh(customer)
             assert customer.balance == 0
+
+
+@pytest.mark.asyncio
+async def test_managers_are_told_once_about_a_return_that_stays_unfinished(monkeypatch):
+    _allow_mock(monkeypatch)
+    async with open_session() as s:
+        user, store, _product, order, _panel, account, _remote, scope = await _account_world(s)
+        await _seed_order_payment(s, user, store, order)
+        await s.commit()
+        row = await account_return.request_return(s, scope, account.id, reason="not_connecting", confirm=True)
+        assert row.status == "refunding"
+        alerts = select(OutboxEvent).where(OutboxEvent.dedup_key.like(f"ec:account-return-stuck:{row.id}:%"))
+
+        await account_return.recover_stranded_returns(s)
+        assert (await s.scalars(alerts)).all() == []  # the normal deletion still has time
+
+        row.updated_at = utcnow() - account_return.STRANDED_AFTER - dt.timedelta(minutes=1)
+        await s.commit()
+        await account_return.recover_stranded_returns(s)
+        await account_return.recover_stranded_returns(s)
+        sent = (await s.scalars(alerts)).all()
+        assert len(sent) == 1 and sent[0].topic == events.EVENT_CENTER and account.username in sent[0].payload["text"]
+
+
+@pytest.mark.asyncio
+async def test_a_pending_return_blocks_renewal_and_a_second_request(monkeypatch):
+    _allow_mock(monkeypatch)
+    async with open_session() as s:
+        user, store, _product, _order, _panel, account, _remote, scope = await _pending_world(s)
+        row = await account_return.request_return(s, scope, account.id, reason="other", confirm=True)
+        assert row.status == "pending_admin"
+        with pytest.raises(AppError) as err:
+            await renewal.check_renewable(s, account, user_id=user.id, store_id=store.id)
+        assert err.value.code == "ACCOUNT_RETURN_PENDING"
+        again = await account_return.request_return(s, scope, account.id, reason="other", confirm=True)
+        assert again.id == row.id and again.status == "pending_admin"
