@@ -27,11 +27,6 @@ RETURN_MAX_USAGE_PERCENT = 5
 RETURN_FREE_MB = 200
 RETURN_AUTO_LIMIT = 2
 RETURN_WINDOW_DAYS = 30
-RULES_TEXT = (
-    "مرجوعی فقط برای اکانت حجمیِ خریداری‌شده با پول، حداکثر تا ۳ روز پس از خرید و با مصرف حداکثر ۵٪ حجم پلن ممکن است. "
-    "۲۰۰ مگابایت مصرف اولیه رایگان است و مبلغ باقی‌مانده طبق مصرف نهایی از مبلغ برگشتی کسر می‌شود. "
-    "دو مرجوعی در هر ۳۰ روز به‌صورت خودکار انجام می‌شود؛ درخواست‌های بیشتر برای بررسی مدیر ثبت می‌شوند. مبلغ به کیف پول همین فروشگاه برمی‌گردد."
-)
 _DEAD_ORDER = (OrderStatus.CANCELLED, OrderStatus.REFUNDED, OrderStatus.PAYMENT_FAILED)
 _ACTIVE_RETURN_STATES = {
     "requested",

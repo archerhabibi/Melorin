@@ -211,14 +211,15 @@ class ResellerTelegramRunner(_module.TelegramRunner):
         store = await self.store_info()
         await self.is_owner(ctx)
         welcome = await self.text_of("welcome") or f"به {store.get('name', 'فروشگاه')} خوش آمدید 👋\nاز منوی زیر شروع کنید."
-        await self.send_welcome(ctx.chat_id, welcome)
-        await self.cmd_home(ctx, "")
+        # One message, as in the main bot (§9): the wallet and account summary is part of the welcome.
+        await self.send_welcome(ctx.chat_id, welcome + await self.welcome_summary(ctx, store))
 
     async def cmd_help(self, ctx, arg):
         await self.send(ctx.chat_id, _module.HELP.replace("\n/reseller درخواست نمایندگی", "") + (OWNER_HELP if await self.is_owner(ctx) else ""), _module.MENU)
 
     async def cmd_rules(self, ctx, arg):
-        await self.send(ctx.chat_id, "📜 " + (await self.text_of("rules") or "قوانین خرید:\n\n۱. پس از خرید امکان بازگشت وجه وجود ندارد مگر در صورت خرابی سرویس.\n۲. اکانت‌ها فقط برای استفاده‌ی شخصی هستند.\n۳. برای هرگونه مشکل با پشتیبانی در تماس باشید."))
+        own = await self.text_of("rules")
+        await self.send(ctx.chat_id, f"📜 {own}" if own else await self.default_rules(ctx))
 
     async def cmd_support(self, ctx, arg):
         self._set_state(ctx.chat_id, {"new_ticket_subject": "پشتیبانی تلگرام"})

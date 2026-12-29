@@ -295,21 +295,23 @@ class TelegramRunner(
             welcome += f"\n\n{ADMIN_ACCOUNT_NOTE}"
         # The welcome itself is the dashboard entry point: one Telegram message
         # keeps the persistent reply keyboard attached and avoids a duplicate /start screen.
+        await self.send_welcome(ctx.chat_id, welcome + await self.welcome_summary(ctx, store))
+
+    async def welcome_summary(self, ctx, store: dict) -> str:
+        """Greeting, wallet balance and account count for the one /start message; empty when Core cannot answer."""
         try:
             wallet = await self.api(ctx, "GET", f"/api/v1/stores/{store['id']}/wallet")
             accounts = await self.api(ctx, "GET", f"/api/v1/stores/{store['id']}/vpn-accounts")
-            active = sum(1 for account in accounts if account.get("status") == "active")
-            name = ctx.user.get("first_name") or "دوست عزیز"
-            # Plain text only: send_welcome escapes it for the picture caption, and its text fallback sends no parse_mode.
-            welcome += (
-                f"\n\nسلام {name} 👋"
-                f"\n\n💰 موجودی کیف پول: {fmt(wallet['balance'], wallet['currency'])}"
-                f"\n🔑 اکانت‌های فعال: {active} از {len(accounts)}"
-            )
         except (CoreError, httpx.HTTPError):
-            # Keep /start available when Core or the network is temporarily unavailable.
-            pass
-        await self.send_welcome(ctx.chat_id, welcome)
+            return ""  # /start stays available when Core or the network is temporarily unavailable
+        active = sum(1 for account in accounts if account.get("status") == "active")
+        name = ctx.user.get("first_name") or "دوست عزیز"
+        # Plain text only: send_welcome escapes it for the picture caption, and its text fallback sends no parse_mode.
+        return (
+            f"\n\nسلام {name} 👋"
+            f"\n\n💰 موجودی کیف پول: {fmt(wallet['balance'], wallet['currency'])}"
+            f"\n🔑 اکانت‌های فعال: {active} از {len(accounts)}"
+        )
 
     async def cmd_home(self, ctx, arg):
         """Dashboard card: wallet balance + account count + quick actions (skipped silently on any Core error)."""
@@ -341,9 +343,18 @@ class TelegramRunner(
         return None
 
     async def cmd_rules(self, ctx, arg):
-        await self.send(
-            ctx.chat_id,
-            "📜 قوانین خرید:\n\n۱. پس از خرید امکان بازگشت وجه وجود ندارد مگر در صورت خرابی سرویس.\n۲. اکانت‌ها فقط برای استفاده‌ی شخصی هستند.\n۳. برای هرگونه مشکل با پشتیبانی در تماس باشید.",
+        await self.send(ctx.chat_id, await self.default_rules(ctx))
+
+    async def default_rules(self, ctx) -> str:
+        """Rules shown when a store has no text of its own. The return terms come from Core, so they follow the admin's settings."""
+        try:
+            store = await self.store_info()
+            terms = (await self.api(ctx, "GET", f"/api/v1/stores/{store['id']}/vpn-accounts/return-rules"))["text"]
+        except (CoreError, httpx.HTTPError):
+            terms = "شرایط مرجوعی هر اکانت را از بخش «اکانت‌های من» ببینید."
+        return (
+            f"📜 قوانین خرید:\n\n۱. {terms}\n۲. خارج از شرایط مرجوعی، بازگشت وجه فقط در صورت خرابی سرویس ممکن است."
+            "\n۳. اکانت‌ها فقط برای استفاده‌ی شخصی هستند.\n۴. برای هرگونه مشکل با پشتیبانی در تماس باشید."
         )
 
     async def cmd_support(self, ctx, arg):

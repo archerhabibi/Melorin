@@ -261,3 +261,49 @@ def test_purchase_invoice_displays_volume_and_duration_from_core_quote(runner):
     asyncio.run(r.show_quote(ctx, "product-1"))
     assert "حجم سرویس" in shown[0] and "50 GB" in shown[0]
     assert "مدت سرویس" in shown[0] and "30 روز" in shown[0]
+
+
+def test_reseller_start_is_one_message_and_default_rules_state_the_return_terms(tmp_path, monkeypatch):
+    for k, v in {
+        "MELORIN_TELEGRAM_RESELLER_TOKEN": "rt",
+        "MELORIN_CORE_URL": "http://core",
+        "MELORIN_BOT_SERVICE_SECRET": "sek",
+        "MELORIN_STORE_SLUG": "shop1",
+        "MELORIN_TELEGRAM_OFFSET_FILE": str(tmp_path / "o.json"),
+    }.items():
+        monkeypatch.setenv(k, v)
+    r = load("tg_res_start", "telegram-reseller/runner.py").ResellerTelegramRunner()
+    sent = []
+
+    async def store_info():
+        return {"id": "rs1", "name": "Shop"}
+
+    async def is_owner(ctx):
+        return False
+
+    async def text_of(key):
+        return None
+
+    async def api(ctx, method, path, **kwargs):
+        if path.endswith("/wallet"):
+            return {"balance": 1000, "currency": "IRT"}
+        if path.endswith("/return-rules"):
+            return {"text": "TERMS-FROM-CORE"}
+        return [{"status": "active"}]
+
+    async def send_welcome(chat_id, text):
+        sent.append(text)
+
+    async def send(chat_id, text, *args, **kwargs):
+        sent.append(text)
+
+    async def forbidden_screen(*args, **kwargs):
+        raise AssertionError("/start must not send a second dashboard message")
+
+    r.store_info, r.is_owner, r.text_of, r.api = store_info, is_owner, text_of, api
+    r.send_welcome, r.send, r.screen = send_welcome, send, forbidden_screen
+    ctx = SimpleNamespace(chat_id=9, user={"first_name": "x"}, pair={})
+    asyncio.run(r.cmd_start(ctx, ""))
+    assert len(sent) == 1 and "1 از 1" in sent[0]
+    asyncio.run(r.cmd_rules(ctx, ""))
+    assert "TERMS-FROM-CORE" in sent[-1]
