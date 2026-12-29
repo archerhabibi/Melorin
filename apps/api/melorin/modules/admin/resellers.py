@@ -27,6 +27,7 @@ from melorin.core.limits import MAX_MONEY
 
 router = APIRouter(tags=["admin-resellers"])
 
+
 class ResellerEdit(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=200)
     domain: str | None = Field(default=None, max_length=255)

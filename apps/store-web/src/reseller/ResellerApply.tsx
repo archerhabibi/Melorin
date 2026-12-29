@@ -34,8 +34,8 @@ function DetailsForm({ onSubmit, busy }: { onSubmit?: Json; busy?: Json }) {
   return (
     <div className="mt-4 grid gap-4">
       <p className="rounded-xl bg-accent-soft p-3 text-sm leading-7">
-        درخواست شما تأیید شد. برای ساخت فروشگاه فقط توکن ربات تلگرام را بفرستید (می‌توانید همین کار را در ربات
-        تلگرام با دستور /reseller هم انجام دهید). دامنه لازم نیست.
+        درخواست شما تأیید شد. برای ساخت فروشگاه فقط توکن ربات تلگرام را بفرستید (می‌توانید همین کار را در ربات تلگرام با
+        دستور /reseller هم انجام دهید). دامنه لازم نیست.
       </p>
       <label className="text-xs font-bold">
         <span className="flex items-center gap-1.5">
@@ -64,11 +64,7 @@ function DetailsForm({ onSubmit, busy }: { onSubmit?: Json; busy?: Json }) {
           </button>
         </span>
       </label>
-      <button
-        className={btn}
-        disabled={busy || !TOKEN_RE.test(token)}
-        onClick={() => onSubmit(token)}
-      >
+      <button className={btn} disabled={busy || !TOKEN_RE.test(token)} onClick={() => onSubmit(token)}>
         {busy ? 'در حال ساخت…' : 'ساخت فروشگاه'}
       </button>
     </div>
@@ -173,8 +169,7 @@ export function Apply({ coreFetch, notify, stores }: { coreFetch?: Json; notify?
   const token = f.bot_token.trim();
   const bad = { token: f.bot_token && !TOKEN_RE.test(token) };
   const reasonOk = f.message.trim().length >= 20;
-  const ready =
-    f.store_name.trim().length >= 2 && f.target_store_id && TOKEN_RE.test(token) && reasonOk;
+  const ready = f.store_name.trim().length >= 2 && f.target_store_id && TOKEN_RE.test(token) && reasonOk;
   const send = async () => {
     setBusy(true);
     setErr('');
@@ -250,8 +245,8 @@ export function Apply({ coreFetch, notify, stores }: { coreFetch?: Json; notify?
         <div className={card}>
           <h3 className="text-xl font-extrabold">درخواست نمایندگی</h3>
           <p className="mt-2 text-sm leading-7 text-muted">
-            فروشگاه و ربات تلگرام اختصاصی خودت را داشته باش (دامنه لازم نیست). فقط برای فروشگاهی درخواست بده که عضو فعال آن هستی؛ برای چند
-            فروشگاه می‌توانی جداگانه درخواست بدهی.
+            فروشگاه و ربات تلگرام اختصاصی خودت را داشته باش (دامنه لازم نیست). فقط برای فروشگاهی درخواست بده که عضو فعال
+            آن هستی؛ برای چند فروشگاه می‌توانی جداگانه درخواست بدهی.
           </p>
           <div className="mt-5 grid gap-4">
             {choices.length > 1 && (

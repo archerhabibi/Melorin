@@ -1,6 +1,6 @@
 """Store settings the owner changes inside the reseller bot, so a store without a website can be run completely from Telegram.
 
-Every write goes input -> preview -> confirm -> the same owner endpoint the web panel uses; Core validates and authorises it.
+Every write goes input -> preview -> confirm -> the same owner endpoint the website uses; Core validates and authorises it.
 Navigation buttons carry what they need in ``callback_data``; only typed input lives in the chat state (key ``own``), and any other
 command, button or main-menu text drops it, so a later message is never read as a card number or a new welcome text.
 """
