@@ -2,6 +2,15 @@
 
 معیارهای انتشار: `docs/20-TESTING-QUALITY-RELEASE.md`. دروازه‌ها: `.github/workflows/ci.yml` (روی GitHub اجرا می‌شود).
 
+## علت قرمزشدن drillهای CI
+
+این دو job گاهی قرمز می‌شوند و لاگشان بدون ورود به GitHub خوانده نمی‌شود؛ annotationها بدون token خوانده می‌شوند:
+
+```bash
+curl -s https://api.github.com/repos/archerhabibi/melorin/commits/<sha>/check-runs   # id و نتیجهٔ هر job
+curl -s https://api.github.com/repos/archerhabibi/melorin/check-runs/<id>/annotations
+```
+
 ## نصب زنده (بدون باقی‌گذاشتن داده)
 
 ```bash

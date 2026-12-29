@@ -14,3 +14,4 @@
 - `scripts/live_e2e_return_partial.py` و `scripts/live_e2e_traffic.py`: کسر جزئی با مصرف واقعی، روی پنل واقعی.
 - رفع باگ: «تلاش مجدد» مرجوعی در پنل مدیر چیزی ثبت نمی‌کرد (commit نداشت)؛ اکنون ثبت و audit می‌شود.
 - `scripts/live_e2e_return_queue.py` تأیید، رد و تلاش مجدد را از routeهای HTTP پنل مدیر اجرا می‌کند.
+- CI: اگر drillهای `menu` یا `backup-restore-move` قرمز شوند، آخرین مرحله و انتهای خروجی (پاک‌شده از راز) به‌صورت annotation عمومی نوشته می‌شود (`scripts/ci_annotate_failure.py`).
