@@ -58,6 +58,11 @@ class Store(IdMixin, TimestampMixin, Base):
     # transaction so every public store answer can carry the logo URLs without a second query.
     logo_version: Mapped[str | None] = mapped_column(String(16))
 
+    @property
+    def has_website(self) -> bool:
+        """A reseller store has a website only once the admin gave it a domain and left the site switch on; the main store always."""
+        return self.kind != "reseller" or bool(self.domain and self.site_enabled)
+
 
 class StoreLogo(IdMixin, TimestampMixin, Base):
     """The one logo a store owner gave their store, as square PNG renditions (``core/imaging.process_logo``).

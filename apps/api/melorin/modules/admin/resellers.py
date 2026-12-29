@@ -13,13 +13,13 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from melorin.core import audit
+from melorin.core import audit, events
 from melorin.core.brand import normalize_store_name
 from melorin.core.crypto import decrypt, encrypt
 from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError, NotFound
 from melorin.kernel.models.identity import User
-from melorin.modules.reseller import identity
+from melorin.modules.reseller import identity, onboarding
 from melorin.modules.reseller.bots import status_out
 from melorin.kernel.models.stores import BotStoreBinding, ResellerApplication, ResellerProfile, Store, StoreMembership
 from melorin.core.limits import MAX_MONEY
@@ -51,6 +51,18 @@ async def _reseller_store(session, store_id: uuid.UUID, *, lock: bool = False) -
     if not st or st.kind != "reseller":
         raise NotFound("فروشگاه نماینده")
     return st
+
+
+def _site_live(st: Store) -> bool:
+    return bool(st.domain and st.site_enabled and st.status == "active")
+
+
+async def _sync_application_domain(session, st: Store, domain: str | None) -> None:
+    """The admin's domain is the truth from now on: the application follows it (the applicant's old proof does not apply to it) and
+    so does the manual DNS / Google / Telegram checklist."""
+    for a in (await session.scalars(select(ResellerApplication).where(ResellerApplication.store_id == st.id))).all():
+        a.domain, a.domain_verified_at, a.domain_method = domain, None, None
+        await onboarding.sync_domain_tasks(session, a, domain)
 
 
 async def _row(session, st: Store, *, detail: bool = False) -> dict:
@@ -133,15 +145,27 @@ async def edit_reseller(store_id: uuid.UUID, body: ResellerEdit, admin: AdminUse
             raise AppError("INVALID_STORE_NAME", str(exc), 422) from exc
         if change("name", st.name, new_name):
             st.name = new_name
-    if body.domain is not None:
-        domain = identity.normalize_domain(body.domain)
+    was_live = _site_live(st)
+    site_enabled = body.site_enabled
+    if body.domain is not None:  # "" removes the domain; the website goes off with it
+        domain = identity.normalize_domain(body.domain) if body.domain.strip() else None
         if domain != st.domain:
-            if await session.scalar(select(Store.id).where(Store.domain == domain, Store.id != st.id)) or await session.scalar(
-                select(ResellerApplication.id).where(ResellerApplication.domain == domain, ResellerApplication.status == "pending")
+            if domain and (
+                await session.scalar(select(Store.id).where(Store.domain == domain, Store.id != st.id))
+                or await session.scalar(
+                    select(ResellerApplication.id).where(ResellerApplication.domain == domain, ResellerApplication.status == "pending")
+                )
             ):
                 raise AppError("DOMAIN_TAKEN", "این دامنه قبلاً برای فروشگاه یا درخواست دیگری ثبت شده است.", 409)
-            change("domain", st.domain, domain)
+            if domain is None and site_enabled is not True:
+                site_enabled = False
+            elif st.domain is None and site_enabled is None:
+                site_enabled = True  # the first domain switches the reseller's own website on
+            before["domain"], after["domain"] = st.domain, domain
             st.domain = domain
+            await _sync_application_domain(session, st, domain)
+    if site_enabled and not st.domain and body.site_enabled:
+        raise AppError("DOMAIN_REQUIRED", "برای فعال‌کردن سایت، اول دامنهٔ نماینده را وارد کنید.", 422)
     status_changed = False
     if body.status is not None and change("status", st.status, body.status):
         st.status = body.status
@@ -150,8 +174,8 @@ async def edit_reseller(store_id: uuid.UUID, body: ResellerEdit, admin: AdminUse
         st.bot_enabled = body.bot_enabled
         if not body.bot_enabled:
             st.bot_status, st.bot_status_detail = "stopped", "توسط مدیر غیرفعال شد."
-    if body.site_enabled is not None and change("site_enabled", st.site_enabled, body.site_enabled):
-        st.site_enabled = body.site_enabled
+    if site_enabled is not None and change("site_enabled", st.site_enabled, site_enabled):
+        st.site_enabled = site_enabled
     if body.bot_messages is not None:
         texts = _clean_texts(body.bot_messages)
         if change("bot_messages", st.bot_messages or {}, texts):
@@ -171,6 +195,16 @@ async def edit_reseller(store_id: uuid.UUID, body: ResellerEdit, admin: AdminUse
             entity_id=st.id,
             store_id=st.id,
             data={"before": before, "after": after},
+        )
+    if _site_live(st) and (not was_live or "domain" in after) and st.owner_user_id and st.parent_store_id:
+        await events.emit_user_notice(
+            session,
+            st.owner_user_id,
+            st.parent_store_id,
+            "reseller_application",
+            "🌐 سایت اختصاصی فروشگاه شما فعال شد",
+            f"«{st.name}»: https://{st.domain}\nپنل نماینده هم از همین سایت باز می‌شود.",
+            payload_dedup_key=f"reseller_site:{st.id}:{st.domain}",
         )
     await session.commit()
     if status_changed:  # PG-11/12: a store that opted in also stops (or resumes) on the panel; failures never undo the status change

@@ -95,6 +95,23 @@ async def ensure_admin_tasks(session, a: ResellerApplication) -> list[AdminTask]
     return created
 
 
+async def sync_domain_tasks(session, a: ResellerApplication, domain: str | None) -> None:
+    """The domain of a reseller store was set, changed or removed: the manual checklist follows it (no alert: the admin did it)."""
+    rows = (await session.scalars(select(AdminTask).where(AdminTask.application_id == a.id, AdminTask.kind.in_(DOMAIN_KINDS)))).all()
+    if not domain:
+        for t in rows:
+            if t.status == "open":  # nothing left to do for a domain that is gone; finished work stays as history
+                await session.delete(t)
+        return
+    by_kind = {t.kind: t for t in rows}
+    for kind, title, detail in _domain_tasks(domain):
+        t = by_kind.get(kind)
+        if t is None:
+            session.add(AdminTask(kind=kind, application_id=a.id, store_id=a.store_id, title=title, detail=detail))
+        elif t.title != title:
+            t.title, t.detail, t.status, t.done_by, t.done_at = title, detail, "open", None, None
+
+
 async def complete_review_task(session, a: ResellerApplication, admin_id) -> None:
     """The admin decided on the application: its «review» task is done by that very decision."""
     from melorin.core.db import utcnow

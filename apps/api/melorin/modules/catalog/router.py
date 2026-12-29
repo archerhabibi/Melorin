@@ -82,7 +82,10 @@ async def store_by_slug(slug: str, session: Session, request: Request):
     s = await queries.active_store_by_slug(session, slug)
     if not s or (_site_off(s) and not _is_reseller_runner(request)):
         raise NotFound("فروشگاه")
-    return _store_out(s)
+    out = _store_out(s)
+    if not s.has_website:
+        out.domain = None  # the bot shows website buttons only for a store that names its domain
+    return out
 
 
 @public.get("/stores/by-domain/{domain}", response_model=StoreOut)

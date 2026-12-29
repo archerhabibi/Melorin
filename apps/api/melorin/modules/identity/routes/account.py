@@ -134,6 +134,9 @@ async def create_web_handoff(body: WebHandoffIn, auth: CurrentAuth, session: Ses
         raise AppError("RATE_LIMITED", "درخواست‌ها زیاد است؛ کمی بعد دوباره امتحان کنید.", 429)
     if body.store_id is not None and body.store_id != claims.store_id:
         raise channel.mismatch()  # a bot session can only hand off to its own store's website
+    store = await session.get(Store, store_id)
+    if store is not None and not store.has_website:  # never send a reseller's customer to the main store's website instead
+        raise AppError("SITE_NOT_AVAILABLE", "این فروشگاه وب‌سایت ندارد؛ همهٔ کارها از همین ربات انجام می‌شود.", 409)
     base = await _site_base(session, store_id)
     google_flow = integrations.google_redirect_ready(await integrations.get_google(session))
     token = await service.create_web_handoff(session, user, store_id)
