@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from melorin.core.fmt import format_amount
+from melorin.modules.vpn_accounts import live
 from melorin.modules.vpn_accounts.qr import render_qr_png  # noqa: F401  (also the delivery module's public name)
 from melorin.core.config import get_settings
 from melorin.core.metrics import inc
@@ -136,6 +137,8 @@ async def deliver_order(session: AsyncSession, order_id: uuid.UUID) -> str:
     n = await session.scalar(select(Notification).where(Notification.dedup_key == dedup))
     if n and n.telegram_status == "sent":
         return "skipped"
+    if not link:  # e.g. attached by hand without a link: the panel has it
+        link = await live.current_link(session, account)
     if not link and not _link_wait_expired(order):
         raise LinkNotReady(f"order {order.id}: subscription link not ready")
     balance = await balance_after_payment(session, order)

@@ -236,5 +236,8 @@ async def attach_account(order_id: uuid.UUID, body: AttachExistingAccount, admin
         store_id=o.store_id,
         data={"reason": body.reason},
     )
+    # The customer is told the account is ready. Delivery only: no ``order.completed``, so a hand attach pays no referral
+    # commission and grants no club points (owner's decision, 2026-12-29).
+    await events.emit(session, events.ORDER_DELIVERY, {"order_id": o.id, "store_id": o.store_id}, dedup_key=f"order_delivery:{o.id}")
     await session.commit()
     return {"ok": True, "vpn_account_id": a.id}

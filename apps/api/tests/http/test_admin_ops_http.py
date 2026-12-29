@@ -219,6 +219,10 @@ async def test_admin_attach_account_completes_a_failed_order_with_a_manually_cre
             steps = (await s.scalars(select(OrderStateTransition).where(OrderStateTransition.order_id == failed.id))).all()
             assert [(t.from_status, t.to_status) for t in steps] == [("provisioning_failed", "completed")]
         assert await _audit_actions(maker, "provisioning.account_attached")
+        # the customer gets the delivery post; nothing that pays commission or points is queued
+        async with maker() as s:
+            queued = (await s.scalars(select(OutboxEvent).where(OutboxEvent.topic.like("order.%")))).all()
+            assert [(e.topic, e.payload["order_id"]) for e in queued] == [("order.delivery", str(failed.id))]
 
 
 async def test_admin_attach_account_refuses_a_renewal_so_the_account_keeps_its_destination():

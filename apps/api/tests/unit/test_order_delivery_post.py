@@ -203,3 +203,15 @@ async def test_already_sent_order_is_skipped_even_if_link_disappears(session, tg
     acc.subscription_url = None
     await session.commit()
     assert await delivery.deliver_order(session, order.id) == "skipped"
+
+
+async def test_link_missing_from_the_snapshot_is_read_from_the_panel(session, tg, monkeypatch):
+    """A hand-attached account may have no stored link: the panel's own link goes out at once."""
+    order = await _seed(session, link=None)
+
+    async def from_panel(_session, _account):
+        return SUB
+
+    monkeypatch.setattr(delivery.live, "current_link", from_panel)
+    assert await delivery.deliver_order(session, order.id) == "sent"
+    assert SUB in tg["photo"][0]["caption"]
