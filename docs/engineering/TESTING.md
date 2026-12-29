@@ -27,6 +27,8 @@ docker exec -i -e E2E_USER_ID=<users.id> -e E2E_CONFIRM=writes-real-data melorin
 docker exec -i -e E2E_PHASE=buy -e E2E_USER_ID=<users.id> -e E2E_CONFIRM=writes-real-data melorin-api-1 python - < scripts/live_e2e_return_partial.py
 python3 scripts/live_e2e_traffic.py <xray binary> <vpn_accounts.id> <MiB>
 docker exec -i -e E2E_PHASE=return -e E2E_ACCOUNT_ID=<vpn_accounts.id> -e E2E_CONFIRM=writes-real-data melorin-api-1 python - < scripts/live_e2e_return_partial.py
+# اصلاح دستی کیف پول از مسیر پنل: دو تراکنش +1000 و -1000 و رویداد audit آن‌ها می‌ماند، موجودی به مقدار اول برمی‌گردد
+docker exec -i -e E2E_CONFIRM=writes-real-data -e E2E_USER_ID=<users.id> -e E2E_ADMIN_ID=<users.id> melorin-api-1 python - < scripts/live_e2e_wallet_adjust.py
 # backup و تمرین restore روی دیتابیس موقت
 melorin backup now
 melorin backup verify <NAME> --drill --identity secrets/backup/age-identity.txt
