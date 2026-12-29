@@ -11,3 +11,4 @@
 - داشبورد `/start` دیگر تگ HTML را به‌صورت متن نشان نمی‌دهد.
 - `scripts/live_e2e_return.py`: خرید و مرجوعی واقعی روی نصب زنده.
 - `scripts/live_e2e_return_queue.py`: رد و تأیید مدیر در صف مرجوعی، روی پنل واقعی.
+- `scripts/live_e2e_return_partial.py` و `scripts/live_e2e_traffic.py`: کسر جزئی با مصرف واقعی، روی پنل واقعی.

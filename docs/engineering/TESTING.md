@@ -14,6 +14,10 @@ docker exec -i -e SMOKE_TELEGRAM_ID=<id> melorin-telegram_main-1 python - < scri
 docker exec -i -e E2E_USER_ID=<users.id> -e E2E_CONFIRM=writes-real-data melorin-api-1 python - < scripts/live_e2e_return.py
 # صف تأیید مدیر (رد و تأیید) پس از پرشدن سهمیهٔ خودکار: دو خرید واقعی؛ اکانتِ ردشده روی پنل می‌ماند
 docker exec -i -e E2E_USER_ID=<users.id> -e E2E_CONFIRM=writes-real-data melorin-api-1 python - < scripts/live_e2e_return_queue.py
+# کسر جزئی با مصرف واقعی، سه مرحله: خرید، ترافیک، مرجوعی (دستور دقیق در سرتیتر هر اسکریپت)
+docker exec -i -e E2E_PHASE=buy -e E2E_USER_ID=<users.id> -e E2E_CONFIRM=writes-real-data melorin-api-1 python - < scripts/live_e2e_return_partial.py
+python3 scripts/live_e2e_traffic.py <xray binary> <vpn_accounts.id> <MiB>
+docker exec -i -e E2E_PHASE=return -e E2E_ACCOUNT_ID=<vpn_accounts.id> -e E2E_CONFIRM=writes-real-data melorin-api-1 python - < scripts/live_e2e_return_partial.py
 # backup و تمرین restore روی دیتابیس موقت
 melorin backup now
 melorin backup verify <NAME> --drill --identity secrets/backup/age-identity.txt
@@ -25,7 +29,6 @@ melorin backup verify <NAME> --drill --identity secrets/backup/age-identity.txt
 
 ## آزموده‌نشده روی نصب زنده
 
-- مرجوعی با مصرف واقعی (کسر جزئی) روی پنل واقعی.
 - دکمه‌های تأیید/رد در پنل مدیر و مسیر HTTP آن‌ها روی نصب زنده (روی پنل واقعی فقط سرویس Core آزموده شده).
 - ادامهٔ خرید در مرورگر (فقط تست خودکار وب).
 - کسر دستی هم‌زمان (در CI روی PostgreSQL پوشش دارد).
