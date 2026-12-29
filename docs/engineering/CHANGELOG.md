@@ -12,3 +12,5 @@
 - `scripts/live_e2e_return.py`: خرید و مرجوعی واقعی روی نصب زنده.
 - `scripts/live_e2e_return_queue.py`: رد و تأیید مدیر در صف مرجوعی، روی پنل واقعی.
 - `scripts/live_e2e_return_partial.py` و `scripts/live_e2e_traffic.py`: کسر جزئی با مصرف واقعی، روی پنل واقعی.
+- رفع باگ: «تلاش مجدد» مرجوعی در پنل مدیر چیزی ثبت نمی‌کرد (commit نداشت)؛ اکنون ثبت و audit می‌شود.
+- `scripts/live_e2e_return_queue.py` تأیید، رد و تلاش مجدد را از routeهای HTTP پنل مدیر اجرا می‌کند.
