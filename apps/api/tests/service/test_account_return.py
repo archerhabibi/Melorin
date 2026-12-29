@@ -7,13 +7,15 @@ from sqlalchemy import select
 from _db import make_order, make_product, make_store, make_user, open_session
 from melorin.core import events
 from melorin.core.db import utcnow
+from melorin.core.errors import AppError
 from melorin.core.scope import StoreScope
 from melorin.domain.order_state import OrderStatus, VpnStatus
 from melorin.kernel.models.loyalty import LoyaltyAccount, LoyaltyTransaction
+from melorin.kernel.models.orders import Order
 from melorin.kernel.models.system import OutboxEvent
 from melorin.kernel.models.vpn import AccountReturn, Panel, VpnAccount
-from melorin.modules.orders.service import account_return
-from melorin.modules.panel_integrations.adapters.base import AccountSpec
+from melorin.modules.orders.service import account_return, refund as refund_order
+from melorin.modules.panel_integrations.adapters.base import AccountSpec, ErrorKind, PanelError
 from melorin.modules.panel_integrations.adapters.mock import MockPanelAdapter
 from melorin.modules.vpn_accounts import returns
 from melorin.modules.wallet import service as wallet
@@ -126,6 +128,11 @@ async def test_return_is_partially_refunded_once_and_account_is_removed_after_fi
         assert customer.balance == 722_930
         audit = await wallet.ledger_audit(s)
         assert audit["ok"] is True
+
+        # A partly returned order can not be refunded in full on top of that.
+        with pytest.raises(AppError) as err:
+            await refund_order(s, order, await make_user(s, super_admin=True), "again")
+        assert err.value.code == "INVALID_ORDER_STATE"
 
         # A duplicate tap returns the same return row; it cannot reverse the same payment twice.
         duplicate = await account_return.request_return(s, scope, account.id, reason="other", confirm=True)
@@ -329,3 +336,369 @@ async def test_a_failure_before_the_refund_restores_the_account_and_still_raises
         assert remote.status == "active"
         await s.refresh(customer)
         assert customer.balance == 0
+
+
+def _panel_that(monkeypatch, **methods):
+    """The mock panel with some calls replaced, to stand in for an outage or a panel that ignores a command."""
+    adapter = type("BrokenPanel", (MockPanelAdapter,), methods)
+    monkeypatch.setattr(account_return, "build_adapter", lambda panel: adapter(panel.base_url, panel.config or {}))
+
+
+async def _row_for(s, account_id):
+    return await s.scalar(select(AccountReturn).where(AccountReturn.vpn_account_id == account_id).execution_options(populate_existing=True))
+
+
+async def _pending_world(s):
+    """A third return inside the window: disabled on the panel, waiting for a manager, money not moved."""
+    user, store, _product, order, panel, account, remote, scope = await _account_world(s, used=100 * MB, total=100_000)
+    for _ in range(2):
+        _u, _s, _p, prior_order, _panel, prior_account, _r, _sc = await _account_world(s, total=100_000, user=user, store=store)
+        prior_account.status, prior_order.status = VpnStatus.REVOKED, OrderStatus.REFUNDED
+        s.add(
+            AccountReturn(
+                user_id=user.id,
+                store_id=store.id,
+                order_id=prior_order.id,
+                vpn_account_id=prior_account.id,
+                status="refunded",
+                requested_at=utcnow(),
+                amount=100_000,
+                deducted_amount=0,
+            )
+        )
+    customer = await _seed_order_payment(s, user, store, order)
+    admin = await make_user(s, super_admin=True)
+    await s.commit()
+    row = await account_return.request_return(s, scope, account.id, reason="slow_speed", confirm=True)
+    assert row.status == "pending_admin"
+    return user, order, account, remote, customer, admin, row
+
+
+async def test_panel_outage_stops_a_return_before_any_change(monkeypatch):
+    async def down(self):
+        return False
+
+    _panel_that(monkeypatch, health_check=down)
+    async with open_session() as s:
+        user, store, _product, order, _panel, account, remote, scope = await _account_world(s)
+        customer = await _seed_order_payment(s, user, store, order)
+        await s.commit()
+        for attempt in (
+            account_return.preview_return(s, scope, account.id),
+            account_return.request_return(s, scope, account.id, reason="other", confirm=True),
+        ):
+            with pytest.raises(AppError) as err:
+                await attempt
+            assert err.value.code == "RETURN_PANEL_UNAVAILABLE"
+        assert await _row_for(s, account.id) is None
+        assert remote.status == "active" and account.status == VpnStatus.ACTIVE
+        await s.refresh(customer)
+        assert customer.balance == 0
+
+
+async def test_preview_estimates_the_refund_and_changes_nothing(monkeypatch):
+    _allow_mock(monkeypatch)
+    async with open_session() as s:
+        _user, _store, _product, _order, _panel, account, remote, scope = await _account_world(s)
+        estimate = await account_return.preview_return(s, scope, account.id)
+        assert (estimate["estimated_refund"], estimate["estimated_deduction"]) == (722_930, 27_070)
+        assert remote.status == "active" and await _row_for(s, account.id) is None
+        # A panel that disagrees with Melorin about the account is never acted on.
+        remote.status = "disabled"
+        for attempt in (
+            account_return.preview_return(s, scope, account.id),
+            account_return.request_return(s, scope, account.id, reason="other", confirm=True),
+        ):
+            with pytest.raises(AppError) as err:
+                await attempt
+            assert err.value.code == "RETURN_PANEL_STATE_MISMATCH"
+
+
+@pytest.mark.parametrize(
+    ("case", "code"),
+    [
+        ("test_account", "ACCOUNT_NOT_RETURNABLE"),
+        ("free_order", "ACCOUNT_NOT_RETURNABLE"),
+        ("unlimited", "RETURN_UNLIMITED"),
+        ("too_old", "RETURN_TOO_OLD"),
+        ("too_much_used", "RETURN_TOO_MUCH_USED"),
+        ("renewed", "RETURN_RENEWED"),
+    ],
+)
+async def test_an_ineligible_account_is_refused_before_it_is_disabled(monkeypatch, case, code):
+    _allow_mock(monkeypatch)
+    async with open_session() as s:
+        user, store, product, order, _panel, account, remote, scope = await _account_world(s)
+        if case == "test_account":
+            account.is_test = True
+        elif case == "free_order":
+            order.payment_method = "free"
+        elif case == "unlimited":
+            account.sold_traffic_bytes = 0
+        elif case == "too_old":
+            order.paid_at = utcnow() - dt.timedelta(days=3, minutes=1)
+        elif case == "too_much_used":
+            remote.traffic_used_bytes = 3 * GB  # 6% of 50 GB
+        else:
+            renewal = await make_order(s, user=user, store=store, product=product, total=1_000, status=OrderStatus.COMPLETED.value)
+            renewal.kind, renewal.vpn_account_id = "renewal", account.id
+        await s.commit()
+        with pytest.raises(AppError) as err:
+            await account_return.request_return(s, scope, account.id, reason="other", confirm=True)
+        assert err.value.code == code
+        assert remote.status == "active" and await _row_for(s, account.id) is None
+
+
+async def test_only_the_owner_in_the_same_store_may_return_and_must_confirm(monkeypatch):
+    _allow_mock(monkeypatch)
+    async with open_session() as s:
+        user, store, _product, _order, _panel, account, remote, scope = await _account_world(s)
+        stranger, other_store = await make_user(s), await make_store(s)
+        await s.commit()
+        for foreign in (StoreScope(store.id, stranger.id), StoreScope(other_store.id, user.id)):
+            with pytest.raises(AppError) as err:
+                await account_return.request_return(s, foreign, account.id, reason="other", confirm=True)
+            assert err.value.code == "NOT_FOUND"
+        for kwargs, code in (
+            ({"reason": "other", "confirm": False}, "RETURN_CONFIRMATION_REQUIRED"),
+            ({"reason": "because", "confirm": True}, "RETURN_REASON_INVALID"),
+        ):
+            with pytest.raises(AppError) as err:
+                await account_return.request_return(s, scope, account.id, **kwargs)
+            assert err.value.code == code
+        assert remote.status == "active"
+
+
+async def test_usage_crossing_the_limit_while_disabling_restores_the_account_and_may_be_retried(monkeypatch):
+    async def disable_after_a_burst(self, username):
+        await MockPanelAdapter.suspend_account(self, username)
+        (await self.get_account(username)).traffic_used_bytes = 3 * GB
+
+    _panel_that(monkeypatch, suspend_account=disable_after_a_burst)
+    async with open_session() as s:
+        user, store, _product, order, _panel, account, remote, scope = await _account_world(s)
+        customer = await _seed_order_payment(s, user, store, order)
+        await s.commit()
+        account_id = account.id
+        with pytest.raises(AppError) as err:
+            await account_return.request_return(s, scope, account_id, reason="other", confirm=True)
+        assert err.value.code == "RETURN_TOO_MUCH_USED"
+        first = await _row_for(s, account_id)
+        assert first.status == "failed" and remote.status == "active"
+        await s.refresh(customer)
+        assert customer.balance == 0
+
+        _allow_mock(monkeypatch)
+        remote.traffic_used_bytes = 2 * GB
+        again = await account_return.request_return(s, scope, account_id, reason="other", confirm=True)
+        assert (again.id, again.status, again.attempts) == (first.id, "refunding", 2)
+        await s.refresh(customer)
+        assert customer.balance == 722_930
+
+
+async def test_manager_approval_refunds_once_even_after_the_customer_window_closed(monkeypatch):
+    _allow_mock(monkeypatch)
+    async with open_session() as s:
+        _user, order, _account, _remote, customer, admin, row = await _pending_world(s)
+        # Asked on day two, reviewed on day five: the customer was on time.
+        order.paid_at = utcnow() - dt.timedelta(days=5)
+        row.requested_at = utcnow() - dt.timedelta(days=3)
+        await s.commit()
+
+        approved = await account_return.approve_return(s, row.id, admin)
+        assert approved.status == "refunding" and approved.reviewed_by == admin.id
+        await s.refresh(customer)
+        assert customer.balance == 100_000
+        for again in (account_return.approve_return(s, row.id, admin), account_return.reject_return(s, row.id, admin, "late")):
+            with pytest.raises(AppError) as err:
+                await again
+            assert err.value.code == "RETURN_NOT_PENDING"
+
+        # The same payment can not be given back a second time, by the order refund or by the ledger itself.
+        payment = await wallet.find_tx(s, f"order:{order.id}:payment")
+        with pytest.raises(AppError) as err:
+            await wallet.reverse(s, payment, key=f"order:{order.id}:refund")
+        assert err.value.code == "LEDGER_PARTIALLY_REVERSED"
+        assert order.status == OrderStatus.REFUNDED  # under the free allowance, so the return was in full
+        await refund_order(s, order, admin, "twice")  # a repeated refund is a no-op
+        await s.refresh(customer)
+        assert customer.balance == 100_000
+
+
+@pytest.mark.parametrize(
+    ("what_changed", "code"),
+    [("enabled_again", "RETURN_ACCOUNT_NOT_DISABLED"), ("used_more", "RETURN_TOO_MUCH_USED")],
+)
+async def test_approval_rechecks_the_panel_and_rejects_when_a_rule_no_longer_holds(monkeypatch, what_changed, code):
+    _allow_mock(monkeypatch)
+    async with open_session() as s:
+        _user, _order, account, remote, customer, admin, row = await _pending_world(s)
+        account_id, return_id = account.id, row.id
+        if what_changed == "enabled_again":
+            remote.status = "active"
+        else:
+            remote.traffic_used_bytes = 3 * GB
+        with pytest.raises(AppError) as err:
+            await account_return.approve_return(s, return_id, admin)
+        assert err.value.code == code
+        assert (await _row_for(s, account_id)).status == "rejected"
+        assert remote.status == "active"
+        await s.refresh(customer)
+        assert customer.balance == 0
+
+
+async def test_an_approved_refund_that_fails_restores_the_account(monkeypatch):
+    _allow_mock(monkeypatch)
+    async with open_session() as s:
+        _user, _order, account, remote, customer, admin, row = await _pending_world(s)
+        account_id, return_id = account.id, row.id
+
+        async def boom(*_args, **_kwargs):
+            raise RuntimeError("ledger unavailable")
+
+        monkeypatch.setattr(account_return, "_commit_refund", boom)
+        with pytest.raises(RuntimeError):
+            await account_return.approve_return(s, return_id, admin)
+        assert (await _row_for(s, account_id)).status == "failed"
+        assert remote.status == "active"
+        await s.refresh(customer)
+        assert customer.balance == 0
+
+
+async def test_an_unconfirmed_panel_deletion_is_retried_without_refunding_twice(monkeypatch):
+    async def ignores_delete(self, username):
+        return None
+
+    _panel_that(monkeypatch, revoke_account=ignores_delete)
+    async with open_session() as s:
+        user, store, _product, order, _panel, account, _remote, scope = await _account_world(s)
+        customer = await _seed_order_payment(s, user, store, order)
+        await s.commit()
+        account_id = account.id
+        return_id = (await account_return.request_return(s, scope, account_id, reason="other", confirm=True)).id
+        with pytest.raises(AppError) as err:
+            await account_return.finalize_return(s, return_id)
+        assert err.value.code == "RETURN_DELETE_UNCONFIRMED"
+        await s.rollback()  # what the outbox worker does before it tries again
+        assert (await _row_for(s, account_id)).status == "refunding"
+        await s.refresh(customer)
+        assert customer.balance == 722_930
+
+        _allow_mock(monkeypatch)
+        for _ in range(2):
+            done = await account_return.finalize_return(s, return_id)
+            await s.commit()
+            assert done.status == "refunded"
+        await s.refresh(customer)
+        assert customer.balance == 722_930
+
+
+async def test_a_rejection_waits_for_an_unreachable_panel_and_then_finishes(monkeypatch):
+    _allow_mock(monkeypatch)
+    async with open_session() as s:
+        _user, _order, account, remote, customer, admin, row = await _pending_world(s)
+        account_id, return_id = account.id, row.id
+
+        async def unreachable(self, username):
+            raise PanelError(ErrorKind.TRANSIENT, "panel down")
+
+        _panel_that(monkeypatch, resume_account=unreachable)
+        queued = await account_return.reject_return(s, return_id, admin, "service is healthy")
+        assert (queued.status, queued.restore_target_status) == ("restore_failed", "rejected")
+        topics = list(await s.scalars(select(OutboxEvent.topic)))
+        assert events.ACCOUNT_RETURN_RESTORE in topics
+        with pytest.raises(PanelError):
+            await account_return.restore_return(s, return_id)
+        await s.rollback()
+
+        _allow_mock(monkeypatch)
+        restored = await account_return.restore_return(s, return_id)
+        await s.commit()
+        assert restored.status == "rejected" and restored.completed_at is not None
+        assert remote.status == "active"
+        assert (await _row_for(s, account_id)).status == "rejected"
+        await s.refresh(customer)
+        assert customer.balance == 0
+
+
+async def test_an_admin_refund_waits_while_a_return_is_open(monkeypatch):
+    _allow_mock(monkeypatch)
+    async with open_session() as s:
+        _user, order, _account, _remote, customer, admin, row = await _pending_world(s)
+        order_id, return_id = order.id, row.id
+        with pytest.raises(AppError) as err:
+            await refund_order(s, order, admin, "goodwill")
+        assert err.value.code == "ORDER_RETURN_OPEN"
+        await s.rollback()
+        assert (await s.get(Order, order_id, populate_existing=True)).status == OrderStatus.COMPLETED
+
+        await s.refresh(admin)
+        await account_return.reject_return(s, return_id, admin, "full refund instead")
+        await refund_order(s, await s.get(Order, order_id), admin, "goodwill")
+        await s.refresh(customer)
+        assert customer.balance == 100_000
+
+
+async def test_a_stuck_restore_never_blocks_the_admin_refund_nor_revives_the_account(monkeypatch):
+    _allow_mock(monkeypatch)
+    async with open_session() as s:
+        _user, order, account, remote, customer, admin, row = await _pending_world(s)
+        account_id, order_id, return_id = account.id, order.id, row.id
+
+        async def unreachable(self, username):
+            raise PanelError(ErrorKind.TRANSIENT, "panel down")
+
+        _panel_that(monkeypatch, resume_account=unreachable)
+        assert (await account_return.reject_return(s, return_id, admin, "service is healthy")).status == "restore_failed"
+        await s.refresh(admin)
+        await refund_order(s, await s.get(Order, order_id), admin, "the panel is gone")
+
+        _allow_mock(monkeypatch)
+        closed = await account_return.restore_return(s, return_id)
+        await s.commit()
+        assert closed.status == "rejected"
+        assert remote.status == "disabled"  # left for the revoke that the refund queued
+        assert (await _row_for(s, account_id)).completed_at is not None
+        await s.refresh(customer)
+        assert customer.balance == 100_000
+
+
+@pytest.mark.parametrize("cost_in_ledger", [True, False])
+async def test_the_reseller_cost_comes_back_in_the_same_proportion(monkeypatch, cost_in_ledger):
+    _allow_mock(monkeypatch)
+    async with open_session() as s:
+        owner, main = await make_user(s), await make_store(s)
+        reseller = await make_store(s, kind="reseller", owner=owner)
+        user, store, _product, order, _panel, account, remote, scope = await _account_world(s, store=reseller)
+        order.reseller_cost = 500_000
+        customer = await _seed_order_payment(s, user, store, order)
+        owner_wallet = await wallet.get_wallet(s, owner.id, main.id)
+        if cost_in_ledger:
+            for kind, key, amount, account_name in (
+                ("topup", f"seed:owner:{order.id}", 500_000, wallet.acc_store_topup(main.id, "manual_card")),
+                ("reseller_cost", f"order:{order.id}:reseller_cost", -500_000, wallet.acc_revenue(main.id)),
+            ):
+                await wallet.post(
+                    s,
+                    kind=kind,
+                    key=key,
+                    currency=main.currency,
+                    store_id=main.id,
+                    order_id=order.id,
+                    postings=[wallet.Posting(amount, wallet=owner_wallet), wallet.Posting(-amount, account=account_name)],
+                )
+        await s.commit()
+        account_id = account.id
+        if cost_in_ledger:
+            await account_return.request_return(s, scope, account_id, reason="other", confirm=True)
+            await s.refresh(owner_wallet)
+            await s.refresh(order)
+            expected = 481_953  # 500_000 * 722_930 / 750_000, half up
+            assert owner_wallet.balance == expected == order.reseller_cost_refunded
+        else:
+            with pytest.raises(AppError) as err:
+                await account_return.request_return(s, scope, account_id, reason="other", confirm=True)
+            assert err.value.code == "RETURN_RESELLER_LEDGER_MISSING"
+            assert remote.status == "active"
+            await s.refresh(customer)
+            assert customer.balance == 0

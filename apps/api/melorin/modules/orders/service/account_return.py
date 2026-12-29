@@ -21,6 +21,7 @@ from melorin.core.db import utcnow
 from melorin.core.errors import AppError, NotFound
 from melorin.core.scope import StoreScope
 from melorin.domain.order_state import InvalidTransition, OrderStatus, VpnSource, VpnStatus, set_vpn_status
+from melorin.domain.timeutil import aware
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.vpn import AccountReturn, Panel, VpnAccount
@@ -595,7 +596,15 @@ async def approve_return(session: AsyncSession, return_id: uuid.UUID, admin: Use
         if account.status != VpnStatus.SUSPENDED:
             set_vpn_status(account, VpnStatus.SUSPENDED, source=VpnSource.RETURN)
         used = int(remote.traffic_used_bytes or 0)
-        eligibility = return_policy.evaluate(account, order, renewed=await _renewed(session, account.id), used_bytes=used, policy=policy)
+        # The purchase window is judged when the customer asked: the time a manager takes to review is not the customer's delay.
+        eligibility = return_policy.evaluate(
+            account,
+            order,
+            renewed=await _renewed(session, account.id),
+            used_bytes=used,
+            policy=policy,
+            now=aware(row.requested_at),
+        )
         if not eligibility.ok:
             await _restore_or_queue(
                 session,
@@ -660,6 +669,21 @@ async def restore_return(session: AsyncSession, return_id: uuid.UUID) -> Account
     if account is None:
         raise NotFound("اکانت VPN")
     target = row.restore_target_status or "failed"
+    order = await session.get(Order, row.order_id, populate_existing=True)
+    if order is not None and order.status == OrderStatus.REFUNDED:
+        # An admin refunded the whole order meanwhile and the account is being revoked: restoring would revive it.
+        row.status, row.restore_target_status, row.error = target, None, None
+        row.updated_at = row.completed_at = utcnow()
+        audit.record(
+            session,
+            "account_return.restore_skipped_refunded",
+            actor_type="system",
+            entity_type="account_return",
+            entity_id=row.id,
+            store_id=row.store_id,
+            data={"target_status": target},
+        )
+        return row
     _panel, adapter, _remote = await _open_panel(session, account)
     try:
         await _restore_remote(session, row, account, adapter)

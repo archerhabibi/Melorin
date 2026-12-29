@@ -10,9 +10,13 @@ from melorin.modules.catalog import allocation
 from melorin.modules.catalog import service as catalog
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order
-from melorin.kernel.models.vpn import VpnAccount
+from melorin.kernel.models.vpn import AccountReturn, VpnAccount
 from melorin.modules.wallet import service as wallet
 from melorin.modules.orders.service.base import S, transition
+
+# A customer return still waiting for its outcome. A stuck panel restore is deliberately not listed: the admin must still
+# be able to give the money back then, and ``account_return.restore_return`` will not revive a refunded account.
+_RETURN_UNDECIDED = ("requested", "disabling", "pending_admin")
 
 
 async def _refund(
@@ -31,6 +35,10 @@ async def _refund(
         return
     if order.status not in REFUNDABLE:
         raise AppError("INVALID_ORDER_STATE", "این سفارش قابل استرداد نیست.", 409)
+    if await session.scalar(
+        select(AccountReturn.id).where(AccountReturn.order_id == order.id, AccountReturn.status.in_(_RETURN_UNDECIDED)).limit(1)
+    ):
+        raise AppError("ORDER_RETURN_OPEN", "برای این سفارش درخواست مرجوعی باز است؛ ابتدا آن را تأیید یا رد کنید.", 409)
     acc = (
         await session.get(VpnAccount, order.vpn_account_id)
         if order.vpn_account_id
