@@ -18,6 +18,7 @@ SETTINGS_ROWS = [[("💳 کارت دریافت وجه", "own:card"), ("✏️ م
                  [("💰 کیف پول مشتری", "own:wallet"), ("📣 پیام همگانی", "own:bc")]]
 BACK = [("⬅️ مدیریت فروشگاه", "own:home")]
 CANCEL = [[("❌ انصراف", "own:x")]]
+NO_CUSTOMERS = "فروشگاه شما هنوز مشتری ندارد. لینک ربات را برای مشتریان بفرستید."
 NAV_TEXTS = {b for row in _module.MAIN_MENU for b in row} | set(_module.LEGACY_ACCOUNT_BUTTONS)
 
 
@@ -148,7 +149,11 @@ class OwnerSettingsMixin:
 
     async def _pick_customer(self, ctx, query: str) -> None:
         q = query.translate(DIGITS).casefold().lstrip("@")
-        found = [c for c in await self._customers(ctx)
+        everyone = await self._customers(ctx)
+        if not everyone:
+            self._set_state(ctx.chat_id, None)
+            return await self.screen(ctx, NO_CUSTOMERS, [BACK])
+        found = [c for c in everyone
                  if not q or any(q in str(c.get(k) or "").casefold() for k in ("display_name", "email", "telegram_id"))]
         rows = [[(customer_label(c), f"own:c:{c['user_id']}")] for c in found[:12]]
         head = "مشتری را انتخاب کنید، یا نام / ایمیل / شناسهٔ تلگرام او را بفرستید:" if found else "مشتری‌ای پیدا نشد. عبارت دیگری بفرستید:"
@@ -194,7 +199,10 @@ class OwnerSettingsMixin:
             if not 1 <= len(text) <= 3500:
                 return await self.send(ctx.chat_id, "متن حداکثر ۳۵۰۰ نویسه است. دوباره بفرستید:", CANCEL)
             info = await self.api(ctx, "GET", await self._owner_path("broadcasts"))
-            count = (info.get("audiences") or {}).get("customers", 0)
+            count = next((a["count"] for a in info.get("audiences") or [] if a.get("id") == "customers"), 0)
+            if not count:
+                self._set_state(ctx.chat_id, None)
+                return await self.screen(ctx, NO_CUSTOMERS, [BACK])
             preview = f"این پیام برای <b>{count}</b> مشتری فروشگاه شما فرستاده شود؟\n\n<b>{esc(own['title'])}</b>\n{esc(text)}"
             return await self._confirm(ctx, {"do": "bc", "title": own["title"], "body": text}, preview)
         self._set_state(ctx.chat_id, None)

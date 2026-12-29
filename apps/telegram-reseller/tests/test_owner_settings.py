@@ -20,6 +20,7 @@ CARD = "6037991234567893"
 class Fake:
     def __init__(self):
         self.shown, self.writes, self.owner, self.cards = [], [], True, []
+        self.customers = [{"user_id": CUSTOMER, "display_name": "Ali", "email": None, "telegram_id": "55"}]
         self.store = {"id": "s1", "name": "Shop", "bot_messages": {"support": "old"}, "currency": "IRT"}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -41,9 +42,9 @@ class Fake:
         if path.endswith("/payment-config"):
             return httpx.Response(200, json=self.cards)
         if path.endswith("/customers"):
-            return httpx.Response(200, json=[{"user_id": CUSTOMER, "display_name": "Ali", "email": None, "telegram_id": "55"}])
+            return httpx.Response(200, json=self.customers)
         if path.endswith("/broadcasts"):
-            return httpx.Response(200, json={"audiences": {"customers": 1}})
+            return httpx.Response(200, json={"audiences": [{"id": "customers", "label": "مشتریان فروشگاه من", "count": len(self.customers)}]})
         return httpx.Response(404, json={})
 
 
@@ -141,3 +142,14 @@ def test_a_customer_cannot_use_the_owner_buttons(bot):
     fake.owner = False
     press(r, "own:cardset")
     assert own(r) is None and fake.writes == [] and "دسترسی" in fake.shown[-1]["text"]
+
+
+def test_store_without_customers_says_so_and_sends_nothing(bot):
+    r, fake = bot
+    fake.customers = []
+    press(r, "own:wallet")
+    assert "هنوز مشتری ندارد" in fake.shown[-1]["text"]
+    press(r, "own:bc")
+    say(r, "Title")
+    say(r, "Body")
+    assert "هنوز مشتری ندارد" in fake.shown[-1]["text"] and not fake.writes
