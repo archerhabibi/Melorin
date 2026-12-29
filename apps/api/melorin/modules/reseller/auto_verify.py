@@ -226,7 +226,7 @@ async def _announce_ready(session: AsyncSession, a: ResellerApplication) -> None
         session,
         kind="admin_reseller_verified",
         title="✅ هویت متقاضی نمایندگی به‌طور خودکار تأیید شد",
-        body=f"«{a.store_name}»: ربات و مالکیت دامنه{(' ' + a.domain) if a.domain else ''} تأیید شد؛ آمادهٔ تصمیم‌گیری شماست.",
+        body=f"«{a.store_name}»: {f'ربات و مالکیت دامنه {a.domain}' if a.domain else 'ربات'} تأیید شد؛ آمادهٔ تصمیم‌گیری شماست.",
         key=f"reseller_verified:{a.id}",
     )
 

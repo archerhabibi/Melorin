@@ -11,8 +11,9 @@ from melorin.core.limits import MAX_MONEY
 
 
 class ApplicationIn(BaseModel):
-    """Reseller application. ``domain`` and ``bot_token`` are given together (web form: one-step) or both omitted
-    (Telegram: request first, details are collected after the admin approves)."""
+    """Reseller application. ``bot_token`` may come with the request (web form: one step) or be left out (Telegram: request first,
+    the token is collected after the admin approves). A ``domain`` is never required: a reseller starts with the bot only and the
+    admin adds a domain later, which switches the reseller's website on."""
 
     store_name: str = Field(min_length=2, max_length=200)
 
@@ -41,16 +42,16 @@ class ApplicationIn(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _both_or_neither(self):
-        if (self.domain is None) != (self.bot_token is None):
-            raise ValueError("domain and bot_token must be sent together")
+    def _domain_needs_bot(self):
+        if self.domain is not None and self.bot_token is None:
+            raise ValueError("domain can only be sent together with bot_token")
         return self
 
 
 class ApplicationDetailsIn(BaseModel):
-    """Second step of an approved request: the store hostname and the reseller's bot token."""
+    """Second step of an approved request: the reseller's bot token (and, optionally, a store hostname)."""
 
-    domain: str = Field(min_length=4, max_length=255)
+    domain: str | None = Field(default=None, min_length=4, max_length=255)
     bot_token: str = Field(min_length=20, max_length=100, repr=False)
 
 
