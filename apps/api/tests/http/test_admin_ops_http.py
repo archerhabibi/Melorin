@@ -11,13 +11,13 @@ from sqlalchemy import select
 
 from _db import make_order, make_product, make_store, make_user
 from _http import PASSWORD, add_user, api_client, totp_now
-from melorin.core import storage
+from melorin.core import events, storage
 from melorin.core.security import create_access_token
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order, OrderStateTransition
 from melorin.kernel.models.payments import Payment
-from melorin.kernel.models.system import AuditEvent, BackupRun, FileObject
-from melorin.kernel.models.vpn import Panel, Destination, VpnAccount
+from melorin.kernel.models.system import AuditEvent, BackupRun, FileObject, OutboxEvent
+from melorin.kernel.models.vpn import AccountReturn, Panel, Destination, VpnAccount
 from melorin.kernel.models.wallet import Wallet
 from melorin.modules.payments.adapters import registry
 from melorin.modules.payments.adapters.base import RefundResult
@@ -614,3 +614,33 @@ async def test_a_lost_race_on_the_same_coupon_code_is_a_409_not_a_500(monkeypatc
         assert second.status_code == 409 and _err(second) == "COUPON_EXISTS", second.text
         listed = (await c.get(f"{ADMIN}/coupons", headers=h)).json()
         assert [x["id"] for x in listed] == [first.json()["id"]]
+
+
+@pytest.mark.parametrize(
+    ("status", "topic"),
+    [("restore_failed", events.ACCOUNT_RETURN_RESTORE), ("refunding", events.ACCOUNT_RETURN_FINALIZE)],
+)
+async def test_admin_retry_of_a_stuck_return_is_really_queued_and_audited(status, topic):
+    async with api_client() as (c, maker, main):
+        h = await _admin(c, maker)
+        async with maker() as s:
+            user = await make_user(s)
+            product = await make_product(s)
+            order = await make_order(s, user=user, store=main, product=product, status="completed")
+            account = VpnAccount(
+                username="stuck_return", user_id=user.id, store_id=main.id, order_id=order.id, product_id=product.id, status="suspended"
+            )
+            s.add(account)
+            await s.flush()
+            row = AccountReturn(user_id=user.id, store_id=main.id, order_id=order.id, vpn_account_id=account.id, status=status)
+            s.add(row)
+            await s.commit()
+            return_id = row.id
+
+        r = await c.post(f"{ADMIN}/account-returns/{return_id}/retry", headers=h)
+        assert r.status_code == 200 and r.json()["queued"] is True, r.text
+        # read through a NEW session: only what the request committed is visible
+        async with maker() as s:
+            queued = (await s.scalars(select(OutboxEvent).where(OutboxEvent.topic == topic))).all()
+        assert [e.payload["account_return_id"] for e in queued] == [str(return_id)]
+        assert await _audit_actions(maker, "account_return.retry_requested")

@@ -6,6 +6,9 @@ release-oriented summary. Until v0.1.0 the project was pre-release and breaking 
 
 ## [Unreleased]
 
+### Fixed
+- Retrying a stuck account return from the admin panel reported success but queued nothing: the request never committed. The retry is now saved and audited.
+
 ## [0.6.0] - 2026-12-28
 
 Sales are redesigned around panels, destinations and bundles ([ADR-001](docs/architecture/decisions/ADR-001-sales-destinations.md)).

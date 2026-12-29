@@ -138,7 +138,7 @@ async def reject_account_return(return_id: uuid.UUID, body: OrderAction, admin: 
 
 
 @router.post("/account-returns/{return_id}/retry")
-async def retry_account_return(return_id: uuid.UUID, _: AdminUser, session: Session):
+async def retry_account_return(return_id: uuid.UUID, admin: AdminUser, session: Session):
     row = await session.get(AccountReturn, return_id, with_for_update=True)
     if row is None:
         raise NotFound("درخواست مرجوعی")
@@ -151,6 +151,17 @@ async def retry_account_return(return_id: uuid.UUID, _: AdminUser, session: Sess
         else {"account_return_id": row.id, "store_id": row.store_id, "vpn_account_id": row.vpn_account_id}
     )
     await events.emit(session, event_name, payload, dedup_key=f"admin-retry:{event_name}:{row.id}:{utcnow().timestamp()}")
+    audit.record(
+        session,
+        "account_return.retry_requested",
+        actor_id=admin.id,
+        actor_type="admin",
+        entity_type="account_return",
+        entity_id=row.id,
+        store_id=row.store_id,
+        data={"status": row.status},
+    )
+    await session.commit()  # without it the request-scoped session rolls the queued event back
     return {"ok": True, "id": row.id, "status": row.status, "queued": True}
 
 
