@@ -9,6 +9,7 @@ from melorin.kernel.models.stores import StoreMembership
 from melorin.kernel.models.system import AuditEvent
 from melorin.kernel.models.wallet import LedgerEntry, LedgerTransaction
 from melorin.modules.wallet.manual_adjustment import adjust_customer_wallet
+from melorin.modules.wallet.schemas import ManualWalletAdjustmentIn
 from melorin.modules.wallet.service import get_wallet
 
 
@@ -131,3 +132,31 @@ async def test_reseller_adjustment_keeps_reseller_cash_counter_account():
             select(LedgerEntry.account).where(LedgerEntry.transaction_id == result["transaction_id"], LedgerEntry.wallet_id.is_(None))
         )
         assert counter == f"store:{store.id}:reseller_cash"
+
+
+@pytest.mark.parametrize(("amount", "reason", "code"), [(0, "شارژ دستی", "BAD_AMOUNT"), (100, "  x ", "BAD_REASON")])
+async def test_core_refuses_a_change_without_an_amount_or_a_reason(amount, reason, code):
+    async with open_session() as s:
+        store = await make_store(s, kind="main")
+        user = await _customer(s, store)
+        with pytest.raises(AppError) as exc:
+            await adjust_customer_wallet(
+                s,
+                store,
+                user.id,
+                amount=amount,
+                reason=reason,
+                reference="  ",
+                idempotency_key="refused-0001",
+                actor_id=user.id,
+                actor_type="admin",
+            )
+        assert exc.value.code == code
+        assert await s.scalar(select(func.count()).select_from(LedgerTransaction)) == 0
+
+
+def test_the_request_trims_reason_and_reference_before_core_sees_them():
+    body = ManualWalletAdjustmentIn(amount=5, reason="  cash received  ", reference="   ", idempotency_key="trim-0001")
+    assert (body.reason, body.reference) == ("cash received", None)
+    with pytest.raises(ValueError, match="دلیل"):
+        ManualWalletAdjustmentIn(amount=5, reason="  a  ", idempotency_key="trim-0002")
