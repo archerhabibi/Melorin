@@ -20,15 +20,12 @@ from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError, NotFound
 from melorin.kernel.models.identity import User
 from melorin.modules.reseller import identity, onboarding
+from melorin.modules.reseller.bot_texts import clean_bot_texts
 from melorin.modules.reseller.bots import status_out
 from melorin.kernel.models.stores import BotStoreBinding, ResellerApplication, ResellerProfile, Store, StoreMembership
 from melorin.core.limits import MAX_MONEY
 
 router = APIRouter(tags=["admin-resellers"])
-
-# Bot texts the reseller bot understands (Store.bot_messages). Unknown keys are rejected so typos do not silently vanish.
-BOT_TEXT_KEYS = {"welcome": 1000, "support": 500, "rules": 3000}
-
 
 class ResellerEdit(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=200)
@@ -109,20 +106,6 @@ async def get_reseller(store_id: uuid.UUID, _: AdminUser, session: Session):
     return await _row(session, await _reseller_store(session, store_id), detail=True)
 
 
-def _clean_texts(raw: dict[str, str]) -> dict[str, str]:
-    bad = sorted(set(raw) - set(BOT_TEXT_KEYS))
-    if bad:
-        raise AppError("INVALID_BOT_TEXT", f"کلید متن ربات نامعتبر است: {', '.join(bad)}", 422)
-    out = {}
-    for key, value in raw.items():
-        value = value.strip()
-        if len(value) > BOT_TEXT_KEYS[key]:
-            raise AppError("BOT_TEXT_TOO_LONG", f"متن «{key}» بیش از {BOT_TEXT_KEYS[key]} نویسه است.", 422)
-        if value:
-            out[key] = value
-    return out
-
-
 @router.patch("/resellers/{store_id}")
 async def edit_reseller(store_id: uuid.UUID, body: ResellerEdit, admin: AdminUser, session: Session):
     st = await _reseller_store(session, store_id, lock=True)
@@ -177,7 +160,7 @@ async def edit_reseller(store_id: uuid.UUID, body: ResellerEdit, admin: AdminUse
     if site_enabled is not None and change("site_enabled", st.site_enabled, site_enabled):
         st.site_enabled = site_enabled
     if body.bot_messages is not None:
-        texts = _clean_texts(body.bot_messages)
+        texts = clean_bot_texts(body.bot_messages)
         if change("bot_messages", st.bot_messages or {}, texts):
             st.bot_messages = texts or None
     if prof is not None:

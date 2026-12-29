@@ -19,12 +19,14 @@ for _p in (_here, _here.parent / "telegram-main"):
 from tgmain import core as _module  # noqa: E402
 from tgmain.logsafe import TOKEN_RE, RedactTokens  # noqa: E402,F401
 
+from tgreseller.settings import SETTINGS_ROWS, OwnerSettingsMixin  # noqa: E402
+
 money, keyboard, esc = _module.money, _module.keyboard, _module.esc
 
 log = logging.getLogger("melorin.telegram.reseller")
 
 OWNER_BUTTON = "🏪 مدیریت فروشگاه"
-OWNER_HELP = "\n\nبخش نماینده:\n/manage مدیریت فروشگاه\n/report گزارش فروش\n/customers مشتریان\n/payments پرداخت‌های در انتظار تأیید\n/prices قیمت فروش محصولات\n/usage گزارش مصرف مشتریان\n/myreferral برنامه‌ی رفرال و کمیسیون فروشگاه"
+OWNER_HELP = "\n\nبخش نماینده:\n/manage مدیریت فروشگاه (کارت، متن‌ها، کیف پول مشتری، پیام همگانی)\n/report گزارش فروش\n/customers مشتریان\n/payments پرداخت‌های در انتظار تأیید\n/prices قیمت فروش محصولات\n/usage گزارش مصرف مشتریان\n/myreferral برنامه‌ی رفرال و کمیسیون فروشگاه"
 CUSTOMER_COMMANDS = [(c, d) for c, d in _module.BOT_COMMANDS if c != "reseller"]
 OWNER_COMMANDS = [("manage", OWNER_BUTTON), ("report", "📊 گزارش فروش"), ("customers", "👥 مشتریان"), ("payments", "💳 پرداخت‌های در انتظار"), ("prices", "💲 قیمت فروش"), ("allaccounts", "🗂 اکانت‌های من و مشتریان"), ("usage", "📈 گزارش مصرف"), ("myreferral", "🎁 رفرال و کمیسیون فروشگاه")]
 DEBT_LABEL = {"ok": "🟢 عادی", "near": "🟠 نزدیک به سقف بدهی", "reached": "🔴 به سقف بدهی رسیده"}
@@ -99,7 +101,7 @@ class BotRevoked(Exception):
     """Telegram answered 401: the token was revoked or regenerated. Not retried; the admin must supply a new one."""
 
 
-class ResellerTelegramRunner(_module.TelegramRunner):
+class ResellerTelegramRunner(OwnerSettingsMixin, _module.TelegramRunner):
     channel = "reseller"
     secret_env = "MELORIN_RESELLER_BOT_SECRET"
 
@@ -121,7 +123,7 @@ class ResellerTelegramRunner(_module.TelegramRunner):
                                "odr": self.cb_tool_devices_ask_o, "odrc": self.cb_tool_devices_o,
                                "osp": self.cb_tool_suspend_ask, "ospc": self.cb_tool_suspend, "ors": self.cb_tool_resume})
         self.commands.pop("/reseller", None)  # reseller bots have no sub-resellers
-        self.callbacks.update({"rv": self.cb_review, "prc": self.cb_price_pick, "prs": self.cb_price_scope, "mg": self.cb_manage})
+        self.callbacks.update({"rv": self.cb_review, "prc": self.cb_price_pick, "prs": self.cb_price_scope, "mg": self.cb_manage, "own": self.cb_own})
 
     # ---------- connection health ----------
     def _fail(self, status: int | None, exc: Exception) -> None:
@@ -238,12 +240,19 @@ class ResellerTelegramRunner(_module.TelegramRunner):
                  f"📉 سقف بدهی: {esc(money(p.get('debt_limit')))} · وضعیت: {DEBT_LABEL.get(str(w.get('debt_state')), '—')}"]
         if not p.get("sales_enabled"):
             lines.append("⛔ فروش فروشگاه شما توسط مدیریت متوقف شده است.")
+        lines.append("💡 اعتبار نمایندگی را از ربات اصلی، بخش کیف پول، شارژ کنید.")
+        try:
+            destinations = await self.api(ctx, "GET", f"/api/v1/stores/{s['id']}/reseller/payment-config")
+            if not any(d.get("is_enabled") for d in destinations):
+                lines.append("⚠️ هنوز راه دریافت وجه روشن نیست؛ «💳 کارت دریافت وجه» را بزنید.")
+        except _module.CoreError:
+            pass
         try:
             pending = [x for x in await self.api(ctx, "GET", f"/api/v1/stores/{s['id']}/reseller/payments") if x["status"] not in ("succeeded", "failed") and x.get("has_receipt")]
         except _module.CoreError:
             pending = []
         pay_label = f"💳 پرداخت‌های در انتظار ({len(pending)})" if pending else "💳 پرداخت‌ها"
-        rows = [[("📊 گزارش فروش", "mg:report"), ("👥 مشتریان", "mg:customers")], [("🗂 اکانت‌های مشتریان", "mg:accounts")], [(pay_label, "mg:payments"), ("💲 قیمت فروش", "mg:prices")], [("📈 گزارش مصرف", "mg:usage"), ("🎁 رفرال و کمیسیون", "mg:referral")]]
+        rows = [[("📊 گزارش فروش", "mg:report"), ("👥 مشتریان", "mg:customers")], [("🗂 اکانت‌های مشتریان", "mg:accounts")], [(pay_label, "mg:payments"), ("💲 قیمت فروش", "mg:prices")], [("📈 گزارش مصرف", "mg:usage"), ("🎁 رفرال و کمیسیون", "mg:referral")]] + SETTINGS_ROWS
         site = await self.account_url(ctx)
         if site:
             rows.append([("🌐 ورود به فروشگاه در وب", site)])
