@@ -5143,7 +5143,7 @@ export interface paths {
         /**
          * My Stores
          * @description The stores this SESSION may see. A store's own site/bot sees only that store; the main store (account hub) also lists
-         *     the stores the user owns (the reseller panel needs them); the admin panel sees every membership.
+         *     the reseller stores the user runs (the panel needs them); the admin panel sees every membership.
          */
         get: operations["my_stores_api_v1_me_stores_get"];
         put?: never;
@@ -7346,6 +7346,41 @@ export interface paths {
         put: operations["sub_branding_put_api_v1_stores__store_id__reseller_sub_branding_put"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stores/{store_id}/reseller/team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Store Team List */
+        get: operations["store_team_list_api_v1_stores__store_id__reseller_team_get"];
+        put?: never;
+        /** Add Team Account */
+        post: operations["add_team_account_api_v1_stores__store_id__reseller_team_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stores/{store_id}/reseller/team/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Team Account */
+        delete: operations["remove_team_account_api_v1_stores__store_id__reseller_team__user_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -11381,6 +11416,38 @@ export interface components {
         ResellerReturnRejectIn: {
             /** Reason */
             reason: string;
+        };
+        /** ResellerTeamAddIn */
+        ResellerTeamAddIn: {
+            /** Account */
+            account: string;
+        };
+        /** ResellerTeamMemberOut */
+        ResellerTeamMemberOut: {
+            /** Email */
+            email: string | null;
+            /** Name */
+            name: string | null;
+            /** Primary */
+            primary: boolean;
+            /** Telegram Id */
+            telegram_id: string | null;
+            /** Telegram Username */
+            telegram_username: string | null;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /** ResellerTeamOut */
+        ResellerTeamOut: {
+            /** Can Manage */
+            can_manage: boolean;
+            /** Items */
+            items: components["schemas"]["ResellerTeamMemberOut"][];
+            /** Limit */
+            limit: number;
         };
         /** ReturnOut */
         ReturnOut: {
@@ -26787,6 +26854,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    store_team_list_api_v1_stores__store_id__reseller_team_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResellerTeamOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_team_account_api_v1_stores__store_id__reseller_team_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResellerTeamAddIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResellerTeamOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_team_account_api_v1_stores__store_id__reseller_team__user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResellerTeamOut"];
                 };
             };
             /** @description Validation Error */

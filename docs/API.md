@@ -487,7 +487,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | GET | `/api/v1/reports/payments` | Payment Totals |
 | GET | `/api/v1/reports/stores/{store_id}/sales` | Store Sales |
 
-### `reseller` (79)
+### `reseller` (82)
 
 | Method | Path | Operation |
 |---|---|---|
@@ -561,6 +561,9 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | GET | `/api/v1/stores/{store_id}/reseller/reports` | Report |
 | GET | `/api/v1/stores/{store_id}/reseller/sub-branding` | Sub Branding Get |
 | PUT | `/api/v1/stores/{store_id}/reseller/sub-branding` | Sub Branding Put |
+| GET | `/api/v1/stores/{store_id}/reseller/team` | Store Team List |
+| POST | `/api/v1/stores/{store_id}/reseller/team` | Add Team Account |
+| DELETE | `/api/v1/stores/{store_id}/reseller/team/{user_id}` | Remove Team Account |
 | GET | `/api/v1/stores/{store_id}/reseller/usage-report` | Usage Report |
 | GET | `/api/v1/stores/{store_id}/reseller/webhooks` | List Webhooks |
 | POST | `/api/v1/stores/{store_id}/reseller/webhooks` | Create Webhook |

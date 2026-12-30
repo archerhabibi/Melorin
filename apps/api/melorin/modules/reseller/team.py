@@ -75,9 +75,7 @@ async def _locked_reseller_store(session: AsyncSession, store_id: uuid.UUID) -> 
 
 async def _tell(session: AsyncSession, store: Store, user_ids: list[uuid.UUID], title: str, body: str, event: str) -> None:
     for user_id in user_ids:
-        await events.emit_user_notice(
-            session, user_id, store.id, "reseller_team", title, body, dedup_key=f"team:{event}:{user_id}"
-        )
+        await events.emit_user_notice(session, user_id, store.id, "reseller_team", title, body, dedup_key=f"team:{event}:{user_id}")
 
 
 async def add(session: AsyncSession, store_id: uuid.UUID, account: str, *, actor_id: uuid.UUID, actor_type: str) -> list[dict]:
@@ -100,8 +98,14 @@ async def add(session: AsyncSession, store_id: uuid.UUID, account: str, *, actor
         raise AppError("TEAM_ACCOUNT_BLOCKED", "این حساب در فروشگاه مسدود است؛ اول رفع مسدودی کنید.", 409)
     membership.role = store_team.MANAGER
     audit.record(
-        session, "reseller.account_added", actor_id=actor_id, actor_type=actor_type, entity_type="store",
-        entity_id=store.id, store_id=store.id, data={"user_id": str(user.id)},
+        session,
+        "reseller.account_added",
+        actor_id=actor_id,
+        actor_type=actor_type,
+        entity_type="store",
+        entity_id=store.id,
+        store_id=store.id,
+        data={"user_id": str(user.id)},
     )
     event = f"add:{store.id}:{uuid.uuid4().hex}"
     await _tell(session, store, [user.id], "👥 نمایندهٔ فروشگاه شدید", f"حساب شما به نمایندگان فروشگاه «{store.name}» اضافه شد.", event)
@@ -125,10 +129,18 @@ async def remove(session: AsyncSession, store_id: uuid.UUID, user_id: uuid.UUID,
         raise AppError("NOT_FOUND", "این حساب نمایندهٔ این فروشگاه نیست.", 404)
     membership.role = "customer"  # his powers end with the next request: every check reads the membership
     audit.record(
-        session, "reseller.account_removed", actor_id=actor_id, actor_type=actor_type, entity_type="store",
-        entity_id=store.id, store_id=store.id, data={"user_id": str(user_id)},
+        session,
+        "reseller.account_removed",
+        actor_id=actor_id,
+        actor_type=actor_type,
+        entity_type="store",
+        entity_id=store.id,
+        store_id=store.id,
+        data={"user_id": str(user_id)},
     )
     event = f"remove:{store.id}:{uuid.uuid4().hex}"
-    await _tell(session, store, [user_id], "👥 دسترسی نمایندگی برداشته شد", f"دسترسی شما به مدیریت فروشگاه «{store.name}» برداشته شد.", event)
+    await _tell(
+        session, store, [user_id], "👥 دسترسی نمایندگی برداشته شد", f"دسترسی شما به مدیریت فروشگاه «{store.name}» برداشته شد.", event
+    )
     await session.commit()
     return await members(session, store)

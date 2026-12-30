@@ -223,7 +223,11 @@ async def resolve_store_context(session: AsyncSession, store_id: uuid.UUID, user
     store = await session.get(Store, store_id)
     if not store:
         raise AppError("NOT_FOUND", "فروشگاه یافت نشد.", 404)
-    if store.status != "active" and not (admin_session and user.is_super_admin) and not await store_team.runs_store(session, store.id, user.id):
+    if (
+        store.status != "active"
+        and not (admin_session and user.is_super_admin)
+        and not await store_team.runs_store(session, store.id, user.id)
+    ):
         raise AppError("STORE_SUSPENDED", "این فروشگاه موقتاً غیرفعال است.", 403)
     m = await session.scalar(select(StoreMembership).where(StoreMembership.store_id == store.id, StoreMembership.user_id == user.id))
     if m is None:

@@ -1,7 +1,5 @@
 """Several reseller accounts per store: who is one, what each may do, and that removal ends it at once."""
 
-import uuid
-
 import pytest
 from sqlalchemy import select
 
@@ -55,7 +53,7 @@ async def test_an_additional_account_runs_the_store_like_the_primary_one():
 
 PRIMARY_ONLY = [
     ("post", "/team", {"account": "stranger@example.com"}),
-    ("delete", f"/team/{uuid.uuid4()}", None),
+    ("delete", "/team/00000000-0000-0000-0000-000000000001", None),
     ("post", "/api-credentials", {"name": "k", "scopes": ["orders:read"]}),
     ("post", "/webhooks", {"url": "https://hooks.example.com/x", "events": ["order.completed"]}),
     ("put", "/payment-config/manual_card", {"enabled": True, "settings": {}}),
