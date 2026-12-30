@@ -171,3 +171,69 @@ class OwnerRenewalOut(RenewalOut):
     """A reseller's renewal offer: the same promise the account's holder would get, plus who pays (Core's words)."""
 
     payer_note: str | None = None
+
+
+class ResellerOrderOut(BaseModel):
+    id: uuid.UUID
+    number: str
+    kind: str
+    status: str
+    total: int
+    refunded_total: int
+    reseller_cost: int
+    reseller_cost_refunded: int
+    currency: str
+    customer_name: str | None
+    username: str | None
+    created_at: dt.datetime
+    return_open: bool
+    refundable: bool
+
+
+class ResellerRefundIn(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=500)]
+
+
+class ResellerRefundQuoteOut(BaseModel):
+    order_id: uuid.UUID
+    number: str
+    currency: str
+    customer_refund: int
+    reseller_cost: int
+    cost_returned: int
+    rule: str
+    message: str
+
+
+class ResellerReturnOut(BaseModel):
+    id: uuid.UUID
+    status: str
+    reason: str
+    automatic: bool
+    customer_name: str | None
+    username: str
+    order_id: uuid.UUID
+    order_number: str
+    gross_paid: int
+    refund_amount: int
+    deducted_amount: int
+    currency: str
+    used_bytes: int
+    limit_bytes: int
+    returns_in_window: int
+    requested_at: dt.datetime
+    reviewed_at: dt.datetime | None
+    rejection_reason: str | None
+    error: str | None
+
+
+class ResellerReturnRejectIn(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=500)]
+
+
+class ResellerReturnDecisionOut(BaseModel):
+    id: uuid.UUID
+    status: str
+    refund_amount: int
+    deducted_amount: int
+    error: str | None

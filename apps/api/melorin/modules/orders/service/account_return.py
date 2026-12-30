@@ -455,7 +455,9 @@ async def request_return(session: AsyncSession, scope: StoreScope, account_id: u
                     },
                     dedup_key=f"ec:account-return-pending:{row.id}",
                 )
-                await _tell_resellers(session, row, f"اکانت: {account.username}\nسفارش: {order.number}\nمبلغ تقریبی برگشت: {refund_amount:,} {order.currency}")
+                await _tell_resellers(
+                    session, row, f"اکانت: {account.username}\nسفارش: {order.number}\nمبلغ تقریبی برگشت: {refund_amount:,} {order.currency}"
+                )
                 await session.commit()
                 settled = True
                 return row
@@ -612,7 +614,9 @@ async def _awaiting_decision(session: AsyncSession, return_id: uuid.UUID, store_
     return row
 
 
-async def approve_return(session: AsyncSession, return_id: uuid.UUID, reviewer: User, *, store_id: uuid.UUID | None = None) -> AccountReturn:
+async def approve_return(
+    session: AsyncSession, return_id: uuid.UUID, reviewer: User, *, store_id: uuid.UUID | None = None
+) -> AccountReturn:
     actor_type = "admin" if store_id is None else "reseller"
     row = await _awaiting_decision(session, return_id, store_id)
     account = await session.get(VpnAccount, row.vpn_account_id, with_for_update=True, populate_existing=True)
@@ -623,9 +627,7 @@ async def approve_return(session: AsyncSession, return_id: uuid.UUID, reviewer: 
     _panel, adapter, remote = await _open_panel(session, account)
     try:
         if remote.status != "disabled":
-            await _restore_or_queue(
-                session, row.id, target_status="rejected", reason="اکانت در زمان بررسی غیرفعال نبود.", adapter=adapter
-            )
+            await _restore_or_queue(session, row.id, target_status="rejected", reason="اکانت در زمان بررسی غیرفعال نبود.", adapter=adapter)
             raise AppError("RETURN_ACCOUNT_NOT_DISABLED", "اکانت دیگر در پنل غیرفعال نیست؛ درخواست رد شد.", 409)
         if account.status != VpnStatus.SUSPENDED:
             set_vpn_status(account, VpnStatus.SUSPENDED, source=VpnSource.RETURN)
@@ -661,9 +663,7 @@ async def approve_return(session: AsyncSession, return_id: uuid.UUID, reviewer: 
         settled = False
         try:
             async with session.begin_nested():
-                await _commit_refund(
-                    session, row, account, order, refund_amount, deduction, actor_id=reviewer.id, actor_type=actor_type
-                )
+                await _commit_refund(session, row, account, order, refund_amount, deduction, actor_id=reviewer.id, actor_type=actor_type)
             await session.commit()
             settled = True
             return row

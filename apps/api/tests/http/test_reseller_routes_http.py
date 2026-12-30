@@ -81,7 +81,19 @@ def _panel(store, path=""):
     return f"{V1}/stores/{store.id}/reseller{path}"
 
 
-OWNER_GETS = ["/customers", "/profile", "/reports", "/api-credentials", "/webhooks", "/payment-config", "/payments", "/prices", "/bundles"]
+OWNER_GETS = [
+    "/customers",
+    "/profile",
+    "/reports",
+    "/api-credentials",
+    "/webhooks",
+    "/payment-config",
+    "/payments",
+    "/prices",
+    "/bundles",
+    "/orders",
+    "/account-returns",
+]
 
 
 # --- isolation ------------------------------------------------------------------------------------------------------

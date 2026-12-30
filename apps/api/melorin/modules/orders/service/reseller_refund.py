@@ -20,7 +20,9 @@ from melorin.domain.timeutil import aware
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.vpn import AccountReturn, VpnAccount
-from melorin.modules.orders.service import refund as refunds
+
+# The package exports a function called ``refund``, so the module's names are imported from its full path.
+from melorin.modules.orders.service.refund import _RETURN_UNDECIDED, _refund
 from melorin.modules.vpn_accounts import live
 from melorin.modules.vpn_accounts import plans
 from melorin.modules.vpn_accounts import returns as return_policy
@@ -138,7 +140,7 @@ async def refund(session: AsyncSession, store_id: uuid.UUID, order_id: uuid.UUID
         returned, applied["rule"] = await cost_return(session, locked, account)
         return returned
 
-    await refunds._refund(session, order.id, actor_id=actor.id, actor_type="reseller", reason=reason, cost_policy=policy)
+    await _refund(session, order.id, actor_id=actor.id, actor_type="reseller", reason=reason, cost_policy=policy)
     order = await _own_order(session, store_id, order_id)
     return _quote(order, int(order.reseller_cost_refunded or 0), applied.get("rule", "no_cost"))
 
@@ -158,7 +160,7 @@ async def list_orders(session: AsyncSession, store_id: uuid.UUID, *, q: str | No
     open_returns = set(
         await session.scalars(
             select(AccountReturn.order_id).where(
-                AccountReturn.order_id.in_([o.id for o, _, _ in rows]), AccountReturn.status.in_(refunds._RETURN_UNDECIDED)
+                AccountReturn.order_id.in_([o.id for o, _, _ in rows]), AccountReturn.status.in_(_RETURN_UNDECIDED)
             )
         )
     )

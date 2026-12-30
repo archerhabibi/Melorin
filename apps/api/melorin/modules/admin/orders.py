@@ -3,6 +3,7 @@
 import logging
 import uuid
 from melorin.domain.timeutil import utcnow
+import datetime as dt
 from fastapi import APIRouter, Query
 from sqlalchemy import select
 from melorin.core import audit, events
@@ -13,7 +14,7 @@ from melorin.modules.catalog import allocation
 from melorin.modules.orders import service as order_service
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.vpn import Destination, VpnAccount
-from melorin.kernel.models.identity import User
+from melorin.kernel.models.stores import Store
 from melorin.modules.orders.service import account_return
 from melorin.modules.admin.schemas import (
     AttachExistingAccount,
@@ -28,7 +29,7 @@ log = logging.getLogger("melorin.admin")
 async def orders(
     _: AdminUser, session: Session, status: str | None = Query(default=None), store_id: uuid.UUID | None = Query(default=None)
 ):
-    q = select(Order).order_by(Order.created_at.desc()).limit(200)
+    q = select(Order, Store.kind).join(Store, Store.id == Order.store_id).order_by(Order.created_at.desc()).limit(200)
     if status:
         q = q.where(Order.status == status)
     if store_id:
@@ -49,9 +50,11 @@ async def orders(
             "net_reseller_cost": max(0, (o.reseller_cost or 0) - o.reseller_cost_refunded),
             "currency": o.currency,
             "needs_review": o.needs_review,
+            # Who may move this order's money: the platform admin for the Main Store, the reseller himself for his store.
+            "money_owner": "admin" if kind == "main" else "reseller",
             "created_at": o.created_at,
         }
-        for o in (await session.scalars(q)).all()
+        for o, kind in (await session.execute(q)).all()
     ]
 
 
