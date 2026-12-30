@@ -12,11 +12,11 @@ import uuid
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from melorin.core import audit, events
+from melorin.core import audit, events, store_team
 from melorin.core.db import utcnow
 from melorin.core.errors import AppError, NotFound
 from melorin.core.scope import StoreScope
@@ -24,6 +24,7 @@ from melorin.domain.order_state import InvalidTransition, OrderStatus, VpnSource
 from melorin.domain.timeutil import aware
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order
+from melorin.kernel.models.stores import Store
 from melorin.kernel.models.vpn import AccountReturn, Panel, VpnAccount
 from melorin.modules.catalog import allocation, service as catalog
 from melorin.modules.panel_integrations import capabilities as panel_caps
@@ -33,6 +34,7 @@ from melorin.modules.panel_integrations.adapters.registry import build_adapter, 
 from melorin.modules.vpn_accounts import returns as return_policy
 from melorin.modules.wallet import service as wallet
 from melorin.modules.orders.service.base import S, transition
+from melorin.modules.orders.service.store_money import ensure_platform_store
 
 REASONS = {"not_connecting", "slow_speed", "wrong_purchase", "other"}
 PENDING_STATES = {"requested", "disabling", "pending_admin", "refunding", "restoring", "restore_failed"}
@@ -308,6 +310,26 @@ async def _restore_or_queue(session: AsyncSession, return_id: uuid.UUID, *, targ
             await close_adapter(adapter)
 
 
+async def _tell_resellers(session: AsyncSession, row: AccountReturn, body: str) -> None:
+    """A reseller store's waiting return is its reseller's to decide: every account that runs the store hears of it in the
+    store bot, with the button that opens the queue."""
+    store = await session.get(Store, row.store_id)
+    if store is None or store.kind != "reseller":
+        return
+    button = {"inline_keyboard": [[{"text": "↩️ بررسی مرجوعی‌ها", "callback_data": "mg:returns"}]]} if store.bot_token_enc else None
+    for user_id in await store_team.reseller_user_ids(session, store):
+        await events.emit_user_notice(
+            session,
+            user_id,
+            store.id,
+            "account_return",
+            "🕒 درخواست مرجوعی منتظر تصمیم شماست",
+            body,
+            dedup_key=f"notify:account-return-review:{row.id}:{user_id}",
+            reply_markup=button,
+        )
+
+
 async def request_return(session: AsyncSession, scope: StoreScope, account_id: uuid.UUID, *, reason: str, confirm: bool) -> AccountReturn:
     """Create and run a customer return. Repeated taps return the same saga row; money moves once."""
     if not confirm:
@@ -420,7 +442,7 @@ async def request_return(session: AsyncSession, scope: StoreScope, account_id: u
                     row.store_id,
                     "account_return",
                     "درخواست مرجوعی ثبت شد",
-                    "درخواست شما برای بررسی مدیر ثبت شد. تا پایان بررسی، اکانت غیرفعال می‌ماند و امکان تمدید یا ثبت درخواست مجدد وجود ندارد.",
+                    "درخواست شما برای بررسی فروشگاه ثبت شد. تا پایان بررسی، اکانت غیرفعال می‌ماند و امکان تمدید یا ثبت درخواست مجدد وجود ندارد.",
                     dedup_key=f"notify:account-return-pending:{row.id}",
                 )
                 await events.emit(
@@ -429,10 +451,11 @@ async def request_return(session: AsyncSession, scope: StoreScope, account_id: u
                     {
                         "store_id": row.store_id,
                         "topic": "orders",
-                        "text": f"🕒 درخواست مرجوعی نیازمند تأیید مدیر است\nاکانت: {account.username}\nسفارش: {order.number}\nمبلغ تقریبی برگشت: {refund_amount:,} {order.currency}",
+                        "text": f"🕒 درخواست مرجوعی در انتظار تأیید است\nاکانت: {account.username}\nسفارش: {order.number}\nمبلغ تقریبی برگشت: {refund_amount:,} {order.currency}",
                     },
                     dedup_key=f"ec:account-return-pending:{row.id}",
                 )
+                await _tell_resellers(session, row, f"اکانت: {account.username}\nسفارش: {order.number}\nمبلغ تقریبی برگشت: {refund_amount:,} {order.currency}")
                 await session.commit()
                 settled = True
                 return row
@@ -475,6 +498,7 @@ async def _commit_refund(
     deduction: int,
     *,
     actor_id: uuid.UUID | None,
+    actor_type: str = "system",
 ) -> None:
     """Atomic financial step. Called only after a fresh post-disable usage reading passed every rule."""
     # The saga commits between its steps, so read again, locked, before any money moves.
@@ -559,7 +583,7 @@ async def _commit_refund(
         session,
         "account_return.refund_started",
         actor_id=actor_id,
-        actor_type="admin" if actor_id else "system",
+        actor_type=actor_type,
         entity_type="account_return",
         entity_id=row.id,
         store_id=row.store_id,
@@ -575,12 +599,22 @@ async def _commit_refund(
     )
 
 
-async def approve_return(session: AsyncSession, return_id: uuid.UUID, admin: User) -> AccountReturn:
+async def _awaiting_decision(session: AsyncSession, return_id: uuid.UUID, store_id: uuid.UUID | None) -> AccountReturn:
+    """The waiting request this reviewer may decide. ``store_id`` None is the platform admin, who decides for the Main Store only;
+    otherwise the reviewer is that reseller store's own account and sees no other store's requests."""
     row = await session.get(AccountReturn, return_id, with_for_update=True, populate_existing=True)
-    if row is None:
+    if row is None or (store_id is not None and row.store_id != store_id):
         raise NotFound("درخواست مرجوعی")
+    if store_id is None:
+        await ensure_platform_store(session, row.store_id)
     if row.status != "pending_admin":
-        raise AppError("RETURN_NOT_PENDING", "این درخواست در انتظار تأیید مدیر نیست.", 409)
+        raise AppError("RETURN_NOT_PENDING", "این درخواست در انتظار تأیید نیست.", 409)
+    return row
+
+
+async def approve_return(session: AsyncSession, return_id: uuid.UUID, reviewer: User, *, store_id: uuid.UUID | None = None) -> AccountReturn:
+    actor_type = "admin" if store_id is None else "reseller"
+    row = await _awaiting_decision(session, return_id, store_id)
     account = await session.get(VpnAccount, row.vpn_account_id, with_for_update=True, populate_existing=True)
     order = await session.get(Order, row.order_id, with_for_update=True, populate_existing=True)
     if account is None or order is None:
@@ -590,7 +624,7 @@ async def approve_return(session: AsyncSession, return_id: uuid.UUID, admin: Use
     try:
         if remote.status != "disabled":
             await _restore_or_queue(
-                session, row.id, target_status="rejected", reason="اکانت در زمان بررسی مدیر غیرفعال نبود.", adapter=adapter
+                session, row.id, target_status="rejected", reason="اکانت در زمان بررسی غیرفعال نبود.", adapter=adapter
             )
             raise AppError("RETURN_ACCOUNT_NOT_DISABLED", "اکانت دیگر در پنل غیرفعال نیست؛ درخواست رد شد.", 409)
         if account.status != VpnStatus.SUSPENDED:
@@ -620,14 +654,16 @@ async def approve_return(session: AsyncSession, return_id: uuid.UUID, admin: Use
             limit_bytes=int(account.sold_traffic_bytes or 0),
             free_bytes=policy.free_bytes,
         )
-        row.reviewed_by, row.reviewed_at = admin.id, utcnow()
+        row.reviewed_by, row.reviewed_at = reviewer.id, utcnow()
         row.used_bytes, row.amount, row.deducted_amount = used, refund_amount, deduction
         row.status, row.updated_at = "disabling", utcnow()
         await session.commit()
         settled = False
         try:
             async with session.begin_nested():
-                await _commit_refund(session, row, account, order, refund_amount, deduction, actor_id=admin.id)
+                await _commit_refund(
+                    session, row, account, order, refund_amount, deduction, actor_id=reviewer.id, actor_type=actor_type
+                )
             await session.commit()
             settled = True
             return row
@@ -638,24 +674,119 @@ async def approve_return(session: AsyncSession, return_id: uuid.UUID, admin: Use
                     session,
                     row.id,
                     target_status="failed",
-                    reason=f"admin-approved refund failed before commit: {type(exc).__name__}: {str(exc)[:400]}",
+                    reason=f"approved refund failed before commit: {type(exc).__name__}: {str(exc)[:400]}",
                     adapter=adapter,
                 )
     finally:
         await close_adapter(adapter)
 
 
-async def reject_return(session: AsyncSession, return_id: uuid.UUID, admin: User, reason: str) -> AccountReturn:
-    row = await session.get(AccountReturn, return_id, with_for_update=True, populate_existing=True)
-    if row is None:
-        raise NotFound("درخواست مرجوعی")
-    if row.status != "pending_admin":
-        raise AppError("RETURN_NOT_PENDING", "این درخواست در انتظار بررسی مدیر نیست.", 409)
-    row.reviewed_by, row.reviewed_at = admin.id, utcnow()
+async def reject_return(
+    session: AsyncSession, return_id: uuid.UUID, reviewer: User, reason: str, *, store_id: uuid.UUID | None = None
+) -> AccountReturn:
+    row = await _awaiting_decision(session, return_id, store_id)
+    row.reviewed_by, row.reviewed_at = reviewer.id, utcnow()
     row.rejection_reason = reason[:500]
     row.status, row.restore_target_status, row.updated_at = "restoring", "rejected", utcnow()
+    audit.record(
+        session,
+        "account_return.rejected",
+        actor_id=reviewer.id,
+        actor_type="admin" if store_id is None else "reseller",
+        entity_type="account_return",
+        entity_id=row.id,
+        store_id=row.store_id,
+        data={"reason": reason[:400]},
+    )
     await session.commit()
-    return await _restore_or_queue(session, row.id, target_status="rejected", reason=f"درخواست توسط مدیر رد شد: {reason[:400]}")
+    return await _restore_or_queue(session, row.id, target_status="rejected", reason=f"درخواست رد شد: {reason[:400]}")
+
+
+async def retry_return(
+    session: AsyncSession, return_id: uuid.UUID, actor_id: uuid.UUID, *, store_id: uuid.UUID | None = None
+) -> AccountReturn:
+    """Queue the unfinished panel step again. No money moves here, so the platform admin may do it for any store."""
+    row = await session.get(AccountReturn, return_id, with_for_update=True)
+    if row is None or (store_id is not None and row.store_id != store_id):
+        raise NotFound("درخواست مرجوعی")
+    if row.status not in {"restore_failed", "refunding"}:
+        raise AppError("RETURN_NOT_RETRYABLE", "این درخواست در وضعیت قابل تلاش مجدد نیست.", 409)
+    event_name = events.ACCOUNT_RETURN_RESTORE if row.status == "restore_failed" else events.ACCOUNT_RETURN_FINALIZE
+    payload = (
+        {"account_return_id": row.id}
+        if event_name == events.ACCOUNT_RETURN_RESTORE
+        else {"account_return_id": row.id, "store_id": row.store_id, "vpn_account_id": row.vpn_account_id}
+    )
+    await events.emit(session, event_name, payload, dedup_key=f"admin-retry:{event_name}:{row.id}:{utcnow().timestamp()}")
+    audit.record(
+        session,
+        "account_return.retry_requested",
+        actor_id=actor_id,
+        actor_type="admin" if store_id is None else "reseller",
+        entity_type="account_return",
+        entity_id=row.id,
+        store_id=row.store_id,
+        data={"status": row.status},
+    )
+    return row
+
+
+async def list_returns(session: AsyncSession, *, status: str | None = None, store_id: uuid.UUID | None = None) -> list[dict]:
+    """The review queue: what waits or is unfinished (or one status), newest first. ``store_id`` None = every store."""
+    policy = await return_policy.configured_policy(session)
+    since = utcnow() - dt.timedelta(days=policy.window_days)
+    counts = (
+        select(
+            AccountReturn.user_id.label("user_id"),
+            AccountReturn.store_id.label("store_id"),
+            func.count(AccountReturn.id).label("returns_in_window"),
+        )
+        .where(AccountReturn.requested_at >= since, AccountReturn.status.in_(PENDING_STATES | {"refunded"}))
+        .group_by(AccountReturn.user_id, AccountReturn.store_id)
+        .subquery()
+    )
+    q = (
+        select(AccountReturn, Order, VpnAccount, User, Store, func.coalesce(counts.c.returns_in_window, 0))
+        .join(Order, Order.id == AccountReturn.order_id)
+        .join(VpnAccount, VpnAccount.id == AccountReturn.vpn_account_id)
+        .join(User, User.id == AccountReturn.user_id)
+        .join(Store, Store.id == AccountReturn.store_id)
+        .outerjoin(counts, (counts.c.user_id == AccountReturn.user_id) & (counts.c.store_id == AccountReturn.store_id))
+        .order_by(AccountReturn.requested_at.desc())
+        .limit(200)
+    )
+    q = q.where(AccountReturn.status == status) if status else q.where(AccountReturn.status.in_(PENDING_STATES - {"requested"}))
+    if store_id:
+        q = q.where(AccountReturn.store_id == store_id)
+    return [
+        {
+            "id": r.id,
+            "status": r.status,
+            "reason": r.reason,
+            "automatic": r.automatic,
+            "user_id": r.user_id,
+            "customer_name": u.display_name,
+            "store_id": r.store_id,
+            "store_name": store.name,
+            "reviewer": "admin" if store.kind == "main" else "reseller",
+            "account_id": a.id,
+            "username": a.username,
+            "order_id": o.id,
+            "order_number": o.number,
+            "gross_paid": o.total,
+            "refund_amount": r.amount,
+            "deducted_amount": r.deducted_amount,
+            "currency": o.currency,
+            "used_bytes": r.used_bytes,
+            "limit_bytes": r.limit_bytes,
+            "returns_in_window": int(count or 0),
+            "requested_at": r.requested_at,
+            "reviewed_at": r.reviewed_at,
+            "rejection_reason": r.rejection_reason,
+            "error": r.error,
+        }
+        for r, o, a, u, store, count in (await session.execute(q)).all()
+    ]
 
 
 async def restore_return(session: AsyncSession, return_id: uuid.UUID) -> AccountReturn:

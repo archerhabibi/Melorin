@@ -99,7 +99,7 @@ async def return_vpn_account(account_id: uuid.UUID, body: ReturnRequestIn, ctx: 
     row = await account_return.request_return(session, StoreScope.of(ctx), account_id, reason=body.reason, confirm=body.confirm)
     order = await session.get(Order, row.order_id)
     messages = {
-        "pending_admin": "درخواست شما در انتظار بررسی مدیر است؛ اکانت تا پایان بررسی غیرفعال می‌ماند.",
+        "pending_admin": "درخواست شما در انتظار بررسی فروشگاه است؛ اکانت تا پایان بررسی غیرفعال می‌ماند.",
         "refunding": "مبلغ به کیف پول برگشت داده شده و حذف نهایی اکانت در حال تکمیل است.",
         "refunded": "مرجوعی اکانت تکمیل شده است.",
         "failed": "مرجوعی انجام نشد و وضعیت قبلی اکانت بازیابی شد.",
@@ -127,7 +127,7 @@ async def get_return(return_id: uuid.UUID, ctx: StoreCtx, session: Session):
     row = await StoreScope.of(ctx).get(session, AccountReturn, return_id, "درخواست مرجوعی")
     order = await session.get(Order, row.order_id)
     messages = {
-        "pending_admin": "درخواست شما در انتظار بررسی مدیر است.",
+        "pending_admin": "درخواست شما در انتظار بررسی فروشگاه است.",
         "refunding": "مبلغ برگشت داده شده و حذف اکانت در حال تکمیل است.",
         "refunded": "مرجوعی تکمیل شد.",
         "failed": "مرجوعی انجام نشد و اکانت به وضعیت قبلی برگشت.",
