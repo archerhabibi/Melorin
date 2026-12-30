@@ -11,7 +11,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from melorin.core import audit, channel, integrations
+from melorin.core import audit, channel, integrations, store_team
 from melorin.core.channel import BotService, SessionClaims
 from melorin.core.context import client_ip
 from melorin.core.db import get_session
@@ -201,8 +201,15 @@ class StoreContext:
         return self.admin_session and self.user.is_super_admin
 
     @property
-    def is_owner(self) -> bool:
+    def is_primary(self) -> bool:
+        """The reseller account that holds the store and its balance."""
         return self.store.owner_user_id == self.user.id
+
+    @property
+    def is_owner(self) -> bool:
+        """One of the accounts that run the store: the primary one or an additional reseller account (``core/store_team``)."""
+        m = self.membership
+        return self.is_primary or bool(m and m.role == store_team.MANAGER and m.status == "active")
 
 
 async def main_store(session: AsyncSession) -> Store:
@@ -216,7 +223,7 @@ async def resolve_store_context(session: AsyncSession, store_id: uuid.UUID, user
     store = await session.get(Store, store_id)
     if not store:
         raise AppError("NOT_FOUND", "فروشگاه یافت نشد.", 404)
-    if store.status != "active" and not (admin_session and user.is_super_admin) and store.owner_user_id != user.id:
+    if store.status != "active" and not (admin_session and user.is_super_admin) and not await store_team.runs_store(session, store.id, user.id):
         raise AppError("STORE_SUSPENDED", "این فروشگاه موقتاً غیرفعال است.", 403)
     m = await session.scalar(select(StoreMembership).where(StoreMembership.store_id == store.id, StoreMembership.user_id == user.id))
     if m is None:
@@ -272,9 +279,27 @@ async def store_money_context(ctx: Annotated[StoreContext, Depends(owned_store_c
     return ctx
 
 
+def primary_account_only() -> AppError:
+    return AppError("STORE_PRIMARY_ONLY", "این کار فقط با حساب اصلی نماینده انجام می‌شود.", 403)
+
+
+async def primary_store_context(ctx: Annotated[StoreContext, Depends(owned_store_context)]) -> StoreContext:
+    if not (ctx.is_primary or ctx.is_admin):
+        raise primary_account_only()
+    return ctx
+
+
+async def primary_money_context(ctx: Annotated[StoreContext, Depends(store_money_context)]) -> StoreContext:
+    if not ctx.is_primary:
+        raise primary_account_only()
+    return ctx
+
+
 StoreCtx = Annotated[StoreContext, Depends(store_context)]
 OwnerCtx = Annotated[StoreContext, Depends(owned_store_context)]
 StoreMoneyCtx = Annotated[StoreContext, Depends(store_money_context)]
+PrimaryCtx = Annotated[StoreContext, Depends(primary_store_context)]
+PrimaryMoneyCtx = Annotated[StoreContext, Depends(primary_money_context)]
 
 
 def api_access(scope: str):

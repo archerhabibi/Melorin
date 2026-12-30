@@ -11,7 +11,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from melorin.core.invariants import require
-from melorin.core import audit
+from melorin.core import audit, store_team
 from melorin.core.brand import brand_or_product
 from melorin.core.channel import Channel
 from melorin.core.config import get_settings
@@ -74,7 +74,8 @@ async def issue_tokens(
     if user.is_super_admin and not chan.is_admin and not admin_access.may_shop_as_customer(chan.store_kind):
         # ... but only in the platform's own store: a reseller's customers never include the platform owner (domain/admin_access.py).
         raise AppError("ADMIN_USE_PANEL", "حساب مدیر فقط در فروشگاه اصلی به‌عنوان مشتری کار می‌کند.", 403)
-    chan.ensure_open_for(user)
+    if not (chan.store_id and await store_team.runs_store(session, chan.store_id, user.id)):
+        chan.ensure_open_for(user)
     family = family or uuid.uuid4()
     # The access token names its family, so ending the family (logout, theft, sign-out-everywhere, password change) ends the
     # access token too, not up to ``jwt_access_ttl_seconds`` later (audit R-03; checked per request in ``core.deps``).

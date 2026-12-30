@@ -36,6 +36,7 @@ async def profile(ctx: OwnerCtx, session: Session):
         "store_id": ctx.store.id,
         "store_name": ctx.store.name,
         "store_currency": ctx.store.currency,
+        "is_primary": ctx.is_primary,
         "debt_limit": p.debt_limit if p else 0,
         "sales_enabled": p.sales_enabled if p else False,
         "api_enabled": p.api_enabled if p else False,

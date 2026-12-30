@@ -5,7 +5,7 @@ import uuid
 from fastapi import APIRouter, Query
 from sqlalchemy import select
 
-from melorin.core.deps import Session, StoreMoneyCtx
+from melorin.core.deps import PrimaryMoneyCtx, Session, StoreMoneyCtx
 from melorin.core.errors import AppError, NotFound
 from melorin.kernel.models.payments import Payment
 from melorin.modules.payments import store_config, bank_sms, provisional, receipt_file, receipt_fingerprints, service as payments
@@ -41,7 +41,7 @@ async def get_payment_config(ctx: StoreMoneyCtx, session: Session):
 
 
 @router.put("/stores/{store_id}/reseller/payment-config/{provider}")
-async def put_payment_config(provider: str, body: PaymentConfigIn, ctx: StoreMoneyCtx, session: Session):
+async def put_payment_config(provider: str, body: PaymentConfigIn, ctx: PrimaryMoneyCtx, session: Session):
     await store_config.upsert(
         session,
         store_id=ctx.store.id,
@@ -130,7 +130,7 @@ async def reseller_bank_sms_overview(ctx: StoreMoneyCtx, session: Session, statu
 
 
 @router.put("/stores/{store_id}/reseller/bank-sms/source", response_model=BankSmsSourceSavedOut)
-async def reseller_bank_sms_save_source(body: BankSmsSourceIn, ctx: StoreMoneyCtx, session: Session):
+async def reseller_bank_sms_save_source(body: BankSmsSourceIn, ctx: PrimaryMoneyCtx, session: Session):
     src, token = await bank_sms.save_source(
         session, ctx.store, actor_id=ctx.user.id, actor_type="reseller", **body.model_dump(exclude_unset=True)
     )
@@ -138,7 +138,7 @@ async def reseller_bank_sms_save_source(body: BankSmsSourceIn, ctx: StoreMoneyCt
 
 
 @router.post("/stores/{store_id}/reseller/bank-sms/token", response_model=BankSmsTokenOut)
-async def reseller_bank_sms_rotate_token(ctx: StoreMoneyCtx, session: Session):
+async def reseller_bank_sms_rotate_token(ctx: PrimaryMoneyCtx, session: Session):
     return {"token": await bank_sms.rotate_token(session, ctx.store, actor_id=ctx.user.id, actor_type="reseller")}
 
 

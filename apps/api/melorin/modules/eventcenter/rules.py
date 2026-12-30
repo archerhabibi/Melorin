@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable
 from sqlalchemy import func, select
 
 from melorin.core.fmt import format_amount
-from melorin.core import events
+from melorin.core import events, store_team
 from melorin.domain import messaging_policy
 from melorin.domain.order_state import OrderStatus
 from melorin.kernel.models.orders import Order
@@ -190,17 +190,19 @@ async def _tell_store_owner(session, e: OutboxEvent, kind: str, store_id: uuid.U
     button = None
     if kind in _OWNER_MUST_DECIDE and store.bot_token_enc:  # without its own bot the callback would reach a bot that lacks it
         button = {"inline_keyboard": [[{"text": "💳 دیدن رسید و تصمیم", "callback_data": "mg:payments"}]]}
-    await events.emit_user_notice(
-        session,
-        store.owner_user_id,
-        store.id,
-        "payment",
-        title[:200],
-        body,
-        payload_dedup_key=f"owner-payment:{e.id}",
-        dedup_key=f"own:{e.id}",
-        reply_markup=button,
-    )
+    for user_id in await store_team.reseller_user_ids(session, store):  # every reseller account of the store may decide
+        suffix = "" if user_id == store.owner_user_id else f":{user_id}"
+        await events.emit_user_notice(
+            session,
+            user_id,
+            store.id,
+            "payment",
+            title[:200],
+            body,
+            payload_dedup_key=f"owner-payment:{e.id}{suffix}",
+            dedup_key=f"own:{e.id}{suffix}",
+            reply_markup=button,
+        )
 
 
 async def tap(session, e: OutboxEvent) -> int:

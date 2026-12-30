@@ -7,7 +7,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from melorin.core import audit, events, flags
+from melorin.core import audit, events, flags, store_team
 from melorin.core.db import utcnow
 from melorin.core.errors import AppError
 from melorin.core.invariants import require
@@ -1059,8 +1059,8 @@ async def _flag_paid_but_not_credited(session: AsyncSession, payment_id: uuid.UU
 
 
 async def can_review(session: AsyncSession, user: User, payment: Payment) -> bool:
-    """Admin, or the owner of the (reseller) store whose destination received the money."""
+    """Admin, or a reseller account of the store whose destination received the money."""
     if user.is_super_admin:
         return True
     store = await session.get(Store, payment.store_id)
-    return bool(store and store.kind == "reseller" and store.owner_user_id == user.id)
+    return bool(store and store.kind == "reseller" and await store_team.runs_store(session, store.id, user.id))

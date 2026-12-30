@@ -237,3 +237,22 @@ class ResellerReturnDecisionOut(BaseModel):
     refund_amount: int
     deducted_amount: int
     error: str | None
+
+
+class ResellerTeamAddIn(BaseModel):
+    account: str = Field(min_length=3, max_length=320)  # e-mail, Telegram numeric id or @username
+
+
+class ResellerTeamMemberOut(BaseModel):
+    user_id: uuid.UUID
+    name: str | None
+    email: str | None
+    telegram_id: str | None
+    telegram_username: str | None
+    primary: bool
+
+
+class ResellerTeamOut(BaseModel):
+    items: list[ResellerTeamMemberOut]
+    can_manage: bool
+    limit: int

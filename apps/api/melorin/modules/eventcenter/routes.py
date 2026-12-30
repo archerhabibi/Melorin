@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from melorin.core.deps import AdminUser, OwnerCtx, Session
+from melorin.core.deps import AdminUser, OwnerCtx, PrimaryCtx, Session
 from melorin.kernel.models.stores import Store
 from melorin.modules.eventcenter import service
 from melorin.modules.eventcenter.schemas import EventCenterIn
@@ -66,12 +66,12 @@ async def reseller_get(ctx: OwnerCtx, session: Session):
 
 
 @reseller_router.put("/stores/{store_id}/reseller/event-center")
-async def reseller_put(body: EventCenterIn, ctx: OwnerCtx, session: Session):
+async def reseller_put(body: EventCenterIn, ctx: PrimaryCtx, session: Session):
     return await _save(session, ctx.store, ctx.user.id, body)
 
 
 @reseller_router.delete("/stores/{store_id}/reseller/event-center")
-async def reseller_delete(ctx: OwnerCtx, session: Session):
+async def reseller_delete(ctx: PrimaryCtx, session: Session):
     removed = await service.remove(session, store=ctx.store, actor_id=ctx.user.id)
     await session.commit()
     return {"removed": removed}
@@ -88,5 +88,5 @@ async def reseller_check(ctx: OwnerCtx, session: Session):
 
 
 @reseller_router.post("/stores/{store_id}/reseller/event-center/provision")
-async def reseller_provision(ctx: OwnerCtx, session: Session):
+async def reseller_provision(ctx: PrimaryCtx, session: Session):
     return await service.provision_topics(session, store=ctx.store, actor_id=ctx.user.id)
