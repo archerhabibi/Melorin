@@ -174,6 +174,35 @@ async def _dm_text(session, kind: str, store_id: uuid.UUID | None, text: str) ->
     return f"[{store.name}] {text}" if messaging_policy.admin_route(kind).all_stores else None
 
 
+# Notices that wait for a decision: the owner's message carries the button that opens the waiting payments in the store bot.
+_OWNER_MUST_DECIDE = ("payment_receipt_review", "payment_grace_credited", "payment_sms_ambiguous")
+
+
+async def _tell_store_owner(session, e: OutboxEvent, kind: str, store_id: uuid.UUID | None, text: str) -> None:
+    """A customer's payment in a reseller store is that reseller's business alone. The DM the admin gets for the Main Store goes
+    to the store's owner, through the store's own bot."""
+    if messaging_policy.admin_route(kind).topic != topics.PAYMENTS:
+        return
+    store = await session.get(Store, store_id) if store_id else None
+    if store is None or store.kind != "reseller" or not store.owner_user_id:
+        return
+    title, _, body = text.partition("\n")
+    button = None
+    if kind in _OWNER_MUST_DECIDE and store.bot_token_enc:  # without its own bot the callback would reach a bot that lacks it
+        button = {"inline_keyboard": [[{"text": "💳 دیدن رسید و تصمیم", "callback_data": "mg:payments"}]]}
+    await events.emit_user_notice(
+        session,
+        store.owner_user_id,
+        store.id,
+        "payment",
+        title[:200],
+        body,
+        payload_dedup_key=f"owner-payment:{e.id}",
+        dedup_key=f"own:{e.id}",
+        reply_markup=button,
+    )
+
+
 async def tap(session, e: OutboxEvent) -> int:
     """Queue the Telegram deliveries for one processed outbox event. Never raises; returns how many group deliveries were queued.
 
@@ -195,6 +224,7 @@ async def tap(session, e: OutboxEvent) -> int:
                 dm = await _dm_text(session, kind, store_id, text)
                 if dm is not None:
                     await events.emit_admin_dm(session, kind, dm, store_id=store_id, dedup_key=f"adm:{e.id}")
+                await _tell_store_owner(session, e, kind, store_id, text)
             return queued
     except Exception:
         log.exception("event-center rule failed topic=%s event=%s", e.topic, e.id)
