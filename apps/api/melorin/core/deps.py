@@ -260,8 +260,21 @@ async def owned_store_context(ctx: Annotated[StoreContext, Depends(owner_store_c
     return ctx
 
 
+def store_money_owner_only() -> AppError:
+    """The money of a reseller store's customers - card-to-card, gateways, their wallets - is that reseller's business alone
+    (owner decision 2026-12-30). The platform admin reads the store's payment archive and nothing more."""
+    return AppError("STORE_MONEY_OWNER_ONLY", "پرداخت‌ها و کیف پول مشتریان فروشگاه نماینده فقط با خود نماینده است.", 403)
+
+
+async def store_money_context(ctx: Annotated[StoreContext, Depends(owned_store_context)]) -> StoreContext:
+    if not ctx.is_owner:
+        raise store_money_owner_only()
+    return ctx
+
+
 StoreCtx = Annotated[StoreContext, Depends(store_context)]
 OwnerCtx = Annotated[StoreContext, Depends(owned_store_context)]
+StoreMoneyCtx = Annotated[StoreContext, Depends(store_money_context)]
 
 
 def api_access(scope: str):

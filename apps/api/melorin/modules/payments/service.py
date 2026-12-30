@@ -424,7 +424,7 @@ async def mark_succeeded(session: AsyncSession, payment_id: uuid.UUID, *, actor_
     return p
 
 
-async def mark_failed(session: AsyncSession, payment_id: uuid.UUID, *, actor_id=None, reason=None) -> Payment:
+async def mark_failed(session: AsyncSession, payment_id: uuid.UUID, *, actor_id=None, actor_type=None, reason=None) -> Payment:
     p = await session.get(Payment, payment_id, with_for_update=True, populate_existing=True)
     if p is None:
         raise AppError("PAYMENT_NOT_FOUND", "پرداخت یافت نشد.", 404)
@@ -439,9 +439,10 @@ async def mark_failed(session: AsyncSession, payment_id: uuid.UUID, *, actor_id=
         session,
         "payment.failed",
         actor_id=actor_id,
-        actor_type="admin" if actor_id else "system",
+        actor_type=actor_type or ("admin" if actor_id else "system"),
         entity_type="payment",
         entity_id=p.id,
+        store_id=p.store_id,
         data={"reason": reason},
     )
     await events.emit(session, events.PAYMENT_FAILED, {"payment_id": p.id, "store_id": p.store_id})
@@ -564,7 +565,13 @@ async def _record_refund_failure(session: AsyncSession, payment_id: uuid.UUID, l
 
 
 async def finalize_refund(
-    session: AsyncSession, payment_id: uuid.UUID, *, actor_id=None, reason: str | None = None, raw: dict | None = None
+    session: AsyncSession,
+    payment_id: uuid.UUID,
+    *,
+    actor_id=None,
+    actor_type: str = "admin",
+    reason: str | None = None,
+    raw: dict | None = None,
 ) -> Payment:
     """Phase 3 (short transaction): the gateway outcome is recorded on the operation, so reverse the ledger exactly once
     (idempotency key), mark the payment REFUNDED and close the operation. Safe to call again after a crash."""
@@ -585,7 +592,7 @@ async def finalize_refund(
                 session,
                 "payment.refund_needs_review",
                 actor_id=actor_id or op.requested_by,
-                actor_type="admin",
+                actor_type=actor_type,
                 entity_type="payment",
                 entity_id=p.id,
                 store_id=p.store_id,
@@ -607,7 +614,7 @@ async def finalize_refund(
             session,
             "payment.refunded",
             actor_id=actor_id or op.requested_by,
-            actor_type="admin",
+            actor_type=actor_type,
             entity_type="payment",
             entity_id=p.id,
             store_id=p.store_id,
@@ -620,7 +627,9 @@ async def finalize_refund(
     return p
 
 
-async def refund_payment(session: AsyncSession, payment_id: uuid.UUID, *, actor_id, reason: str | None = None) -> Payment:
+async def refund_payment(
+    session: AsyncSession, payment_id: uuid.UUID, *, actor_id, actor_type: str = "admin", reason: str | None = None
+) -> Payment:
     """Refund the external payment, then reverse its wallet credit once (durable, three short transactions).
 
     1. claim: lock the payment, create/reclaim the RefundOperation with a lease, commit;
@@ -655,7 +664,7 @@ async def refund_payment(session: AsyncSession, payment_id: uuid.UUID, *, actor_
         raw = result.raw
     else:
         raw = None
-    return await finalize_refund(session, payment_id, actor_id=actor_id, reason=reason, raw=raw)
+    return await finalize_refund(session, payment_id, actor_id=actor_id, actor_type=actor_type, reason=reason, raw=raw)
 
 
 async def recover_refunds(session: AsyncSession, *, limit: int = 50) -> dict:
@@ -873,6 +882,7 @@ async def reconcile_unknown_create(
     *,
     action: str,
     actor_id: uuid.UUID,
+    actor_type: str = "admin",
     external_ref: str | None = None,
     reason: str | None = None,
 ) -> Payment:
@@ -915,7 +925,7 @@ async def reconcile_unknown_create(
         session,
         "payment.create_reconciled",
         actor_id=actor_id,
-        actor_type="admin",
+        actor_type=actor_type,
         entity_type="payment",
         entity_id=p.id,
         store_id=p.store_id,
@@ -923,7 +933,7 @@ async def reconcile_unknown_create(
     )
     await session.commit()
     if action == "abandon":
-        return await mark_failed(session, p.id, actor_id=actor_id, reason=reason or "ایجاد پرداخت در درگاه تأیید نشد.")
+        return await mark_failed(session, p.id, actor_id=actor_id, actor_type=actor_type, reason=reason or "ایجاد پرداخت در درگاه تأیید نشد.")
     return p
 
 
@@ -1038,7 +1048,7 @@ async def _flag_paid_but_not_credited(session: AsyncSession, payment_id: uuid.UU
         session,
         "payment_paid_not_credited",
         f"⚠️ پرداخت در درگاه تأیید شد اما در سیستم «{'ناموفق' if p.status == P.FAILED else 'لغوشده'}» ثبت شده و اعتباری داده نشد.\n"
-        f"مبلغ: {p.amount:,}\nشناسه: {p.id}\nبررسی دستی لازم است (تأیید ادمین یا استرداد).",
+        f"مبلغ: {p.amount:,}\nشناسه: {p.id}\nبررسی دستی لازم است.",
         store_id=p.store_id,
         dedup_key=f"payment-paid-not-credited:{p.id}",
     )

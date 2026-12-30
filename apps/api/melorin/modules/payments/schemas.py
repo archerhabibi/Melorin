@@ -230,6 +230,23 @@ class ReceiptDupSettingsOut(BaseModel):
     policy: ReceiptDupPolicy
 
 
+class PaymentRefundIn(BaseModel):
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class PaymentArchiveOut(BaseModel):
+    """One line of a store's read-only payment record."""
+
+    id: uuid.UUID
+    amount: int
+    currency: str
+    provider: str
+    status: str
+    has_receipt: bool
+    created_at: dt.datetime
+    reviewed_at: dt.datetime | None = None
+
+
 class PaymentCreateReconcileIn(BaseModel):
     action: Literal["bind", "abandon"]
     external_ref: str | None = Field(default=None, max_length=200)

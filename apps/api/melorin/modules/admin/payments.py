@@ -5,7 +5,7 @@ import uuid
 from fastapi import APIRouter, Query
 from sqlalchemy import select
 from melorin.core import audit
-from melorin.core.deps import AdminUser, Session, main_store
+from melorin.core.deps import AdminUser, Session, main_store, store_money_owner_only
 from melorin.core.errors import NotFound
 from melorin.kernel.models.stores import Store
 from melorin.modules.payments import store_config, bank_sms, provisional, receipt_file, receipt_fingerprints, service as payment_service
@@ -20,6 +20,7 @@ from melorin.modules.payments.schemas import (
     BankSmsTokenOut,
     GraceResolveIn,
     GraceSettingsIn,
+    PaymentArchiveOut,
     PaymentCreateReconcileIn,
     ReceiptDupSettingsIn,
     ReceiptDupSettingsOut,
@@ -84,9 +85,27 @@ async def patch_payment_destination(provider: str, body: PaymentConfigPatchIn, a
 
 
 # ----- Payments, orders, manual recovery -----
+# Only the Main Store's money is the admin's: a reseller store's payments are decided by that reseller, in his own panel and bot.
+async def _platform_store(session, store_id: uuid.UUID) -> Store:
+    store = await session.get(Store, store_id)
+    if not store:
+        raise NotFound("فروشگاه")
+    if store.kind != "main":
+        raise store_money_owner_only()
+    return store
+
+
+async def _platform_payment(session, payment_id: uuid.UUID) -> Payment:
+    p = await session.get(Payment, payment_id)
+    if not p:
+        raise NotFound("پرداخت")
+    await _platform_store(session, p.store_id)
+    return p
+
 @router.get("/payments", response_model=list[dict])
 async def payments(_: AdminUser, session: Session, status: str | None = Query(default=None)):
-    q = select(Payment).order_by(Payment.created_at.desc()).limit(200)
+    store = await main_store(session)
+    q = select(Payment).where(Payment.store_id == store.id).order_by(Payment.created_at.desc()).limit(200)
     if status:
         q = q.where(Payment.status == status)
     return [
@@ -110,14 +129,13 @@ async def payments(_: AdminUser, session: Session, status: str | None = Query(de
 @router.get("/payments/{payment_id}/receipt")
 async def payment_receipt(payment_id: uuid.UUID, admin: AdminUser, session: Session):
     """Admin-only receipt download. Files stay private; every view is audited."""
-    return await receipt_file.response(session, await session.get(Payment, payment_id), actor_id=admin.id, actor_type="admin")
+    return await receipt_file.response(session, await _platform_payment(session, payment_id), actor_id=admin.id, actor_type="admin")
 
 
 @router.get("/payments/{payment_id}/receipt-duplicates")
 async def payment_receipt_duplicates(payment_id: uuid.UUID, _: AdminUser, session: Session):
     """Every other payment (any store) whose receipt picture has the same fingerprint, with how it matched."""
-    if not await session.get(Payment, payment_id):
-        raise NotFound("پرداخت")
+    await _platform_payment(session, payment_id)
     matches = await receipt_fingerprints.matches_for_payment(session, payment_id)
     return {
         "payment_id": payment_id,
@@ -127,9 +145,7 @@ async def payment_receipt_duplicates(payment_id: uuid.UUID, _: AdminUser, sessio
 
 @router.post("/payments/{payment_id}/review")
 async def review_payment(payment_id: uuid.UUID, body: ReviewPayment, admin: AdminUser, session: Session):
-    p = await session.get(Payment, payment_id)
-    if not p:
-        raise NotFound("پرداخت")
+    p = await _platform_payment(session, payment_id)
     if provisional.state(p):  # a provisional credit: confirm keeps it, reject reverses it through the ledger
         await provisional.resolve(session, p.store_id, p.id, approve=body.approve, actor_id=admin.id, actor_type="admin", note=body.reason)
         await session.refresh(p)
@@ -154,6 +170,7 @@ async def review_payment(payment_id: uuid.UUID, body: ReviewPayment, admin: Admi
 @router.post("/payments/{payment_id}/reconcile-create")
 async def reconcile_payment_create(payment_id: uuid.UUID, body: PaymentCreateReconcileIn, admin: AdminUser, session: Session):
     """Resolve a payment whose gateway create outcome is unknown (timeout/lost response)."""
+    await _platform_payment(session, payment_id)
     p = await payment_service.reconcile_unknown_create(
         session, payment_id, action=body.action, actor_id=admin.id, external_ref=body.external_ref, reason=body.reason
     )
@@ -162,21 +179,15 @@ async def reconcile_payment_create(payment_id: uuid.UUID, body: PaymentCreateRec
 
 @router.post("/payments/{payment_id}/refund")
 async def refund_payment(payment_id: uuid.UUID, body: OrderAction, admin: AdminUser, session: Session):
+    await _platform_payment(session, payment_id)
     p = await payment_service.refund_payment(session, payment_id, actor_id=admin.id, reason=body.reason)
     return {"ok": True, "status": p.status, "payment_id": p.id}
 
 
 # ----- Card-to-card auto verification (bank SMS) -----
-async def _store(session, store_id: uuid.UUID) -> Store:
-    store = await session.get(Store, store_id)
-    if not store:
-        raise NotFound("فروشگاه")
-    return store
-
-
 @router.get("/stores/{store_id}/bank-sms", response_model=BankSmsOverviewOut)
 async def bank_sms_overview(store_id: uuid.UUID, _: AdminUser, session: Session, status: str | None = Query(default=None)):
-    store = await _store(session, store_id)
+    store = await _platform_store(session, store_id)
     src = await bank_sms.get_source(session, store.id)
     return {
         "source": bank_sms.source_out(src, store_id=store.id),
@@ -186,32 +197,32 @@ async def bank_sms_overview(store_id: uuid.UUID, _: AdminUser, session: Session,
 
 @router.put("/stores/{store_id}/bank-sms/source", response_model=BankSmsSourceSavedOut)
 async def bank_sms_save_source(store_id: uuid.UUID, body: BankSmsSourceIn, admin: AdminUser, session: Session):
-    store = await _store(session, store_id)
+    store = await _platform_store(session, store_id)
     src, token = await bank_sms.save_source(session, store, actor_id=admin.id, actor_type="admin", **body.model_dump(exclude_unset=True))
     return {"source": bank_sms.source_out(src), "token": token}
 
 
 @router.post("/stores/{store_id}/bank-sms/token", response_model=BankSmsTokenOut)
 async def bank_sms_rotate_token(store_id: uuid.UUID, admin: AdminUser, session: Session):
-    store = await _store(session, store_id)
+    store = await _platform_store(session, store_id)
     return {"token": await bank_sms.rotate_token(session, store, actor_id=admin.id, actor_type="admin")}
 
 
 @router.post("/stores/{store_id}/bank-sms/reconcile", response_model=BankSmsReconcileOut)
 async def bank_sms_reconcile(store_id: uuid.UUID, _: AdminUser, session: Session):
-    return await bank_sms.reconcile_store(session, await _store(session, store_id))
+    return await bank_sms.reconcile_store(session, await _platform_store(session, store_id))
 
 
 @router.post("/stores/{store_id}/bank-sms/{sms_id}/link", response_model=BankSmsMessageOut)
 async def bank_sms_link(store_id: uuid.UUID, sms_id: uuid.UUID, body: BankSmsLinkIn, admin: AdminUser, session: Session):
-    store = await _store(session, store_id)
+    store = await _platform_store(session, store_id)
     m = await bank_sms.manual_link(session, store, sms_id, body.payment_id, actor_id=admin.id, actor_type="admin")
     return bank_sms.message_out(m)
 
 
 @router.post("/stores/{store_id}/bank-sms/{sms_id}/ignore", response_model=BankSmsMessageOut)
 async def bank_sms_ignore(store_id: uuid.UUID, sms_id: uuid.UUID, body: BankSmsIgnoreIn, admin: AdminUser, session: Session):
-    store = await _store(session, store_id)
+    store = await _platform_store(session, store_id)
     m = await bank_sms.set_ignored(session, store, sms_id, ignored=body.ignored, actor_id=admin.id, actor_type="admin")
     return bank_sms.message_out(m)
 
@@ -219,19 +230,19 @@ async def bank_sms_ignore(store_id: uuid.UUID, sms_id: uuid.UUID, body: BankSmsI
 # ----- Time-boxed manual review (provisional approval after N minutes) -----
 @router.get("/stores/{store_id}/receipt-review")
 async def receipt_review_queue(store_id: uuid.UUID, _: AdminUser, session: Session):
-    store = await _store(session, store_id)
+    store = await _platform_store(session, store_id)
     return await provisional.queue(session, store.id)
 
 
 @router.put("/stores/{store_id}/receipt-review/settings")
 async def receipt_review_settings(store_id: uuid.UUID, body: GraceSettingsIn, admin: AdminUser, session: Session):
-    store = await _store(session, store_id)
+    store = await _platform_store(session, store_id)
     return await provisional.save_config(session, store, body.model_dump(exclude_unset=True), actor_id=admin.id, actor_type="admin")
 
 
 @router.post("/stores/{store_id}/receipt-review/{payment_id}")
 async def receipt_review_resolve(store_id: uuid.UUID, payment_id: uuid.UUID, body: GraceResolveIn, admin: AdminUser, session: Session):
-    store = await _store(session, store_id)
+    store = await _platform_store(session, store_id)
     p = await provisional.resolve(
         session, store.id, payment_id, approve=body.approve, actor_id=admin.id, actor_type="admin", note=body.note
     )
@@ -241,11 +252,32 @@ async def receipt_review_resolve(store_id: uuid.UUID, payment_id: uuid.UUID, bod
 # ----- Duplicate receipt pictures -----
 @router.get("/stores/{store_id}/receipt-duplicates/settings", response_model=ReceiptDupSettingsOut)
 async def receipt_dup_settings(store_id: uuid.UUID, _: AdminUser, session: Session):
-    store = await _store(session, store_id)
+    store = await _platform_store(session, store_id)
     return {"policy": await receipt_fingerprints.get_policy(session, store.id)}
 
 
 @router.put("/stores/{store_id}/receipt-duplicates/settings", response_model=ReceiptDupSettingsOut)
 async def receipt_dup_save_settings(store_id: uuid.UUID, body: ReceiptDupSettingsIn, admin: AdminUser, session: Session):
-    store = await _store(session, store_id)
+    store = await _platform_store(session, store_id)
     return await receipt_fingerprints.save_policy(session, store, body.policy, actor_id=admin.id, actor_type="admin")
+
+
+# ----- A store's payment archive: a record kept with the store's information, nothing to decide -----
+@router.get("/stores/{store_id}/payment-archive", response_model=list[PaymentArchiveOut])
+async def store_payment_archive(store_id: uuid.UUID, _: AdminUser, session: Session):
+    if not await session.get(Store, store_id):
+        raise NotFound("فروشگاه")
+    q = select(Payment).where(Payment.store_id == store_id).order_by(Payment.created_at.desc()).limit(200)
+    return [
+        {
+            "id": p.id,
+            "amount": p.amount,
+            "currency": p.currency,
+            "provider": p.provider,
+            "status": p.status,
+            "has_receipt": bool(p.receipt_file_id),
+            "created_at": p.created_at,
+            "reviewed_at": p.reviewed_at,
+        }
+        for p in (await session.scalars(q)).all()
+    ]

@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from sqlalchemy import select
 
 from melorin.core import admin_telegram
-from melorin.core.deps import OwnerCtx, Session
+from melorin.core.deps import OwnerCtx, Session, StoreMoneyCtx
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.stores import StoreMembership
 from melorin.modules.reseller.schemas import (
@@ -57,5 +57,5 @@ async def adjust_customer_wallet_core(
 
 
 @router.post("/stores/{store_id}/reseller/customers/{customer_id}/wallet")
-async def adjust_customer_wallet(customer_id: uuid.UUID, body: CustomerWalletAdjustment, ctx: OwnerCtx, session: Session):
+async def adjust_customer_wallet(customer_id: uuid.UUID, body: CustomerWalletAdjustment, ctx: StoreMoneyCtx, session: Session):
     return await adjust_customer_wallet_core(session, ctx, customer_id, body)
