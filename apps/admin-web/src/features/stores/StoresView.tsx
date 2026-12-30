@@ -22,6 +22,7 @@ import {
 } from '../../shared/kit.tsx';
 import { Badge } from '../../shared/ui.tsx';
 import StoreLogoCard from './StoreLogoCard.tsx';
+import StorePaymentArchive from './StorePaymentArchive.tsx';
 import {
   Avatar,
   Cell2,
@@ -298,6 +299,7 @@ export default function StoresView({ api, toast }: { api?: Json; toast?: Toast }
           parent={storeMap[sel.parent_store_id]}
           onClose={() => setSelId(null)}
           onRename={sel.kind === 'main' ? renameMain : undefined}
+          archive={sel.kind === 'reseller' ? <StorePaymentArchive key={sel.id} api={api} storeId={sel.id} /> : undefined}
           logoCard={sel.kind === 'main' ? <StoreLogoCard call={call} name={sel.name} toast={toast} /> : undefined}
         />
       )}
@@ -353,6 +355,7 @@ function StoreDrawer({
   onClose,
   onRename,
   logoCard,
+  archive,
 }: {
   s?: Json;
   owner?: Json;
@@ -360,6 +363,7 @@ function StoreDrawer({
   onClose?: Json;
   onRename?: (name: string) => Promise<boolean>;
   logoCard?: ReactNode;
+  archive?: ReactNode;
 }) {
   return (
     <Drawer
@@ -391,6 +395,7 @@ function StoreDrawer({
           { label: 'شناسه فروشگاه', value: s.id, ltr: true, copy: true },
         ]}
       />
+      {archive}
     </Drawer>
   );
 }
