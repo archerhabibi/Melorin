@@ -102,6 +102,7 @@ async def _platform_payment(session, payment_id: uuid.UUID) -> Payment:
     await _platform_store(session, p.store_id)
     return p
 
+
 @router.get("/payments", response_model=list[dict])
 async def payments(_: AdminUser, session: Session, status: str | None = Query(default=None)):
     store = await main_store(session)

@@ -3321,6 +3321,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/stores/{store_id}/payment-archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Store Payment Archive */
+        get: operations["store_payment_archive_api_v1_admin_stores__store_id__payment_archive_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/stores/{store_id}/receipt-duplicates/settings": {
         parameters: {
             query?: never;
@@ -6926,6 +6943,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stores/{store_id}/reseller/payments/{payment_id}/receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Store Payment Receipt
+         * @description The receipt picture of a payment of THIS store: the reseller looks at it before approving or rejecting.
+         */
+        get: operations["store_payment_receipt_api_v1_stores__store_id__reseller_payments__payment_id__receipt_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stores/{store_id}/reseller/payments/{payment_id}/receipt-duplicates": {
         parameters: {
             query?: never;
@@ -6940,6 +6977,46 @@ export interface paths {
         get: operations["reseller_payment_receipt_duplicates_api_v1_stores__store_id__reseller_payments__payment_id__receipt_duplicates_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stores/{store_id}/reseller/payments/{payment_id}/reconcile-create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reconcile Store Payment Create
+         * @description Resolve a gateway payment of this store whose create outcome is unknown (timeout/lost response).
+         */
+        post: operations["reconcile_store_payment_create_api_v1_stores__store_id__reseller_payments__payment_id__reconcile_create_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stores/{store_id}/reseller/payments/{payment_id}/refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refund Store Payment
+         * @description Send a gateway payment of this store back to the customer and reverse its wallet credit.
+         */
+        post: operations["refund_store_payment_api_v1_stores__store_id__reseller_payments__payment_id__refund_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10343,6 +10420,34 @@ export interface components {
             totp_code?: string | null;
         };
         /**
+         * PaymentArchiveOut
+         * @description One line of a store's read-only payment record.
+         */
+        PaymentArchiveOut: {
+            /** Amount */
+            amount: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string;
+            /** Has Receipt */
+            has_receipt: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Provider */
+            provider: string;
+            /** Reviewed At */
+            reviewed_at?: string | null;
+            /** Status */
+            status: string;
+        };
+        /**
          * PaymentConfigIn
          * @description Replace one payment destination (PUT). Validated per provider (``payments.store_config``).
          */
@@ -10467,6 +10572,11 @@ export interface components {
              * Format: uuid
              */
             user_id: string;
+        };
+        /** PaymentRefundIn */
+        PaymentRefundIn: {
+            /** Reason */
+            reason?: string | null;
         };
         /** PaymentReview */
         PaymentReview: {
@@ -18633,6 +18743,37 @@ export interface operations {
             };
         };
     };
+    store_payment_archive_api_v1_admin_stores__store_id__payment_archive_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentArchiveOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     receipt_dup_settings_api_v1_admin_stores__store_id__receipt_duplicates_settings_get: {
         parameters: {
             query?: never;
@@ -25596,6 +25737,38 @@ export interface operations {
             };
         };
     };
+    store_payment_receipt_api_v1_stores__store_id__reseller_payments__payment_id__receipt_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: string;
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     reseller_payment_receipt_duplicates_api_v1_stores__store_id__reseller_payments__payment_id__receipt_duplicates_get: {
         parameters: {
             query?: never;
@@ -25607,6 +25780,78 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reconcile_store_payment_create_api_v1_stores__store_id__reseller_payments__payment_id__reconcile_create_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: string;
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentCreateReconcileIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refund_store_payment_api_v1_stores__store_id__reseller_payments__payment_id__refund_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: string;
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentRefundIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

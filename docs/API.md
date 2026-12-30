@@ -35,7 +35,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 
 <!-- BEGIN GENERATED ROUTES (scripts/gen_docs.py) -->
 
-### `admin` (214)
+### `admin` (215)
 
 | Method | Path | Operation |
 |---|---|---|
@@ -218,6 +218,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | POST | `/api/v1/admin/stores/{store_id}/bank-sms/token` | Bank Sms Rotate Token |
 | POST | `/api/v1/admin/stores/{store_id}/bank-sms/{sms_id}/ignore` | Bank Sms Ignore |
 | POST | `/api/v1/admin/stores/{store_id}/bank-sms/{sms_id}/link` | Bank Sms Link |
+| GET | `/api/v1/admin/stores/{store_id}/payment-archive` | Store Payment Archive |
 | GET | `/api/v1/admin/stores/{store_id}/receipt-duplicates/settings` | Receipt Dup Settings |
 | PUT | `/api/v1/admin/stores/{store_id}/receipt-duplicates/settings` | Receipt Dup Save Settings |
 | GET | `/api/v1/admin/stores/{store_id}/receipt-review` | Receipt Review Queue |
@@ -486,7 +487,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | GET | `/api/v1/reports/payments` | Payment Totals |
 | GET | `/api/v1/reports/stores/{store_id}/sales` | Store Sales |
 
-### `reseller` (69)
+### `reseller` (72)
 
 | Method | Path | Operation |
 |---|---|---|
@@ -536,7 +537,10 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | GET | `/api/v1/stores/{store_id}/reseller/payment-config` | Get Payment Config |
 | PUT | `/api/v1/stores/{store_id}/reseller/payment-config/{provider}` | Put Payment Config |
 | GET | `/api/v1/stores/{store_id}/reseller/payments` | Store Payments |
+| GET | `/api/v1/stores/{store_id}/reseller/payments/{payment_id}/receipt` | Store Payment Receipt |
 | GET | `/api/v1/stores/{store_id}/reseller/payments/{payment_id}/receipt-duplicates` | Reseller Payment Receipt Duplicates |
+| POST | `/api/v1/stores/{store_id}/reseller/payments/{payment_id}/reconcile-create` | Reconcile Store Payment Create |
+| POST | `/api/v1/stores/{store_id}/reseller/payments/{payment_id}/refund` | Refund Store Payment |
 | POST | `/api/v1/stores/{store_id}/reseller/payments/{payment_id}/review` | Review Store Payment |
 | GET | `/api/v1/stores/{store_id}/reseller/prices` | Reseller Prices |
 | POST | `/api/v1/stores/{store_id}/reseller/prices/batch` | Set Reseller Prices Batch |

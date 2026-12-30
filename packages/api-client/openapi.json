@@ -7126,6 +7126,64 @@
         "title": "PasswordLogin",
         "type": "object"
       },
+      "PaymentArchiveOut": {
+        "description": "One line of a store's read-only payment record.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "has_receipt": {
+            "title": "Has Receipt",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "amount",
+          "currency",
+          "provider",
+          "status",
+          "has_receipt",
+          "created_at"
+        ],
+        "title": "PaymentArchiveOut",
+        "type": "object"
+      },
       "PaymentConfigIn": {
         "description": "Replace one payment destination (PUT). Validated per provider (``payments.store_config``).",
         "properties": {
@@ -7407,6 +7465,24 @@
           "created_at"
         ],
         "title": "PaymentOut",
+        "type": "object"
+      },
+      "PaymentRefundIn": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "PaymentRefundIn",
         "type": "object"
       },
       "PaymentReview": {
@@ -22926,6 +23002,58 @@
         ]
       }
     },
+    "/api/v1/admin/stores/{store_id}/payment-archive": {
+      "get": {
+        "operationId": "store_payment_archive_api_v1_admin_stores__store_id__payment_archive_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PaymentArchiveOut"
+                  },
+                  "title": "Response Store Payment Archive Api V1 Admin Stores  Store Id  Payment Archive Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Store Payment Archive",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/stores/{store_id}/receipt-duplicates/settings": {
       "get": {
         "operationId": "receipt_dup_settings_api_v1_admin_stores__store_id__receipt_duplicates_settings_get",
@@ -34171,6 +34299,63 @@
         ]
       }
     },
+    "/api/v1/stores/{store_id}/reseller/payments/{payment_id}/receipt": {
+      "get": {
+        "description": "The receipt picture of a payment of THIS store: the reseller looks at it before approving or rejecting.",
+        "operationId": "store_payment_receipt_api_v1_stores__store_id__reseller_payments__payment_id__receipt_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Store Payment Receipt",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
     "/api/v1/stores/{store_id}/reseller/payments/{payment_id}/receipt-duplicates": {
       "get": {
         "description": "Own-store payments that share this picture; payments of other stores are only counted, never named.",
@@ -34223,6 +34408,140 @@
           }
         ],
         "summary": "Reseller Payment Receipt Duplicates",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/payments/{payment_id}/reconcile-create": {
+      "post": {
+        "description": "Resolve a gateway payment of this store whose create outcome is unknown (timeout/lost response).",
+        "operationId": "reconcile_store_payment_create_api_v1_stores__store_id__reseller_payments__payment_id__reconcile_create_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentCreateReconcileIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reconcile Store Payment Create",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/payments/{payment_id}/refund": {
+      "post": {
+        "description": "Send a gateway payment of this store back to the customer and reverse its wallet credit.",
+        "operationId": "refund_store_payment_api_v1_stores__store_id__reseller_payments__payment_id__refund_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentRefundIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Refund Store Payment",
         "tags": [
           "reseller"
         ]

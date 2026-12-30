@@ -4,11 +4,21 @@ import { ErrorBar, useRows } from '../../shared/kit.tsx';
 import { PAGE_SIZE, money, useCall } from '../../shared/dataKit.tsx';
 import { Badge, dt } from '../../shared/ui.tsx';
 import { PROVIDERS } from '../payments/paymentsShared.tsx';
-import type { Json } from '../../shared/types.ts';
+import type { ViewApi } from '../../shared/types.ts';
 
-export default function StorePaymentArchive({ api, storeId }: { api?: Json; storeId: string }) {
+interface ArchivedPayment {
+  id: string;
+  amount: number | string;
+  currency: string;
+  provider: string;
+  status: string;
+  has_receipt: boolean;
+  created_at: string;
+}
+
+export default function StorePaymentArchive({ api, storeId }: { api: ViewApi; storeId: string }) {
   const call = useCall(api);
-  const { rows, failed, load } = useRows(call, `/api/v1/admin/stores/${storeId}/payment-archive`);
+  const { rows, failed, load } = useRows<ArchivedPayment>(call, `/api/v1/admin/stores/${storeId}/payment-archive`);
   return (
     <details className="card p-4">
       <summary className="cursor-pointer text-sm font-bold">آرشیو پرداخت‌های مشتریان</summary>
@@ -22,7 +32,7 @@ export default function StorePaymentArchive({ api, storeId }: { api?: Json; stor
         <p className="mt-3 text-xs text-[var(--mu)]">پرداختی ثبت نشده است.</p>
       ) : (
         <ul className="mt-3 divide-y divide-[var(--ln)]">
-          {rows.slice(0, PAGE_SIZE).map((p: Json) => (
+          {rows.slice(0, PAGE_SIZE).map((p) => (
             <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[13px]">
               <span>
                 <b className="num">{money(p.amount, p.currency)}</b>

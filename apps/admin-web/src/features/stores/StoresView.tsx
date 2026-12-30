@@ -299,7 +299,9 @@ export default function StoresView({ api, toast }: { api?: Json; toast?: Toast }
           parent={storeMap[sel.parent_store_id]}
           onClose={() => setSelId(null)}
           onRename={sel.kind === 'main' ? renameMain : undefined}
-          archive={sel.kind === 'reseller' ? <StorePaymentArchive key={sel.id} api={api} storeId={sel.id} /> : undefined}
+          archive={
+            sel.kind === 'reseller' ? <StorePaymentArchive key={sel.id} api={api} storeId={sel.id} /> : undefined
+          }
           logoCard={sel.kind === 'main' ? <StoreLogoCard call={call} name={sel.name} toast={toast} /> : undefined}
         />
       )}

@@ -933,7 +933,9 @@ async def reconcile_unknown_create(
     )
     await session.commit()
     if action == "abandon":
-        return await mark_failed(session, p.id, actor_id=actor_id, actor_type=actor_type, reason=reason or "ایجاد پرداخت در درگاه تأیید نشد.")
+        return await mark_failed(
+            session, p.id, actor_id=actor_id, actor_type=actor_type, reason=reason or "ایجاد پرداخت در درگاه تأیید نشد."
+        )
     return p
 
 

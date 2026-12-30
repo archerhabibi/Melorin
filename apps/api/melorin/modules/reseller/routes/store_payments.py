@@ -194,7 +194,7 @@ async def reseller_receipt_dup_save_settings(body: ReceiptDupSettingsIn, ctx: St
 @router.get("/stores/{store_id}/reseller/payments/{payment_id}/receipt-duplicates")
 async def reseller_payment_receipt_duplicates(payment_id: uuid.UUID, ctx: StoreMoneyCtx, session: Session):
     """Own-store payments that share this picture; payments of other stores are only counted, never named."""
-    p = await _own_payment(session, ctx.store.id, payment_id)
+    await _own_payment(session, ctx.store.id, payment_id)
     matches = await receipt_fingerprints.matches_for_payment(session, payment_id)
     return {
         "payment_id": payment_id,
