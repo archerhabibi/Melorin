@@ -212,7 +212,8 @@ async def _apply_panel_side(session, st: Store, *, suspended: bool, actor_id) ->
 
 
 async def _ensure_bot_free(session, store: Store, bot_key: str, username: str | None) -> None:
-    """The bot must not belong to another store, binding or pending application."""
+    """The bot must not be the main bot, nor belong to another store, binding or pending application."""
+    await identity.ensure_not_main_bot(session, bot_key)
     taken = await session.scalar(
         select(BotStoreBinding.id).where(BotStoreBinding.bot_key == bot_key, BotStoreBinding.store_id != store.id)
     ) or await session.scalar(

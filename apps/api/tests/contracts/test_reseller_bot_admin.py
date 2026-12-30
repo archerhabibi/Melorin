@@ -178,6 +178,23 @@ async def test_set_bot_token_rejects_bad_format_unreachable_telegram_and_a_bot_u
     await r.set_bot_token(a.id, r.BotTokenIn(token=TOKEN), ADMIN, session)  # re-saving a store's own bot is fine
 
 
+async def test_the_main_stores_bot_cannot_be_given_to_a_reseller(session, monkeypatch):
+    st = await make_store(session)
+    monkeypatch.setattr(identity, "get_settings", lambda: types.SimpleNamespace(main_bot_token=OTHER))
+
+    async def reachable(token, **_):
+        return "platform_bot"
+
+    monkeypatch.setattr(identity, "verify_bot", reachable)
+    with pytest.raises(AppError) as err:
+        await r.set_bot_token(st.id, r.BotTokenIn(token=OTHER), ADMIN, session)
+    assert err.value.code == "BOT_TAKEN"
+    with pytest.raises(AppError) as err:
+        await identity.ensure_identity_free(session, domain=None, bot_key="tg:987654321")
+    assert err.value.code == "BOT_TAKEN"
+    assert st.bot_token_enc == f"enc:{TOKEN}"
+
+
 async def test_clearing_the_token_frees_the_bot_and_stops_it(session):
     st = await make_store(session)
     out = await r.clear_bot_token(st.id, ADMIN, session)

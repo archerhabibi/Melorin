@@ -83,6 +83,21 @@ async def verify_bot(token: str, *, transport: httpx.AsyncBaseTransport | None =
     return str(result["username"])
 
 
+async def ensure_not_main_bot(session, bot_key: str) -> None:
+    """The platform's own bot can never serve a reseller: two readers of one bot starve each other (Telegram 409)."""
+    from sqlalchemy import select
+
+    from melorin.core.crypto import decrypt
+    from melorin.kernel.models.stores import Store
+
+    tokens = [get_settings().main_bot_token]
+    main = await session.scalar(select(Store).where(Store.kind == "main"))
+    if main and main.bot_token_enc:
+        tokens.append(decrypt(main.bot_token_enc))
+    if any(t and bot_key == f"tg:{t.split(':', 1)[0]}" for t in tokens):
+        raise AppError("BOT_TAKEN", "این ربات اصلی فروشگاه است و نمی‌توان آن را به نماینده داد.", 409)
+
+
 async def ensure_identity_free(
     session, *, domain: str | None, bot_key: str, bot_username: str | None = None, exclude_application_id=None
 ) -> None:
@@ -100,6 +115,7 @@ async def ensure_identity_free(
         or await session.scalar(other_pending(ResellerApplication.domain, domain))
     ):
         raise AppError("DOMAIN_TAKEN", "این دامنه قبلاً برای فروشگاه یا درخواست دیگری ثبت شده است.", 409)
+    await ensure_not_main_bot(session, bot_key)
     taken = await session.scalar(select(BotStoreBinding.id).where(BotStoreBinding.bot_key == bot_key)) or await session.scalar(
         other_pending(ResellerApplication.bot_key, bot_key)
     )
