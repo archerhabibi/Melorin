@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * Account Returns
-         * @description Admin-only return queue. Per-customer return counts are never exposed by customer endpoints.
+         * @description The return queue of every store. Only Main Store rows (``reviewer == "admin"``) can be decided here.
          */
         get: operations["account_returns_api_v1_admin_account_returns_get"];
         put?: never;
@@ -6188,6 +6188,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stores/{store_id}/reseller/account-returns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Store Returns */
+        get: operations["store_returns_api_v1_stores__store_id__reseller_account_returns_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stores/{store_id}/reseller/account-returns/{return_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve Return */
+        post: operations["approve_return_api_v1_stores__store_id__reseller_account_returns__return_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stores/{store_id}/reseller/account-returns/{return_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Return */
+        post: operations["reject_return_api_v1_stores__store_id__reseller_account_returns__return_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stores/{store_id}/reseller/account-returns/{return_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry Return */
+        post: operations["retry_return_api_v1_stores__store_id__reseller_account_returns__return_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stores/{store_id}/reseller/accounts": {
         parameters: {
             query?: never;
@@ -6829,6 +6897,60 @@ export interface paths {
          * @description Remove this store's logo; the site goes back to the first-letter badge.
          */
         delete: operations["logo_delete_api_v1_stores__store_id__reseller_logo_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stores/{store_id}/reseller/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Store Orders */
+        get: operations["store_orders_api_v1_stores__store_id__reseller_orders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stores/{store_id}/reseller/orders/{order_id}/refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refund Order */
+        post: operations["refund_order_api_v1_stores__store_id__reseller_orders__order_id__refund_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stores/{store_id}/reseller/orders/{order_id}/refund-quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Refund Quote
+         * @description What refunding this order would move, before anything is moved.
+         */
+        get: operations["refund_quote_api_v1_stores__store_id__reseller_orders__order_id__refund_quote_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -11124,6 +11246,141 @@ export interface components {
             site_enabled?: boolean | null;
             /** Status */
             status?: ("active" | "suspended") | null;
+        };
+        /** ResellerOrderOut */
+        ResellerOrderOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string;
+            /** Customer Name */
+            customer_name: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Number */
+            number: string;
+            /** Refundable */
+            refundable: boolean;
+            /** Refunded Total */
+            refunded_total: number;
+            /** Reseller Cost */
+            reseller_cost: number;
+            /** Reseller Cost Refunded */
+            reseller_cost_refunded: number;
+            /** Return Open */
+            return_open: boolean;
+            /** Status */
+            status: string;
+            /** Total */
+            total: number;
+            /** Username */
+            username: string | null;
+        };
+        /** ResellerRefundIn */
+        ResellerRefundIn: {
+            /** Reason */
+            reason: string;
+        };
+        /** ResellerRefundQuoteOut */
+        ResellerRefundQuoteOut: {
+            /** Cost Returned */
+            cost_returned: number;
+            /** Currency */
+            currency: string;
+            /** Customer Refund */
+            customer_refund: number;
+            /** Message */
+            message: string;
+            /** Number */
+            number: string;
+            /**
+             * Order Id
+             * Format: uuid
+             */
+            order_id: string;
+            /** Reseller Cost */
+            reseller_cost: number;
+            /** Rule */
+            rule: string;
+        };
+        /** ResellerReturnDecisionOut */
+        ResellerReturnDecisionOut: {
+            /** Deducted Amount */
+            deducted_amount: number;
+            /** Error */
+            error: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Refund Amount */
+            refund_amount: number;
+            /** Status */
+            status: string;
+        };
+        /** ResellerReturnOut */
+        ResellerReturnOut: {
+            /** Automatic */
+            automatic: boolean;
+            /** Currency */
+            currency: string;
+            /** Customer Name */
+            customer_name: string | null;
+            /** Deducted Amount */
+            deducted_amount: number;
+            /** Error */
+            error: string | null;
+            /** Gross Paid */
+            gross_paid: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Limit Bytes */
+            limit_bytes: number;
+            /**
+             * Order Id
+             * Format: uuid
+             */
+            order_id: string;
+            /** Order Number */
+            order_number: string;
+            /** Reason */
+            reason: string;
+            /** Refund Amount */
+            refund_amount: number;
+            /** Rejection Reason */
+            rejection_reason: string | null;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /** Returns In Window */
+            returns_in_window: number;
+            /** Reviewed At */
+            reviewed_at: string | null;
+            /** Status */
+            status: string;
+            /** Used Bytes */
+            used_bytes: number;
+            /** Username */
+            username: string;
+        };
+        /** ResellerReturnRejectIn */
+        ResellerReturnRejectIn: {
+            /** Reason */
+            reason: string;
         };
         /** ReturnOut */
         ReturnOut: {
@@ -24121,6 +24378,139 @@ export interface operations {
             };
         };
     };
+    store_returns_api_v1_stores__store_id__reseller_account_returns_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+            };
+            header?: never;
+            path: {
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResellerReturnOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_return_api_v1_stores__store_id__reseller_account_returns__return_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                return_id: string;
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResellerReturnDecisionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_return_api_v1_stores__store_id__reseller_account_returns__return_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                return_id: string;
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResellerReturnRejectIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResellerReturnDecisionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_return_api_v1_stores__store_id__reseller_account_returns__return_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                return_id: string;
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResellerReturnDecisionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     store_accounts_api_v1_stores__store_id__reseller_accounts_get: {
         parameters: {
             query?: {
@@ -25495,6 +25885,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StoreLogoState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    store_orders_api_v1_stores__store_id__reseller_orders_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResellerOrderOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refund_order_api_v1_stores__store_id__reseller_orders__order_id__refund_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResellerRefundIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResellerRefundQuoteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refund_quote_api_v1_stores__store_id__reseller_orders__order_id__refund_quote_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResellerRefundQuoteOut"];
                 };
             };
             /** @description Validation Error */
