@@ -123,7 +123,11 @@ async def build_timeseries(session: AsyncSession, days: int = 30, now: dt.dateti
         # SQLite (dev/tests) has no zone database in SQL: bucket in Python, DST-correct.
         buckets: dict[tuple[str, str], list[int]] = {}
         for currency, at, amount in (
-            await session.execute(select(Payment.currency, sale_at, Payment.amount).where(Payment.status == "succeeded", sale_at >= since, platform_payments()))
+            await session.execute(
+                select(Payment.currency, sale_at, Payment.amount).where(
+                    Payment.status == "succeeded", sale_at >= since, platform_payments()
+                )
+            )
         ).all():
             cell = buckets.setdefault((currency, _local_date(at, zone)), [0, 0])
             cell[0] += 1
