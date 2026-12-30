@@ -9,14 +9,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from melorin.kernel.models.payments import Payment
 from melorin.kernel.models.tickets import Ticket
 from melorin.modules.orders import service as order_service
+from melorin.modules.reports.platform import platform_payments
 
 
 async def build_summary(session: AsyncSession) -> dict:
-    """Only successful payments count as sales, grouped by currency."""
+    """Only successful payments to the platform count as sales, grouped by currency (never a reseller's own takings)."""
     rows = (
         await session.execute(
             select(Payment.currency, func.count(Payment.id), func.sum(Payment.amount))
-            .where(Payment.status == "succeeded")
+            .where(Payment.status == "succeeded", platform_payments())
             .group_by(Payment.currency)
         )
     ).all()

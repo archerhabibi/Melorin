@@ -15,6 +15,7 @@ from melorin.modules.reports import router as reports
 from melorin.kernel.models.stores import Store
 
 NOW = dt.datetime(2026, 10, 13, 15, 0, tzinfo=dt.UTC)
+MAIN = uuid.uuid4()
 
 
 @pytest.fixture
@@ -22,6 +23,9 @@ async def sdb(tmp_path):
     db.configure(f"sqlite+aiosqlite:///{tmp_path}/m6.db")
     async with db.engine().begin() as conn:
         await conn.run_sync(lambda c: db.Base.metadata.create_all(c, tables=[Payment.__table__, Order.__table__, Store.__table__]))
+    async with db.session_factory()() as s:
+        s.add(Store(id=MAIN, kind="main", name="main", slug="main", currency="IRT"))
+        await s.commit()
     yield
     await db.engine().dispose()
 
@@ -84,7 +88,7 @@ def test_postgres_zone_bucketing_uses_the_requested_zone():
 async def test_sale_late_in_the_utc_day_lands_on_the_local_day_in_tehran(sdb):
     sale = dt.datetime(2026, 10, 12, 23, 17, tzinfo=dt.UTC)  # 13 Oct 02:47 Tehran (UTC+3:30)
     async with db.session_factory()() as s:
-        s.add_all([_pay(uuid.uuid4(), "IRT", 150000, sale), _order("T1", sale, "completed")])
+        s.add_all([_pay(MAIN, "IRT", 150000, sale), _order("T1", sale, "completed")])
         await s.commit()
         utc = await ts.build_timeseries(s, 7, NOW)
         teh = await ts.build_timeseries(s, 7, NOW, tz="Asia/Tehran")

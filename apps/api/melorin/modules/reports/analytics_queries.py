@@ -18,6 +18,7 @@ from melorin.kernel.models.stores import Store
 from melorin.kernel.models.tickets import Ticket
 from melorin.kernel.models.vpn import Panel, VpnAccount
 from melorin.modules.reports.analytics_compute import OrderRow, PayRow
+from melorin.modules.reports.platform import platform_payments
 
 MAX_ROWS = 200_000  # per table and per request; ``truncated`` tells the UI when a window was cut
 
@@ -64,6 +65,8 @@ async def _load(session: AsyncSession, since: dt.datetime, store_id: uuid.UUID |
     q_u = select(User.created_at).where(User.created_at >= pad, User.is_guest.is_(False)).limit(MAX_ROWS + 1)
     if store_id:
         q_o, q_p = q_o.where(Order.store_id == store_id), q_p.where(Payment.store_id == store_id)
+    else:
+        q_p = q_p.where(platform_payments())
     o_rows = (await session.execute(q_o)).all()
     p_rows = (await session.execute(q_p)).all()
     u_rows = (await session.scalars(q_u)).all()

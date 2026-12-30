@@ -258,7 +258,7 @@ async def test_admin_attach_account_refuses_a_renewal_so_the_account_keeps_its_d
 # --- payments -------------------------------------------------------------------------------------------------------
 
 
-async def _payment(maker, store, *, status="awaiting_review", amount=5000, provider="manual_card", receipt=None):
+async def _payment(maker, store, *, status="awaiting_review", amount=5000, provider="manual_card", receipt=None, currency=None):
     async with maker() as s:
         user = await make_user(s)
         p = Payment(
@@ -267,7 +267,7 @@ async def _payment(maker, store, *, status="awaiting_review", amount=5000, provi
             purpose="wallet_topup",
             provider=provider,
             amount=amount,
-            currency=store.currency,
+            currency=currency or store.currency,
             status=status,
             receipt_file_id=receipt,
         )
@@ -460,12 +460,17 @@ async def test_dashboard_and_summary_report_money_per_currency_never_mixed():
     async with api_client() as (c, maker, main):
         h = await _admin(c, maker)
         async with maker() as s:
-            usd = await make_store(s, kind="reseller", currency="USD", slug="usd")
+            shop = await make_store(s, kind="reseller", slug="shop")
             await s.commit()
         await _payment(maker, main, status="succeeded", amount=1000)
         await _payment(maker, main, status="succeeded", amount=500)
-        await _payment(maker, usd, status="succeeded", amount=7)
+        await _payment(maker, main, status="succeeded", amount=7, currency="USD")
+        await _payment(maker, shop, status="succeeded", amount=4444)  # a reseller's takings are not platform sales
         await _payment(maker, main, status="failed", amount=99999)  # failed money is not a sale
+        for store_id, cash in ((None, 1500), (str(shop.id), 4444)):  # platform-wide, then that one store by name
+            params = {"currency": "IRT", **({"store_id": store_id} if store_id else {})}
+            analytics = (await c.get(f"{ADMIN}/reports/analytics", headers=h, params=params)).json()
+            assert analytics["kpis"]["cash_in"]["value"] == cash, store_id
         summary = (await c.get(f"{ADMIN}/reports/summary", headers=h)).json()
         assert summary["currency_safe"] is True
         assert {(p["currency"], p["count"], p["amount"]) for p in summary["payments"]} == {("IRT", 2, 1500), ("USD", 1, 7)}
