@@ -40,7 +40,7 @@
     Referrer-Policy strict-origin-when-cross-origin
     # Sign in with Google opens a popup; "same-origin" would sever its window.opener link and break sign-in.
     Cross-Origin-Opener-Policy same-origin-allow-popups
-    Content-Security-Policy "default-src 'self'; connect-src 'self' https://accounts.google.com; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/; font-src 'self' data:"
+    Content-Security-Policy "default-src 'self'; connect-src 'self' https://accounts.google.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/; font-src 'self' data:"
     Permissions-Policy "camera=(), microphone=(), geolocation=()"
   }
 }
@@ -65,7 +65,7 @@
     Referrer-Policy strict-origin-when-cross-origin
     # Sign in with Google opens a popup; "same-origin" would sever its window.opener link and break sign-in.
     Cross-Origin-Opener-Policy same-origin-allow-popups
-    Content-Security-Policy "default-src 'self'; connect-src 'self' https://accounts.google.com; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/; font-src 'self' data:"
+    Content-Security-Policy "default-src 'self'; connect-src 'self' https://accounts.google.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/; font-src 'self' data:"
     Permissions-Policy "camera=(), microphone=(), geolocation=()"
   }
 }
@@ -109,7 +109,7 @@ https:// {
     Referrer-Policy strict-origin-when-cross-origin
     # Sign in with Google opens a popup; "same-origin" would sever its window.opener link and break sign-in.
     Cross-Origin-Opener-Policy same-origin-allow-popups
-    Content-Security-Policy "default-src 'self'; connect-src 'self' https://accounts.google.com; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/; font-src 'self' data:"
+    Content-Security-Policy "default-src 'self'; connect-src 'self' https://accounts.google.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/; font-src 'self' data:"
     Permissions-Policy "camera=(), microphone=(), geolocation=()"
   }
 }

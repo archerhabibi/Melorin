@@ -8,7 +8,7 @@ from sqlalchemy import select
 from melorin.core.deps import OwnerCtx, Session
 from melorin.core.errors import AppError, NotFound
 from melorin.kernel.models.payments import Payment
-from melorin.modules.payments import store_config, bank_sms, provisional, receipt_fingerprints, service as payments
+from melorin.modules.payments import store_config, bank_sms, provisional, receipt_file, receipt_fingerprints, service as payments
 from melorin.modules.payments.schemas import (
     BankSmsIgnoreIn,
     BankSmsLinkIn,
@@ -79,6 +79,15 @@ async def review_store_payment(payment_id: uuid.UUID, body: PaymentReview, ctx: 
     else:
         p = await payments.mark_failed(session, p.id, actor_id=ctx.user.id, reason=body.note)
     return payment_out(p)
+
+
+@router.get("/stores/{store_id}/reseller/payments/{payment_id}/receipt")
+async def store_payment_receipt(payment_id: uuid.UUID, ctx: OwnerCtx, session: Session):
+    """The receipt picture of a payment of THIS store: the reseller looks at it before approving or rejecting."""
+    p = await session.get(Payment, payment_id)
+    if not p or p.store_id != ctx.store.id:
+        raise NotFound("پرداخت")
+    return await receipt_file.response(session, p, actor_id=ctx.user.id, actor_type="reseller" if ctx.is_owner else "admin")
 
 
 # ----- Card-to-card auto verification (bank SMS) for the reseller's own store -----

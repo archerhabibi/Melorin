@@ -308,6 +308,15 @@ class TransportMixin:
             r = await self.client.post(url, data=data, files={"photo": (filename, png, mime)})
         r.raise_for_status()
 
+    async def send_document(self, chat_id, data: bytes, caption: str, rows=None, *, filename: str, mime: str) -> None:
+        """Send a file with an HTML caption (a PDF, or a picture Telegram refuses as a photo)."""
+        form = {"chat_id": str(chat_id), "caption": caption[:1024], "parse_mode": "HTML"}
+        if rows:
+            form["reply_markup"] = json.dumps(strip_styling(keyboard(rows)))
+        url = f"https://api.telegram.org/bot{self.token}/sendDocument"
+        r = await self.client.post(url, data=form, files={"document": (filename, data, mime)})
+        r.raise_for_status()
+
     def main_menu_rows(self, chat_id) -> list:
         """Reply-keyboard rows for this chat (reseller bots tailor them: owners get a management button)."""
         return MAIN_MENU

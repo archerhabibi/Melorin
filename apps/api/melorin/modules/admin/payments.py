@@ -3,13 +3,12 @@
 import logging
 import uuid
 from fastapi import APIRouter, Query
-from fastapi.responses import Response
 from sqlalchemy import select
 from melorin.core import audit
 from melorin.core.deps import AdminUser, Session, main_store
 from melorin.core.errors import NotFound
 from melorin.kernel.models.stores import Store
-from melorin.modules.payments import store_config, bank_sms, provisional, receipt_fingerprints, service as payment_service
+from melorin.modules.payments import store_config, bank_sms, provisional, receipt_file, receipt_fingerprints, service as payment_service
 from melorin.modules.payments.schemas import (
     BankSmsIgnoreIn,
     BankSmsLinkIn,
@@ -111,23 +110,7 @@ async def payments(_: AdminUser, session: Session, status: str | None = Query(de
 @router.get("/payments/{payment_id}/receipt")
 async def payment_receipt(payment_id: uuid.UUID, admin: AdminUser, session: Session):
     """Admin-only receipt download. Files stay private; every view is audited."""
-    from melorin.core.storage import get_storage
-    from melorin.kernel.models.system import FileObject
-
-    p = await session.get(Payment, payment_id)
-    if not p or not p.receipt_file_id:
-        raise NotFound("رسید")
-    fo = await session.get(FileObject, p.receipt_file_id)
-    if not fo:
-        raise NotFound("رسید")
-    data = await get_storage().get(fo.storage_key)
-    audit.record(session, "payment.receipt_viewed", actor_id=admin.id, actor_type="admin", entity_type="payment", entity_id=p.id)
-    await session.commit()
-    return Response(
-        content=data,
-        media_type=fo.content_type,
-        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline"},
-    )
+    return await receipt_file.response(session, await session.get(Payment, payment_id), actor_id=admin.id, actor_type="admin")
 
 
 @router.get("/payments/{payment_id}/receipt-duplicates")

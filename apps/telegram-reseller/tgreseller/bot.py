@@ -299,13 +299,40 @@ class ResellerTelegramRunner(OwnerSettingsMixin, _module.TelegramRunner):
 
     async def cmd_payments(self, ctx, arg):
         s = await self.store_info()
-        ps = await self.api(ctx, "GET", f"/api/v1/stores/{s['id']}/reseller/payments")
+        base = f"/api/v1/stores/{s['id']}/reseller"
+        ps = await self.api(ctx, "GET", f"{base}/payments")
         todo = [p for p in ps if p["status"] not in ("succeeded", "failed") and p.get("has_receipt")][:10]
-        if not todo:
+        try:  # credits given while nobody looked: still the owner's decision (confirm or take back)
+            queue = await self.api(ctx, "GET", f"{base}/receipt-review")
+            provisional = [{**x, "id": x["payment_id"], "provisional": True} for x in (queue.get("provisional") or [])][:10]
+        except _module.CoreError:
+            provisional = []
+        if not todo and not provisional:
             return await self.send(ctx.chat_id, "پرداخت در انتظار تأییدی نیست.")
-        for p in todo:
-            await self.send(ctx.chat_id, f"پرداخت {money(p['amount'])} {p['currency']} · {p['provider']}",
-                            [[("✅ تأیید", f"rv:{p['id']}:1"), ("❌ رد", f"rv:{p['id']}:0")]])
+        for p in todo + provisional:
+            await self._send_payment(ctx, base, p)
+
+    async def _send_payment(self, ctx, base: str, p: dict) -> None:
+        """The receipt picture with the decision buttons under it. Without the picture there is no approve button."""
+        pid, temp = p["id"], p.get("provisional")
+        caption = esc(f"پرداخت {money(p['amount'])} {p.get('currency') or ''}".strip())
+        if temp:
+            caption += "\n⏳ اعتبار موقت داده شده است؛ تأیید نهایی کنید یا پس بگیرید."
+        reject = ("↩️ لغو اعتبار" if temp else "❌ رد", f"rv:{pid}:0")
+        rows = [[("✅ تأیید نهایی" if temp else "✅ تأیید", f"rv:{pid}:1"), reject]]
+        try:
+            data, ctype = await self.api_file(ctx, f"{base}/payments/{pid}/receipt")
+            name = "receipt" + {"application/pdf": ".pdf", "image/png": ".png", "image/webp": ".webp"}.get(ctype, ".jpg")
+            if ctype.startswith("image/"):
+                try:
+                    return await self.send_photo(ctx.chat_id, data, caption, rows, filename=name, mime=ctype)
+                except httpx.HTTPStatusError:  # too tall or too large for a photo: Telegram still takes it as a file
+                    pass
+            await self.send_document(ctx.chat_id, data, caption, rows, filename=name, mime=ctype)
+        except (_module.CoreError, httpx.HTTPError):
+            log.warning("receipt picture could not be shown to the store owner", exc_info=True)
+            await self.send(ctx.chat_id, caption + "\n⚠️ تصویر رسید بارگیری نشد. بدون دیدن رسید تأیید نکنید.",
+                            [[("🔄 تلاش دوباره", "mg:payments"), reject]], html=True)
 
     # ---- retail prices: the reseller sets them for THIS store only; the core enforces the cost floor ----
     async def cmd_prices(self, ctx, arg):
