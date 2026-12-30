@@ -12,6 +12,7 @@ import ResellerUsage from './ResellerUsage.tsx';
 import ResellerSubBranding from './ResellerSubBranding.tsx';
 import ResellerLogo from './reseller/ResellerLogo.tsx';
 import BankSms from './ResellerBankSms.tsx';
+import Sales from './ResellerSales.tsx';
 import { OwnerAccounts, Overview, Customers, Payments } from './reseller/ResellerData.tsx';
 import { Keys, Hooks } from './reseller/ResellerSecurity.tsx';
 import { Branding, PayConfig } from './reseller/ResellerSettings.tsx';
@@ -80,6 +81,7 @@ export default function Reseller({
           </nav>
           <section className="min-w-0">
             {tab === 'overview' && <Overview coreFetch={coreFetch} base={base} />}
+            {tab === 'sales' && <Sales coreFetch={coreFetch} base={base} notify={notify} />}
             {tab === 'pricing' && <Pricing coreFetch={coreFetch} base={base} notify={notify} dirtyRef={pricingDirty} />}
             {tab === 'coupons' && (
               <ResellerCoupons coreFetch={coreFetch} storeId={mine.id} notify={notify} currency={mine.currency} />

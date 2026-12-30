@@ -20,6 +20,7 @@ import {
   Percent,
   Award,
   ServerCog,
+  Undo2,
 } from 'lucide-react';
 import { Loading, StatusBadge, fd } from '../ui.tsx';
 import { J, card, btn, ghost, inp } from './ResellerData.tsx';
@@ -344,6 +345,7 @@ export function Apply({ coreFetch, notify, stores }: { coreFetch?: Json; notify?
 
 export const tabs = [
   ['overview', 'نمای کلی', BarChart3],
+  ['sales', 'سفارش‌ها و مرجوعی', Undo2],
   ['pricing', 'قیمت‌گذاری', Tags],
   ['coupons', 'کدهای تخفیف', Percent],
   ['referral', 'برنامهٔ معرفی', Gift],
