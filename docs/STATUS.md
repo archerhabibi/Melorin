@@ -9,9 +9,9 @@
 | Alembic head | `0011_account_return_refund` |
 | Migrations | 11 |
 | ORM tables | 85 |
-| API operations | 486 |
-| API paths | 429 |
-| Test files / test functions (static count) | 365 / 3143 |
+| API operations | 493 |
+| API paths | 436 |
+| Test files / test functions (static count) | 366 / 3152 |
 | Coverage | not measured here (CI writes `apps/api/coverage.xml`; run `pytest --cov=melorin --cov-report=xml`) |
 | Documents: repo root / `docs/` / `docs/history/` (tests only) | 6 / 24 / 0 |
 

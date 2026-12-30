@@ -487,7 +487,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | GET | `/api/v1/reports/payments` | Payment Totals |
 | GET | `/api/v1/reports/stores/{store_id}/sales` | Store Sales |
 
-### `reseller` (72)
+### `reseller` (79)
 
 | Method | Path | Operation |
 |---|---|---|
@@ -497,6 +497,10 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | POST | `/api/v1/reseller/applications/{application_id}/details` | Submit Details |
 | GET | `/api/v1/reseller/applications/{application_id}/verification` | Verification Status |
 | POST | `/api/v1/reseller/applications/{application_id}/verify-now` | Verify Now |
+| GET | `/api/v1/stores/{store_id}/reseller/account-returns` | Store Returns |
+| POST | `/api/v1/stores/{store_id}/reseller/account-returns/{return_id}/approve` | Approve Return |
+| POST | `/api/v1/stores/{store_id}/reseller/account-returns/{return_id}/reject` | Reject Return |
+| POST | `/api/v1/stores/{store_id}/reseller/account-returns/{return_id}/retry` | Retry Return |
 | GET | `/api/v1/stores/{store_id}/reseller/accounts` | Store Accounts |
 | GET | `/api/v1/stores/{store_id}/reseller/accounts/summary` | Store Accounts Summary |
 | GET | `/api/v1/stores/{store_id}/reseller/accounts/{account_id}` | Store Account |
@@ -530,6 +534,9 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | GET | `/api/v1/stores/{store_id}/reseller/logo` | Logo Get |
 | PUT | `/api/v1/stores/{store_id}/reseller/logo` | Logo Put |
 | DELETE | `/api/v1/stores/{store_id}/reseller/logo` | Logo Delete |
+| GET | `/api/v1/stores/{store_id}/reseller/orders` | Store Orders |
+| POST | `/api/v1/stores/{store_id}/reseller/orders/{order_id}/refund` | Refund Order |
+| GET | `/api/v1/stores/{store_id}/reseller/orders/{order_id}/refund-quote` | Refund Quote |
 | GET | `/api/v1/stores/{store_id}/reseller/panel-admin` | My Panel Admins |
 | GET | `/api/v1/stores/{store_id}/reseller/panel-admin/change-requests` | My Requests |
 | POST | `/api/v1/stores/{store_id}/reseller/panel-admin/change-requests` | Request Change |
