@@ -273,13 +273,16 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | PUT | `/api/v1/admin/integrations/telegram/main-bot-username` | Set Main Bot Username |
 | POST | `/api/v1/admin/integrations/telegram/test` | Test Telegram |
 
-### `admin-resellers` (6)
+### `admin-resellers` (9)
 
 | Method | Path | Operation |
 |---|---|---|
 | GET | `/api/v1/admin/resellers` | List Resellers |
 | GET | `/api/v1/admin/resellers/{store_id}` | Get Reseller |
 | PATCH | `/api/v1/admin/resellers/{store_id}` | Edit Reseller |
+| GET | `/api/v1/admin/resellers/{store_id}/accounts` | List Reseller Accounts |
+| POST | `/api/v1/admin/resellers/{store_id}/accounts` | Add Reseller Account |
+| DELETE | `/api/v1/admin/resellers/{store_id}/accounts/{user_id}` | Remove Reseller Account |
 | PUT | `/api/v1/admin/resellers/{store_id}/bot-token` | Set Bot Token |
 | DELETE | `/api/v1/admin/resellers/{store_id}/bot-token` | Clear Bot Token |
 | POST | `/api/v1/admin/resellers/{store_id}/verify-bot` | Verify Store Bot |

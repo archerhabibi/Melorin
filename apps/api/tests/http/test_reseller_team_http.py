@@ -4,8 +4,9 @@ import pytest
 from sqlalchemy import select
 
 from _http import PASSWORD, add_user, api_client
-from melorin.kernel.models.identity import Identity
+from melorin.kernel.models.identity import Identity, User
 from melorin.kernel.models.stores import StoreMembership
+from test_admin_analytics import _admin
 from test_reseller_routes_http import AUTH, OWNER_GETS, V1, _customer, _err, _panel, _payment, _wallet, _world, public_dns  # noqa: F401
 
 
@@ -128,3 +129,22 @@ async def test_a_suspended_store_still_opens_for_all_its_reseller_accounts():
             store.status = "suspended"
             await s.commit()
         assert (await c.get(_panel(w.a, "/profile"), headers=w.h["m"])).status_code == 200
+
+
+async def test_the_admin_manages_a_stores_reseller_accounts_without_becoming_its_customer():
+    async with api_client() as (c, maker, main):
+        w = await _world(c, maker, main)
+        added = await add_user(maker, email="m@example.com")
+        h = await _admin(c, maker)
+        async with maker() as s:
+            root = await s.scalar(select(User).where(User.email == "root@example.com"))
+        url = f"{V1}/admin/resellers/{w.a.id}/accounts"
+        r = await c.post(url, headers=h, json={"account": "m@example.com"})
+        assert r.status_code == 201, r.text
+        assert [(i["email"], i["primary"]) for i in r.json()["items"]] == [("a@example.com", True), ("m@example.com", False)]
+        assert (await c.get(url, headers=h)).json() == r.json()
+        r = await c.delete(f"{url}/{added.id}", headers=h)
+        assert r.status_code == 200 and len(r.json()["items"]) == 1, r.text
+        assert await _role(maker, w.a, root) is None
+        assert (await c.get(url, headers=w.h["a"])).status_code in (401, 403)  # the panel session is not an admin session
+        assert (await c.get(f"{V1}/admin/resellers/{main.id}/accounts", headers=h)).status_code == 404

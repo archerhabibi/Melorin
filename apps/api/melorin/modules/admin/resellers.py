@@ -19,7 +19,8 @@ from melorin.core.crypto import decrypt, encrypt
 from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError, NotFound
 from melorin.kernel.models.identity import User
-from melorin.modules.reseller import identity, onboarding
+from melorin.modules.reseller import identity, onboarding, team
+from melorin.modules.reseller.schemas import ResellerTeamAddIn, ResellerTeamOut
 from melorin.modules.reseller.bot_texts import clean_bot_texts
 from melorin.modules.reseller.bots import status_out
 from melorin.kernel.models.stores import BotStoreBinding, ResellerApplication, ResellerProfile, Store, StoreMembership
@@ -322,3 +323,23 @@ async def verify_store_bot(store_id: uuid.UUID, admin: AdminUser, session: Sessi
     )
     await session.commit()
     return await _row(session, st, detail=True)
+
+
+# ----- The reseller accounts of one store (the primary one holds the balance; the others run the store with it) -----
+def _accounts_out(items: list[dict]) -> dict:
+    return {"items": items, "can_manage": True, "limit": team.MAX_ACCOUNTS}
+
+
+@router.get("/resellers/{store_id}/accounts", response_model=ResellerTeamOut)
+async def list_reseller_accounts(store_id: uuid.UUID, _: AdminUser, session: Session):
+    return _accounts_out(await team.members(session, await _reseller_store(session, store_id)))
+
+
+@router.post("/resellers/{store_id}/accounts", response_model=ResellerTeamOut, status_code=201)
+async def add_reseller_account(store_id: uuid.UUID, body: ResellerTeamAddIn, admin: AdminUser, session: Session):
+    return _accounts_out(await team.add(session, store_id, body.account, actor_id=admin.id, actor_type="admin"))
+
+
+@router.delete("/resellers/{store_id}/accounts/{user_id}", response_model=ResellerTeamOut)
+async def remove_reseller_account(store_id: uuid.UUID, user_id: uuid.UUID, admin: AdminUser, session: Session):
+    return _accounts_out(await team.remove(session, store_id, user_id, actor_id=admin.id, actor_type="admin"))
