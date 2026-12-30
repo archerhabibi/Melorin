@@ -11,10 +11,19 @@ curl -s https://api.github.com/repos/archerhabibi/melorin/commits/<sha>/check-ru
 curl -s https://api.github.com/repos/archerhabibi/melorin/check-runs/<id>/annotations
 ```
 
+دو علت دیده‌شدهٔ `backup-restore-move` که از کد نیست و از Docker روی runner است (2026-12-30):
+
+- `failed to bind host port for 0.0.0.0:443 … address already in use` هنگام بالاآمدن دوبارهٔ Caddy.
+- `failed to mkdir …_api_storage/_data/storage: file exists` هنگام شروع هم‌زمان سرویس‌ها روی volume تازه.
+
 ## نصب زنده (بدون باقی‌گذاشتن داده)
 
 ```bash
 cd /opt/melorin
+# برداشتن و ثبت دوبارهٔ دامنهٔ نماینده (rollback می‌شود)
+docker exec -i melorin-api-1 python - < scripts/live_smoke_reseller_domain.py
+# تنظیمات مالک داخل ربات نماینده؛ داده می‌نویسد (دستور دقیق در سرتیتر اسکریپت)
+docker exec -i -w /app -e SMOKE_STORE_SLUG=<slug> -e OWNER_TELEGRAM_ID=<id> -e OTHER_TELEGRAM_ID=<id> melorin-telegram_reseller-1 python - < scripts/live_e2e_reseller_owner.py
 # §6، §7، §8، §10 و رد درخواست ناشناس در API
 docker exec -i melorin-api-1 python - < scripts/live_smoke_rollback.py
 # §9؛ شناسهٔ تلگرام یک مشتری موجود را بدهید (چیزی به تلگرام فرستاده نمی‌شود)
