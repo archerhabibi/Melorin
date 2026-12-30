@@ -1,3 +1,4 @@
+import PrimaryOnlyNotice from './PrimaryOnlyNotice.tsx';
 import type { Rec } from '../types';
 import { useEffect, useState } from 'react';
 import { J, card, btn, inp, useGet } from './ResellerData.tsx';
@@ -81,7 +82,17 @@ export function Branding({
   );
 }
 
-export function PayConfig({ coreFetch, base, notify }: { coreFetch?: Json; base?: Json; notify?: Json }) {
+export function PayConfig({
+  coreFetch,
+  base,
+  notify,
+  primary = true,
+}: {
+  coreFetch?: Json;
+  base?: Json;
+  notify?: Json;
+  primary?: boolean;
+}) {
   const [rows, reload] = useGet(coreFetch, `${base}/payment-config`);
   const cur = (rows || []).find((r: Json) => r.provider === 'manual_card');
   const [f, setF] = useState({ card_number: '', holder: '', bank: '', min_amount: '', max_amount: '', enabled: true });
@@ -135,65 +146,74 @@ export function PayConfig({ coreFetch, base, notify }: { coreFetch?: Json; base?
     </label>
   );
   return (
-    <div className="grid gap-4 md:grid-cols-2">
-      <div className={card}>
-        <h4 className="font-extrabold">کارت‌به‌کارت</h4>
-        <div className="mt-3 grid gap-3">
-          {fld('card_number', 'شماره کارت')}
-          {fld('holder', 'صاحب کارت')}
-          {fld('bank', 'بانک')}
-          <div className="grid grid-cols-2 gap-3">
-            {fld('min_amount', 'حداقل مبلغ', 'number')}
-            {fld('max_amount', 'حداکثر مبلغ', 'number')}
+    <>
+      {!primary && <PrimaryOnlyNotice />}
+      <fieldset disabled={!primary} className="min-w-0">
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className={card}>
+            <h4 className="font-extrabold">کارت‌به‌کارت</h4>
+            <div className="mt-3 grid gap-3">
+              {fld('card_number', 'شماره کارت')}
+              {fld('holder', 'صاحب کارت')}
+              {fld('bank', 'بانک')}
+              <div className="grid grid-cols-2 gap-3">
+                {fld('min_amount', 'حداقل مبلغ', 'number')}
+                {fld('max_amount', 'حداکثر مبلغ', 'number')}
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={f.enabled}
+                  onChange={(e) => setF({ ...f, enabled: e.target.checked })}
+                />
+                فعال
+              </label>
+            </div>
+            <button onClick={save} className={`${btn} mt-4`}>
+              ذخیره
+            </button>
           </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} />
-            فعال
-          </label>
-        </div>
-        <button onClick={save} className={`${btn} mt-4`}>
-          ذخیره
-        </button>
-      </div>
-      <div className={card}>
-        <h4 className="font-extrabold">درگاه زرین‌پال</h4>
-        <p className="mt-2 text-xs text-muted">
-          وضعیت: {zcur?.has_merchant_id ? `Merchant ID ثبت شده (${zcur.merchant_id_hint})` : 'تنظیم نشده'} ·{' '}
-          {zcur?.has_access_token ? 'استرداد خودکار فعال است' : 'بدون Access Token استرداد خودکار انجام نمی‌شود'}
-        </p>
-        <input
-          dir="ltr"
-          className={`${inp} mt-3`}
-          placeholder={zcur?.has_merchant_id ? 'Merchant ID ذخیره شده؛ برای حفظ آن خالی بگذارید' : 'Merchant ID'}
-          value={zp.merchant_id}
-          onChange={(e) => setZp({ ...zp, merchant_id: e.target.value })}
-        />
-        <input
-          dir="ltr"
-          type="password"
-          autoComplete="new-password"
-          className={`${inp} mt-3`}
-          placeholder={
-            zcur?.has_access_token ? 'توکن ذخیره شده؛ برای حفظ آن خالی بگذارید' : 'Access Token (فقط برای استرداد)'
-          }
-          value={zp.access_token}
-          onChange={(e) => setZp({ ...zp, access_token: e.target.value, clear: false })}
-        />
-        {zcur?.has_access_token && (
-          <label className="mt-2 flex items-center gap-2 text-sm">
+          <div className={card}>
+            <h4 className="font-extrabold">درگاه زرین‌پال</h4>
+            <p className="mt-2 text-xs text-muted">
+              وضعیت: {zcur?.has_merchant_id ? `Merchant ID ثبت شده (${zcur.merchant_id_hint})` : 'تنظیم نشده'} ·{' '}
+              {zcur?.has_access_token ? 'استرداد خودکار فعال است' : 'بدون Access Token استرداد خودکار انجام نمی‌شود'}
+            </p>
             <input
-              type="checkbox"
-              checked={zp.clear}
-              onChange={(e) => setZp({ ...zp, clear: e.target.checked, access_token: '' })}
+              dir="ltr"
+              className={`${inp} mt-3`}
+              placeholder={zcur?.has_merchant_id ? 'Merchant ID ذخیره شده؛ برای حفظ آن خالی بگذارید' : 'Merchant ID'}
+              value={zp.merchant_id}
+              onChange={(e) => setZp({ ...zp, merchant_id: e.target.value })}
             />
-            حذف توکن ذخیره‌شده
-          </label>
-        )}
-        <button disabled={!zpValid} onClick={saveZp} className={`${btn} mt-3`}>
-          ذخیره
-        </button>
-      </div>
-    </div>
+            <input
+              dir="ltr"
+              type="password"
+              autoComplete="new-password"
+              className={`${inp} mt-3`}
+              placeholder={
+                zcur?.has_access_token ? 'توکن ذخیره شده؛ برای حفظ آن خالی بگذارید' : 'Access Token (فقط برای استرداد)'
+              }
+              value={zp.access_token}
+              onChange={(e) => setZp({ ...zp, access_token: e.target.value, clear: false })}
+            />
+            {zcur?.has_access_token && (
+              <label className="mt-2 flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={zp.clear}
+                  onChange={(e) => setZp({ ...zp, clear: e.target.checked, access_token: '' })}
+                />
+                حذف توکن ذخیره‌شده
+              </label>
+            )}
+            <button disabled={!zpValid} onClick={saveZp} className={`${btn} mt-3`}>
+              ذخیره
+            </button>
+          </div>
+        </div>
+      </fieldset>
+    </>
   );
 }
 

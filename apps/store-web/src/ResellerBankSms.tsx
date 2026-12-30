@@ -1,3 +1,4 @@
+import PrimaryOnlyNotice from './reseller/PrimaryOnlyNotice.tsx';
 import type { Rec } from './types';
 // تأیید خودکار کارت‌به‌کارت با پیامک بانک (reseller): the owner's phone forwards every bank SMS to Core; Core parses it,
 // matches it with a customer receipt (same amount + the time printed on the receipt) and credits the wallet. This tab
@@ -24,7 +25,17 @@ async function message(r: Json, fallback: Json) {
   return d?.error?.message || (typeof d?.detail === 'string' ? d.detail : '') || fallback;
 }
 
-export default function ResellerBankSms({ coreFetch, base, notify }: { coreFetch?: Json; base?: Json; notify?: Json }) {
+export default function ResellerBankSms({
+  coreFetch,
+  base,
+  notify,
+  primary = true,
+}: {
+  coreFetch?: Json;
+  base?: Json;
+  notify?: Json;
+  primary?: boolean;
+}) {
   const url = `${base}/bank-sms`;
   const storeId = (base.match(/\/stores\/([^/]+)/) || [])[1] || '';
   const webhook = `${window.location.origin}/api/v1/payments/bank-sms/${storeId}`;
@@ -194,13 +205,18 @@ export default function ResellerBankSms({ coreFetch, base, notify }: { coreFetch
           <input type="checkbox" checked={form.require_claimed_time} onChange={set('require_claimed_time')} />
           ثبت زمان رسید توسط مشتری الزامی باشد (توصیه‌شده)
         </label>
+        {!primary && (
+          <div className="mt-4">
+            <PrimaryOnlyNotice />
+          </div>
+        )}
         <div className="mt-4 flex flex-wrap gap-2">
-          <button className="btn-primary !py-2.5" disabled={busy === 'save'} onClick={save}>
+          <button className="btn-primary !py-2.5" disabled={!primary || busy === 'save'} onClick={save}>
             {s.configured ? 'ذخیره' : 'فعال‌سازی و ساخت توکن'}
           </button>
           {s.configured && (
             <>
-              <button className="btn-ghost" disabled={busy === 'rotate'} onClick={rotate}>
+              <button className="btn-ghost" disabled={!primary || busy === 'rotate'} onClick={rotate}>
                 <KeyRound size={14} /> توکن جدید{s.token_hint ? ` (…${s.token_hint})` : ''}
               </button>
               <button className="btn-ghost" disabled={busy === 'reconcile'} onClick={reconcile}>
