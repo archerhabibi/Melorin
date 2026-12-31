@@ -9,6 +9,7 @@ from melorin.core.deps import OwnerCtx, Session, StoreCtx, main_store
 from melorin.core.errors import AppError, NotFound
 from melorin.domain import coupon as cdom
 from melorin.domain import pricing
+from melorin.domain.store_branding import public_branding
 from melorin.modules.catalog import images, logos, queries, service
 from melorin.kernel.models.catalog import Coupon
 from melorin.modules.catalog.schemas import (
@@ -44,7 +45,7 @@ def _store_out(s: Store) -> StoreOut:
         name=s.name,
         slug=s.slug,
         currency=s.currency,
-        branding=s.branding,
+        branding=public_branding(s.branding),
         bot_username=s.bot_username,
         domain=s.domain,
         bot_messages=s.bot_messages,

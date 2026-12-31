@@ -794,3 +794,24 @@ async def test_ledger_entries_of_a_manual_topup_balance_to_zero_inside_the_store
         async with maker() as s:
             rows = (await s.scalars(select(LedgerEntry))).all()
             assert rows and sum(r.amount for r in rows) == 0  # double entry: the contra is the store's own reseller-cash account
+
+
+async def test_the_public_store_answers_never_carry_the_internal_branding_records():
+    async with api_client() as (c, maker, main):
+        w = await _world(c, maker, main)
+        from melorin.kernel.models.stores import Store
+
+        async with maker() as s:
+            a = await s.get(Store, w.a.id)
+            a.branding = {
+                "primary_color": "#112233",
+                "sub": {"display_name": "A"},
+                "sub_applied": {"panel-id": {"digest": "d", "at": "2026-12-31T00:00:00"}},
+            }
+            a.domain = "shop-a.test"
+            await s.commit()
+            slug = a.slug
+        for url in (f"/api/v1/stores/{w.a.id}", f"/api/v1/stores/by-slug/{slug}", "/api/v1/stores/by-domain/shop-a.test"):
+            r = await c.get(url, headers=w.h["a"])
+            assert r.status_code == 200, (url, r.text)
+            assert r.json()["branding"] == {"primary_color": "#112233"}, url
