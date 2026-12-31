@@ -4,8 +4,9 @@ import uuid
 
 from sqlalchemy import select
 
-from _http import PASSWORD, add_user, api_client
+from _http import PASSWORD, add_user, api_client, totp_now
 from melorin.core import events
+from melorin.kernel.models.identity import User
 from melorin.kernel.models.stores import Store
 from melorin.kernel.models.system import AuditEvent, OutboxEvent
 from melorin.kernel.models.tickets import Ticket, TicketMessage
@@ -195,3 +196,37 @@ async def test_a_main_store_ticket_tells_no_reseller():
         r = await c.post(f"{V1}/stores/{main.id}/tickets", headers=h, json={"subject": "سؤال", "body": "سلام"})
         assert r.status_code == 201, r.text
         assert await _told(maker) == []
+
+
+async def _admin_session(c, maker, role):
+    """An admin-panel session (password + TOTP) of a platform admin with one role."""
+    user = await add_user(maker, email=f"{role}@example.com", admin=True, totp=True)
+    async with maker() as s:
+        (await s.get(User, user.id)).admin_roles = [role]
+        await s.commit()
+    r = await c.post(f"{V1}/auth/password/login", json={"email": user.email, "password": PASSWORD, "totp_code": totp_now()})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+async def test_an_admin_without_the_support_grant_cannot_read_tickets_through_the_store_panel():
+    async with api_client() as (c, maker, main):
+        w = await _two_stores(c, maker, main)
+        finance = await _admin_session(c, maker, "finance")  # may read resellers and the catalog, not tickets
+        assert (await c.get(f"{V1}/admin/tickets", headers=finance)).status_code == 403
+        own = f"/tickets/{w.ta.id}"
+        for path in ("/tickets", own, f"{own}/messages/{w.ta.first}/attachment"):
+            r = await c.get(_panel(w.a, path), headers=finance)
+            assert r.status_code == 403 and _err(r) == "ADMIN_ROLE_FORBIDDEN", (path, r.text)
+
+
+async def test_an_admin_with_the_support_grant_still_works_inside_the_store_panel():
+    async with api_client() as (c, maker, main):
+        w = await _two_stores(c, maker, main)
+        viewer, manager = await _admin_session(c, maker, "viewer"), await _admin_session(c, maker, "manager")
+        url = _panel(w.a, f"/tickets/{w.ta.id}")
+        assert await _numbers(c, w.a, viewer) == ["A00001"]
+        refused = await c.post(f"{url}/messages", headers=viewer, json={"body": "x"})
+        assert refused.status_code == 403 and _err(refused) == "ADMIN_ROLE_FORBIDDEN"
+        sent = await c.post(f"{url}/messages", headers=manager, json={"body": "پاسخ"})
+        assert sent.status_code == 201 and sent.json()["sender"] == "platform", sent.text

@@ -299,8 +299,18 @@ async def primary_money_context(ctx: Annotated[StoreContext, Depends(store_money
     return ctx
 
 
+async def store_tickets_context(ctx: Annotated[StoreContext, Depends(owned_store_context)], request: Request) -> StoreContext:
+    """Customers' tickets inside a reseller panel. An admin-panel session also needs the ``support`` grant the admin ticket
+    screens ask for; the reseller and catalog grants that open the panel itself do not include the conversations."""
+    write = request.method.upper() not in {"GET", "HEAD", "OPTIONS"}
+    if ctx.admin_session and not admin_access.allows(ctx.user.admin_roles, "support", write=write):
+        raise AppError("ADMIN_ROLE_FORBIDDEN", "نقش شما اجازه‌ی این کار را ندارد.", 403)
+    return ctx
+
+
 StoreCtx = Annotated[StoreContext, Depends(store_context)]
 OwnerCtx = Annotated[StoreContext, Depends(owned_store_context)]
+StoreTicketsCtx = Annotated[StoreContext, Depends(store_tickets_context)]
 StoreMoneyCtx = Annotated[StoreContext, Depends(store_money_context)]
 PrimaryCtx = Annotated[StoreContext, Depends(primary_store_context)]
 PrimaryMoneyCtx = Annotated[StoreContext, Depends(primary_money_context)]
