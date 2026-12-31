@@ -1,4 +1,5 @@
 import PrimaryOnlyNotice from './reseller/PrimaryOnlyNotice.tsx';
+import { payerText } from './reseller/payer.ts';
 import type { Rec } from './types';
 // تأیید خودکار کارت‌به‌کارت با پیامک بانک (reseller): the owner's phone forwards every bank SMS to Core; Core parses it,
 // matches it with a customer receipt (same amount + the time printed on the receipt) and credits the wallet. This tab
@@ -108,8 +109,9 @@ export default function ResellerBankSms({
   const link = (m: Json, paymentId: Json) =>
     run(m.id, async () => {
       if (!paymentId) return;
-      if (!window.confirm(`این پیامک (${fa(m.amount_rial)} ریال) به پرداخت انتخابی وصل و کیف پول مشتری شارژ شود؟`))
-        return;
+      const payer = payerText(open.find((p: Json) => p.id === paymentId)?.payer);
+      const ask = `این پیامک (${fa(m.amount_rial)} ریال) به پرداخت «${payer}» وصل و کیف پول مشتری شارژ شود؟`;
+      if (!window.confirm(ask)) return;
       const r = await coreFetch(`${url}/${m.id}/link`, {
         method: 'POST',
         headers: J,
@@ -311,7 +313,7 @@ export default function ResellerBankSms({
                               <option value="">اتصال به پرداخت…</option>
                               {same.map((p: Json) => (
                                 <option key={p.id} value={p.id}>
-                                  {fa(p.amount)} · {fd(p.created_at)}
+                                  {payerText(p.payer)} · {fa(p.amount)} · {fd(p.created_at)}
                                 </option>
                               ))}
                             </select>
