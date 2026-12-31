@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from _db import make_order, make_product, make_store, make_user, open_session
-from melorin.core import events
+from melorin.core import events, settings_store
 from melorin.core.db import utcnow
 from melorin.core.errors import AppError
 from melorin.domain.order_state import OrderStatus
@@ -141,10 +141,13 @@ async def test_every_reseller_account_hears_about_a_waiting_return():
         owner = await make_user(s)
         store = await s.get(Store, row.store_id)
         store.kind, store.owner_user_id = "reseller", owner.id
+        store.bot_token_enc = "encrypted-token"
         await account_return._tell_resellers(s, row, account.username)
         await s.commit()
         sent = (await s.scalars(select(OutboxEvent).where(OutboxEvent.topic == events.NOTIFY))).all()
-        assert any(e.payload.get("user_id") == str(owner.id) for e in sent)
+        (told,) = [e.payload for e in sent if e.payload.get("user_id") == str(owner.id)]
+        # bot management is off by default: no button the store bot would refuse, and the notice says where to go instead
+        assert not told.get("reply_markup") and settings_store.WEB_PANEL_HINT in told["body"]
 
 
 async def test_nothing_of_the_cost_returns_for_a_used_up_or_renewed_account():

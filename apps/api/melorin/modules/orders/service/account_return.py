@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from melorin.core import audit, events, store_team
+from melorin.core import audit, events, settings_store, store_team
 from melorin.core.db import utcnow
 from melorin.core.errors import AppError, NotFound
 from melorin.core.scope import StoreScope
@@ -316,7 +316,11 @@ async def _tell_resellers(session: AsyncSession, row: AccountReturn, body: str) 
     store = await session.get(Store, row.store_id)
     if store is None or store.kind != "reseller":
         return
-    button = {"inline_keyboard": [[{"text": "↩️ بررسی مرجوعی‌ها", "callback_data": "mg:returns"}]]} if store.bot_token_enc else None
+    button = None
+    if not await settings_store.bot_management_on(session):
+        body = f"{body}\n\n{settings_store.WEB_PANEL_HINT}"
+    elif store.bot_token_enc:
+        button = {"inline_keyboard": [[{"text": "↩️ بررسی مرجوعی‌ها", "callback_data": "mg:returns"}]]}
     for user_id in await store_team.reseller_user_ids(session, store):
         await events.emit_user_notice(
             session,

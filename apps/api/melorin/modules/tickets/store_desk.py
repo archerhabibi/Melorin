@@ -9,7 +9,7 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from melorin.core import admin_telegram, events, store_team
+from melorin.core import admin_telegram, events, settings_store, store_team
 from melorin.core.errors import NotFound
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.stores import Store
@@ -102,7 +102,9 @@ async def tell_resellers(session: AsyncSession, t: Ticket, m: TicketMessage, *, 
     head = "🎫 تیکت جدید" if opened else "💬 پیام تازهٔ مشتری در تیکت"
     body = f"فروشگاه «{store.name}» · {customer.display_name or 'مشتری'}\n{t.subject}\n\n{service.preview_of(m.body)}"
     button = None
-    if store.bot_token_enc:  # without its own bot the callback would reach a bot that lacks it
+    if not await settings_store.bot_management_on(session):  # the store bot would refuse the button
+        body = f"{body}\n\n{settings_store.WEB_PANEL_HINT}"
+    elif store.bot_token_enc:  # without its own bot the callback would reach a bot that lacks it
         button = {"inline_keyboard": [[{"text": "📂 دیدن تیکت", "callback_data": f"ctv:{t.id}"}]]}
     for user_id in team:
         key = f"store_ticket:{m.id}:{user_id}"

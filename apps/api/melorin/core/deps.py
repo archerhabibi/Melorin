@@ -268,7 +268,7 @@ async def owner_store_context(session: Session, auth: CurrentAuth, store_id: uui
     return ctx
 
 
-BOT_MANAGEMENT_SETTING = "reseller.bot_management_enabled"
+BOT_MANAGEMENT_SETTING = settings_store.BOT_MANAGEMENT
 
 
 async def _ensure_bot_management(session, auth: AuthSession, ctx: StoreContext) -> None:
@@ -278,7 +278,7 @@ async def _ensure_bot_management(session, auth: AuthSession, ctx: StoreContext) 
     claims = auth.claims
     if claims.channel != channel.BOT or claims.store_id != ctx.store.id or ctx.store.kind != "reseller" or not ctx.is_owner:
         return
-    if await settings_store.get(session, BOT_MANAGEMENT_SETTING) is True:
+    if await settings_store.bot_management_on(session):
         return
     site = get_settings().store_web_url.rstrip("/")
     where = f"\n{site}/#/reseller" if site else ""

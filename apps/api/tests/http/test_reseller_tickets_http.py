@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy import select
 
 from _http import PASSWORD, add_user, api_client, totp_now
-from melorin.core import events
+from melorin.core import events, settings_store
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.stores import Store
 from melorin.kernel.models.system import AuditEvent, OutboxEvent
@@ -236,9 +236,11 @@ async def test_the_message_to_the_reseller_opens_the_ticket_only_in_the_stores_o
     async with api_client() as (c, maker, main):
         w = await _two_stores(c, maker, main)
         h = await _site_login(c, maker, store=w.a)
-        for bot_token in (None, "encrypted-token"):  # without its own bot the button would reach a bot that lacks it
+        # without its own bot the button would reach a bot that lacks it; with the platform switch off the store bot refuses it
+        for bot_token, managed in ((None, True), ("encrypted-token", False), ("encrypted-token", True)):
             async with maker() as s:
                 (await s.get(Store, w.a.id)).bot_token_enc = bot_token
+                await settings_store.set_value(s, settings_store.BOT_MANAGEMENT, managed)
                 await s.commit()
             r = await c.post(f"{V1}/stores/{w.a.id}/tickets", headers=h, json={"subject": "قطعی", "body": "وصل نمی‌شود"})
             assert r.status_code == 201, r.text
@@ -247,7 +249,8 @@ async def test_the_message_to_the_reseller_opens_the_ticket_only_in_the_stores_o
                 told = [e.payload for e in queued if f"#{r.json()['number']}" in e.payload["title"]]
             assert len(told) == 1
             taps = [b["callback_data"] for row in told[0].get("reply_markup", {}).get("inline_keyboard", []) for b in row]
-            assert taps == ([f"ctv:{r.json()['id']}"] if bot_token else [])
+            assert taps == ([f"ctv:{r.json()['id']}"] if bot_token and managed else [])
+            assert (settings_store.WEB_PANEL_HINT in told[0]["body"]) is not managed
 
 
 async def test_the_shared_ticket_routes_ask_an_admin_session_for_the_support_grant():
