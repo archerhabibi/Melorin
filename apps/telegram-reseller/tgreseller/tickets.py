@@ -13,7 +13,7 @@ import httpx
 
 from tgmain import core as _module
 from tgmain.errors import CoreError
-from tgmain.ui import TICKET_ICON, TICKET_LABEL, clip
+from tgmain.ui import PRIORITY_LABEL, TICKET_ICON, TICKET_LABEL, clip
 from tgreseller.settings import NAV_TEXTS
 
 log = logging.getLogger("melorin.telegram.reseller")
@@ -27,6 +27,7 @@ BODY_SHOWN = 500
 FILTERS = (("open", "🟡 باز"), ("answered", "🟢 پاسخ‌داده"), ("closed", "⚫ بسته"), ("all", "همه"))
 SENDERS = {"customer": "👤 مشتری", "reseller": "🏪 فروشگاه", "platform": "🎧 مدیریت"}
 TICKETS_BUTTON = "🎫 تیکت‌های مشتریان"
+URGENT = ("high", "urgent")  # priorities worth a mark: the customer (or the platform) flagged the ticket
 
 
 def customer_name(c: dict) -> str:
@@ -56,6 +57,8 @@ def ticket_text(t: dict) -> str:
         f"🎫 <b>#{esc(t.get('number') or '-')}</b> · {esc(t['subject'])}\n"
         f"{esc(customer_line(t['customer']))}\nوضعیت: {TICKET_LABEL.get(t['status'], esc(t['status']))}"
     )
+    if t.get("priority") in URGENT:
+        head += f"  ·  اولویت: {PRIORITY_LABEL[t['priority']]}"
     older = len(messages) - SHOWN_MESSAGES
     hidden = f"<i>… {older} پیام قبلی در پنل وب</i>\n\n" if older > 0 else ""
     return f"{head}\n━━━━━━━━━━\n{hidden}" + "\n\n".join(lines or ["پیامی نیست."])
@@ -161,8 +164,8 @@ class OwnerTicketsMixin:
         if not items and offset:  # the page emptied since its button was drawn (tickets moved to another status)
             return await self._ticket_list(ctx, status, 0)
         rows = [
-            [(f"{TICKET_ICON.get(t['status'], '⚪')} #{t.get('number') or '-'} · {customer_name(t['customer'])[:18]} · {t['subject'][:24]}",
-              f"ctv:{t['id']}")]
+            [(f"{TICKET_ICON.get(t['status'], '⚪')}{'❗' if t.get('priority') in URGENT else ''} #{t.get('number') or '-'}"
+              f" · {customer_name(t['customer'])[:18]} · {t['subject'][:24]}", f"ctv:{t['id']}")]
             for t in items
         ]
         nav = []

@@ -67,6 +67,20 @@ describe('reseller tickets (تیکت مشتریان)', () => {
     await waitFor(() => expect(calls.some(([m, p]) => m === 'POST' && p === `${base}/tickets/t1/close`)).toBe(true));
   });
 
+  it('shows a priority the customer set, in the list and in the ticket', async () => {
+    const coreFetch = vi.fn(async (path) =>
+      path.startsWith(`${base}/tickets?`)
+        ? res({ items: [{ ...ticket, priority: 'high' }], total: 1, limit: 20, offset: 0 })
+        : res({ ...ticket, priority: 'high', messages: [message] }),
+    );
+    render(<ResellerTickets coreFetch={coreFetch} base={base} notify={vi.fn()} />);
+    const row = await screen.findByRole('button', { name: /قطعی/ });
+    expect(row).toHaveTextContent('اولویت مهم');
+    await userEvent.click(row);
+    await screen.findByLabelText('متن پاسخ');
+    expect(screen.getByText(/اولویت مهم/)).toBeInTheDocument();
+  });
+
   it('a failed load is an error with a retry, not an empty list', async () => {
     setup({ listStatus: 500 });
     expect(await screen.findByRole('alert')).toHaveTextContent('ناموفق');

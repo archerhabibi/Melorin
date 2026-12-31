@@ -91,3 +91,13 @@ def test_a_stranger_reaches_no_core_route():
     asyncio.run(bot.cmd_inbox(CTX, ""))
     asyncio.run(bot.cb_desk_view(CTX, "t1"))
     assert bot.calls == []
+
+
+def test_a_ticket_flagged_important_is_marked_in_the_list_and_the_thread():
+    flagged, plain = {**TICKET, "priority": "high"}, {**TICKET, "id": "t2", "priority": "normal"}
+    bot = Bot(answers=[{"items": [flagged, plain], "total": 2}])
+    asyncio.run(bot.cmd_inbox(CTX, ""))
+    first, second = (row[0][0] for row in bot.screens[-1][1][:2])
+    assert "❗" in first and "❗" not in second
+    assert "اولویت: 🟠 مهم" in ticket_text({**flagged, "messages": []})
+    assert "اولویت" not in ticket_text({**plain, "messages": []})

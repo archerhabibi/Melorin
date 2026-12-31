@@ -3,7 +3,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, LifeBuoy, Send } from 'lucide-react';
 import { Empty, Loading, StatusBadge, fa, fd } from '../ui.tsx';
 import { J, card, inp } from '../dashboard/DashboardAccounts.tsx';
-import { AttachButton, PickedImage, TicketImage, msgOf, uploadTicketImage } from '../dashboard/DashboardTickets.tsx';
+import {
+  AttachButton,
+  PRIO_LABEL,
+  PickedImage,
+  TicketImage,
+  msgOf,
+  uploadTicketImage,
+} from '../dashboard/DashboardTickets.tsx';
 import type { Json } from '../types';
 
 const PAGE = 20;
@@ -15,6 +22,8 @@ const FILTERS = [
   ['closed', 'بسته'],
 ];
 const customerName = (c: Json) => c?.name || c?.email || c?.telegram_id || 'مشتری';
+const priorityNote = (t: Json) =>
+  t.priority && t.priority !== 'normal' ? ` · اولویت ${(PRIO_LABEL as Record<string, string>)[t.priority]}` : '';
 const authorOf = (m: Json) => {
   if (m.sender === 'platform') return 'پشتیبانی پلتفرم';
   if (m.sender === 'reseller') return `نماینده · ${m.sender_name || ''}`;
@@ -129,6 +138,7 @@ function Thread({
               <p className="text-xs text-muted">
                 #{ticket.number} · <bdi>{customerName(ticket.customer)}</bdi>
                 {ticket.customer?.email && ticket.customer.name ? <bdi> · {ticket.customer.email}</bdi> : null}
+                {priorityNote(ticket)}
               </p>
             </div>
             <StatusBadge status={ticket.status} />
@@ -274,6 +284,7 @@ export default function ResellerTickets({ coreFetch, base, notify }: { coreFetch
                 </span>
                 <span className="block text-xs text-muted">
                   #{t.number} · <bdi>{customerName(t.customer)}</bdi> · {fa(t.message_count)} پیام · {fd(t.updated_at)}
+                  {priorityNote(t)}
                 </span>
                 {t.last_message && (
                   <span className="block truncate text-sm text-muted">

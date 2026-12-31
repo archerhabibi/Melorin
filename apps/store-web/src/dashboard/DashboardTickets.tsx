@@ -11,7 +11,7 @@ const PRIO = [
   ['normal', 'عادی'],
   ['high', 'مهم'],
 ];
-const PRIO_LABEL = { low: 'کم', normal: 'عادی', high: 'مهم', urgent: 'فوری' };
+export const PRIO_LABEL = { low: 'کم', normal: 'عادی', high: 'مهم', urgent: 'فوری' };
 const timeOnly = (d: Json) => new Date(d).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
 const dayLabel = (d: Json) => new Date(d).toLocaleDateString('fa-IR', { dateStyle: 'full' });
 export async function msgOf(r: Json, fallback: Json) {
