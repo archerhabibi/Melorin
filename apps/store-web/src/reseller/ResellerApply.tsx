@@ -21,6 +21,7 @@ import {
   Award,
   ServerCog,
   Undo2,
+  LifeBuoy,
 } from 'lucide-react';
 import { Loading, StatusBadge, fd } from '../ui.tsx';
 import { J, card, btn, ghost, inp } from './ResellerData.tsx';
@@ -351,6 +352,7 @@ export const tabs = [
   ['referral', 'برنامهٔ معرفی', Gift],
   ['loyalty', 'باشگاه مشتریان', Award],
   ['customers', 'مشتریان', Users],
+  ['tickets', 'تیکت مشتریان', LifeBuoy],
   ['accounts', 'اکانت‌های مشتریان', Gauge],
   ['usage', 'گزارش مصرف', Activity],
   ['broadcast', 'پیام همگانی', Megaphone],

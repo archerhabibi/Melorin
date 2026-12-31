@@ -13,6 +13,7 @@ import ResellerSubBranding from './ResellerSubBranding.tsx';
 import ResellerLogo from './reseller/ResellerLogo.tsx';
 import BankSms from './ResellerBankSms.tsx';
 import Sales from './ResellerSales.tsx';
+import Tickets from './reseller/ResellerTickets.tsx';
 import { OwnerAccounts, Overview, Customers, Payments } from './reseller/ResellerData.tsx';
 import { Keys, Hooks } from './reseller/ResellerSecurity.tsx';
 import { Branding, PayConfig } from './reseller/ResellerSettings.tsx';
@@ -98,6 +99,7 @@ export default function Reseller({
               <ResellerLoyalty coreFetch={coreFetch} storeId={mine.id} notify={notify} currency={mine.currency} />
             )}
             {tab === 'customers' && <Customers coreFetch={coreFetch} base={base} notify={notify} />}
+            {tab === 'tickets' && <Tickets coreFetch={coreFetch} base={base} notify={notify} />}
             {tab === 'accounts' && <OwnerAccounts coreFetch={coreFetch} base={base} notify={notify} />}
             {tab === 'broadcast' && <Broadcast coreFetch={coreFetch} base={base} notify={notify} />}
             {tab === 'events' && <EventCenter coreFetch={coreFetch} base={base} notify={notify} primary={primary} />}
