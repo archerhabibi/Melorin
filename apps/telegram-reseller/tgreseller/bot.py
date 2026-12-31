@@ -21,15 +21,16 @@ from tgmain.logsafe import TOKEN_RE, RedactTokens  # noqa: E402,F401
 
 from tgreseller.sales import OwnerSalesMixin  # noqa: E402
 from tgreseller.settings import SETTINGS_ROWS, OwnerSettingsMixin  # noqa: E402
+from tgreseller.tickets import TICKETS_BUTTON, OwnerTicketsMixin  # noqa: E402
 
 money, keyboard, esc = _module.money, _module.keyboard, _module.esc
 
 log = logging.getLogger("melorin.telegram.reseller")
 
 OWNER_BUTTON = "🏪 مدیریت فروشگاه"
-OWNER_HELP = "\n\nبخش نماینده:\n/manage مدیریت فروشگاه (کارت، متن‌ها، کیف پول مشتری، پیام همگانی)\n/report گزارش فروش\n/customers مشتریان\n/payments پرداخت‌های در انتظار تأیید\n/returns درخواست‌های مرجوعی\n/refunds استرداد سفارش\n/prices قیمت فروش محصولات\n/usage گزارش مصرف مشتریان\n/myreferral برنامه‌ی رفرال و کمیسیون فروشگاه"
+OWNER_HELP = "\n\nبخش نماینده:\n/manage مدیریت فروشگاه (کارت، متن‌ها، کیف پول مشتری، پیام همگانی)\n/report گزارش فروش\n/customers مشتریان\n/inbox تیکت‌های مشتریان\n/payments پرداخت‌های در انتظار تأیید\n/returns درخواست‌های مرجوعی\n/refunds استرداد سفارش\n/prices قیمت فروش محصولات\n/usage گزارش مصرف مشتریان\n/myreferral برنامه‌ی رفرال و کمیسیون فروشگاه"
 CUSTOMER_COMMANDS = [(c, d) for c, d in _module.BOT_COMMANDS if c != "reseller"]
-OWNER_COMMANDS = [("manage", OWNER_BUTTON), ("report", "📊 گزارش فروش"), ("customers", "👥 مشتریان"), ("payments", "💳 پرداخت‌های در انتظار"), ("returns", "↩️ مرجوعی‌ها"), ("refunds", "🧾 استرداد سفارش"), ("prices", "💲 قیمت فروش"), ("allaccounts", "🗂 اکانت‌های من و مشتریان"), ("usage", "📈 گزارش مصرف"), ("myreferral", "🎁 رفرال و کمیسیون فروشگاه")]
+OWNER_COMMANDS = [("manage", OWNER_BUTTON), ("report", "📊 گزارش فروش"), ("customers", "👥 مشتریان"), ("inbox", TICKETS_BUTTON), ("payments", "💳 پرداخت‌های در انتظار"), ("returns", "↩️ مرجوعی‌ها"), ("refunds", "🧾 استرداد سفارش"), ("prices", "💲 قیمت فروش"), ("allaccounts", "🗂 اکانت‌های من و مشتریان"), ("usage", "📈 گزارش مصرف"), ("myreferral", "🎁 رفرال و کمیسیون فروشگاه")]
 DEBT_LABEL = {"ok": "🟢 عادی", "near": "🟠 نزدیک به سقف بدهی", "reached": "🔴 به سقف بدهی رسیده"}
 OWNER_CACHE_SECONDS = 600
 STORE_CACHE_SECONDS = 60  # welcome / support texts edited by the admin or the owner apply within a minute, no restart
@@ -110,7 +111,7 @@ def payer_line(p: dict) -> str:
     return "👤 پرداخت‌کننده: " + (" · ".join(x for x in parts if x) or "ثبت نشده")
 
 
-class ResellerTelegramRunner(OwnerSalesMixin, OwnerSettingsMixin, _module.TelegramRunner):
+class ResellerTelegramRunner(OwnerTicketsMixin, OwnerSalesMixin, OwnerSettingsMixin, _module.TelegramRunner):
     channel = "reseller"
     secret_env = "MELORIN_RESELLER_BOT_SECRET"
 
@@ -133,6 +134,8 @@ class ResellerTelegramRunner(OwnerSalesMixin, OwnerSettingsMixin, _module.Telegr
                                "osp": self.cb_tool_suspend_ask, "ospc": self.cb_tool_suspend, "ors": self.cb_tool_resume})
         self.commands.pop("/reseller", None)  # reseller bots have no sub-resellers
         self.callbacks.update({"rv": self.cb_review, "prc": self.cb_price_pick, "prs": self.cb_price_scope, "mg": self.cb_manage, "own": self.cb_own})
+        self.commands["/inbox"] = self.cmd_inbox
+        self.callbacks.update({"ctl": self.cb_desk_list, "ctv": self.cb_desk_view})
         self.callbacks.update({"rt": self.cb_return_decide, "rf": self.cb_refund_ask, "rfy": self.cb_refund_do})
 
     # ---------- connection health ----------
@@ -267,7 +270,12 @@ class ResellerTelegramRunner(OwnerSalesMixin, OwnerSettingsMixin, _module.Telegr
         except _module.CoreError:
             waiting = []
         return_label = f"↩️ مرجوعی‌های منتظر ({len(waiting)})" if waiting else "↩️ مرجوعی‌ها"
-        rows = [[("📊 گزارش فروش", "mg:report"), ("👥 مشتریان", "mg:customers")], [("🗂 اکانت‌های مشتریان", "mg:accounts")], [(pay_label, "mg:payments"), ("💲 قیمت فروش", "mg:prices")], [(return_label, "mg:returns"), ("🧾 استرداد سفارش", "mg:sales")], [("📈 گزارش مصرف", "mg:usage"), ("🎁 رفرال و کمیسیون", "mg:referral")]] + SETTINGS_ROWS
+        try:
+            open_tickets = (await self.api(ctx, "GET", f"/api/v1/stores/{s['id']}/reseller/tickets?status=open&limit=1"))["total"]
+        except _module.CoreError:
+            open_tickets = 0
+        ticket_label = f"{TICKETS_BUTTON} ({open_tickets} باز)" if open_tickets else TICKETS_BUTTON
+        rows = [[("📊 گزارش فروش", "mg:report"), ("👥 مشتریان", "mg:customers")], [("🗂 اکانت‌های مشتریان", "mg:accounts")], [(ticket_label, "ctl:open:0")], [(pay_label, "mg:payments"), ("💲 قیمت فروش", "mg:prices")], [(return_label, "mg:returns"), ("🧾 استرداد سفارش", "mg:sales")], [("📈 گزارش مصرف", "mg:usage"), ("🎁 رفرال و کمیسیون", "mg:referral")]] + SETTINGS_ROWS
         site = await self.account_url(ctx)
         if site:
             rows.append([("🌐 ورود به فروشگاه در وب", site)])
