@@ -503,6 +503,247 @@ Never write secrets (tokens, passwords, keys, `.env` values) in this file.
 
 <!-- AUTO-ENTRIES-BELOW (newest first) -->
 
+### 2026-12-31 11:16 UTC - melorin-dev-bot - other, api, shared  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** chore(release): version 0.7.0 - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Session: https://claude.ai/code/session_018Uu2G3NCyHje6B4Mhx7e5i
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (5):** `CHANGELOG.md`, `README.fa.md`, `README.md`, `apps/api/pyproject.toml`, `packages/api-client/openapi.json`
+- **Ref:** `759e1bb`
+
+### 2026-12-31 10:00 UTC - melorin-dev-bot - other  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** docs(changelog): a reseller's website and bot management are off until the main administrator switches them on - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Session: https://claude.ai/code/session_01Gwg3V1S1jKMzUG6EDjVcMf
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `CHANGELOG.md`
+- **Ref:** `fa73a36`
+
+### 2026-12-31 09:55 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(notifications): no management button to a reseller while the store bot does not manage the store - A waiting receipt, return or ticket still reaches the reseller. While the platform switch is off it carries no button the store bot would refuse, and says to use the reseller panel on the website.…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (8):** `apps/api/melorin/core/deps.py`, `apps/api/melorin/core/settings_store.py`, `apps/api/melorin/modules/eventcenter/rules.py`, `apps/api/melorin/modules/orders/service/account_return.py`, `apps/api/melorin/modules/tickets/store_desk.py`, `apps/api/tests/http/test_reseller_tickets_http.py`, `apps/api/tests/service/test_admin_notice_routing.py`, `apps/api/tests/service/test_reseller_refund.py`
+- **Ref:** `34c4e75`
+
+### 2026-12-31 09:50 UTC - melorin-dev-bot - admin-web, api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(reseller): a domain no longer switches a reseller's website on; only the main administrator does - The reseller web store is off by default. Registering the first domain used to turn it on by itself, and any admin role that may edit resellers could change the switch. Now the switch changes only…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (6):** `apps/admin-web/src/features/stores/ResellerParts.tsx`, `apps/admin-web/src/help/content/stores.ts`, `apps/api/melorin/modules/admin/resellers.py`, `apps/api/melorin/modules/reseller/onboarding.py`, `apps/api/tests/contracts/test_reseller_website.py`, `docs/engineering/DECISIONS.md`
+- **Ref:** `cfc2bca`
+
+### 2026-12-31 09:44 UTC - melorin-dev-bot - admin-web  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(admin-web): the store-management switch for reseller bots, on the resellers screen - Off until the main administrator turns it on. Hidden for roles that may not read system settings, and a failed load is not shown as "off". Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Sessi…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (4):** `apps/admin-web/src/features/stores/BotManagementSwitch.tsx`, `apps/admin-web/src/features/stores/ResellersView.tsx`, `apps/admin-web/src/help/content/stores.ts`, `apps/admin-web/tests/bot-management-switch.test.jsx`
+- **Ref:** `d5c41f7`
+
+### 2026-12-31 09:11 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(reseller-bot): without the platform switch there is no store management, and the bot says why - No «🏪» button and no management commands; an old keyboard, a typed command or a saved button gets Core's explanation. Switching it on is picked up at the next message; off removes the button within …
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/telegram-reseller/tests/test_bot_management_switch.py`, `apps/telegram-reseller/tgreseller/bot.py`
+- **Ref:** `2b37247`
+
+### 2026-12-31 09:10 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(reseller): a platform switch, off by default, for managing a store from its own bot - reseller.bot_management_enabled (system setting; only the owner admin role may change it). Core refuses every owner-plane request of a store-bot session while it is off, so hiding a button is not the guard. T…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (4):** `apps/api/melorin/core/deps.py`, `apps/api/melorin/core/settings_store.py`, `apps/api/melorin/modules/admin/settings.py`, `apps/api/tests/unit/test_reseller_bot_management_switch.py`
+- **Ref:** `7169b92`
+
+### 2026-12-31 08:19 UTC - melorin-dev-bot - docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** docs(store): the public store settings, where each is stored and where it shows - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Session: https://claude.ai/code/session_01Seff8LNaG5saov6vgyfyhd
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `docs/13-CATALOG-STORE-RESELLER.md`
+- **Ref:** `b374631`
+
+### 2026-12-31 08:18 UTC - melorin-dev-bot - store-web, bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(reseller-bot): without a welcome text the bot introduces the store like its website - /start falls back to the store's headline and introduction; an own welcome text still wins and a store that set nothing reads as before. The reseller form says which settings the bot shows. Co-Authored-By: Cl…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/store-web/src/reseller/ResellerSettings.tsx`, `apps/telegram-reseller/tests/test_store_settings.py`, `apps/telegram-reseller/tgreseller/bot.py`
+- **Ref:** `9887c5e`
+
+### 2026-12-31 08:16 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(reseller-bot): support shows the store's contact and support link - The website's footer already showed them; the store bot only showed the support text. A link Telegram does not accept as a button is sent as text, and tg:// links are URL buttons instead of callback data. Co-Authored-By: Claud…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/telegram-main/tgmain/ui.py`, `apps/telegram-reseller/tests/test_store_settings.py`, `apps/telegram-reseller/tgreseller/bot.py`
+- **Ref:** `d94825d`
+
+### 2026-12-31 07:50 UTC - melorin-dev-bot - store-web  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(store-web): the website shows the store's own settings - Headline and introduction on the home page, the main colour on primary buttons (with readable black or white text), support text, contact and support link in the footer, and the store's own terms in the FAQ (the same text its bot shows).…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (9):** `apps/store-web/src/App.tsx`, `apps/store-web/src/HeroSection.tsx`, `apps/store-web/src/InfoSections.tsx`, `apps/store-web/src/Reseller.tsx`, `apps/store-web/src/SiteFooter.tsx`, `apps/store-web/src/reseller/ResellerSettings.tsx`, `apps/store-web/src/storeBrand.tsx`, `apps/store-web/src/useStoreCatalog.ts` (+1 more)
+- **Ref:** `cbac452`
+
+### 2026-12-31 07:47 UTC - melorin-dev-bot - api, tests, store-web  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(branding): typed, validated public store settings; a save changes only what was sent - stores.branding now has five explicit settings (primary_color, support_url, contact, headline, intro). The patch refuses unknown keys, keeps unsent settings and the internal subscription records, and public …
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (14):** `apps/api/melorin/domain/store_branding.py`, `apps/api/melorin/modules/catalog/branding.py`, `apps/api/melorin/modules/catalog/router.py`, `apps/api/melorin/modules/catalog/schemas.py`, `apps/api/melorin/modules/reseller/routes/store_profile.py`, `apps/api/melorin/modules/reseller/schemas.py`, `apps/api/tests/http/test_reseller_routes_http.py`, `apps/api/tests/http/test_store_logo_http.py` (+6 more)
+- **Ref:** `667859e`
+
+### 2026-12-31 06:44 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(catalog): public store answers no longer carry the internal branding records - stores.branding also holds "sub" and "sub_applied" (which panel was written, when, with what digest); the public store routes returned the whole column. Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claud…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/api/melorin/domain/store_branding.py`, `apps/api/melorin/modules/catalog/router.py`, `apps/api/tests/http/test_reseller_routes_http.py`
+- **Ref:** `bd5eca2`
+
+### 2026-12-31 06:28 UTC - melorin-dev-bot - tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** test(tickets): a removed reseller account and another store's pictures are refused - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Session: https://claude.ai/code/session_01QDobfCtUcsh1TrEDhA14i2
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `apps/api/tests/http/test_reseller_tickets_http.py`
+- **Ref:** `2052294`
+
+### 2026-12-31 06:27 UTC - melorin-dev-bot - store-web, bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(reseller): the reseller sees a ticket's priority in the web panel and the store bot - The customer and the platform could see that a ticket was flagged important; the reseller, who answers it, could not. Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Session: https://claude.ai…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (5):** `apps/store-web/src/dashboard/DashboardTickets.tsx`, `apps/store-web/src/reseller/ResellerTickets.tsx`, `apps/store-web/tests/reseller-tickets.test.jsx`, `apps/telegram-reseller/tests/test_owner_tickets.py`, `apps/telegram-reseller/tgreseller/tickets.py`
+- **Ref:** `68a6165`
+
+### 2026-12-31 06:26 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(telegram): a ticket thread full of links still fits in one Telegram message - Each shown message was cut to 600 raw characters and escaped afterwards, so "&", "<" and ">" could push the screen past Telegram's limit; the cut could then drop the newest message or split an entity. The thread now u…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/telegram-main/tests/test_ticket_pictures.py`, `apps/telegram-main/tgmain/handlers/tickets.py`
+- **Ref:** `ed939ba`
+
+### 2026-12-31 06:26 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(notifications): the main bot is not given buttons only the store bot answers - When a reseller cannot be reached through the store's own bot, the notice is sent by the main bot. Its inline buttons (open ticket, waiting payments, returns) use callbacks that only the reseller bot handles, so they…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/api/melorin/worker/runner.py`, `apps/api/tests/service/test_worker_runner_db.py`
+- **Ref:** `8afa884`
+
+### 2026-12-31 05:57 UTC - melorin-dev-bot - docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** docs(tickets): who owns a reseller store's ticket and what each account may do - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Session: https://claude.ai/code/session_01TJkVJMKaBT5ZxJ8joRjEGx
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `docs/16-COMMUNICATION-SUPPORT.md`
+- **Ref:** `59874a1`
+
+### 2026-12-31 05:56 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(telegram): a support picture Telegram refuses as a photo reaches the customer as a file - A tall or very large picture in a ticket (now also the reseller's) made sendPhoto fail and the handler stop. The customer's bot now does what the reseller's desk does: send it as a file, say so when neithe…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (4):** `apps/telegram-main/tests/test_ticket_pictures.py`, `apps/telegram-main/tgmain/handlers/tickets.py`, `apps/telegram-main/tgmain/ui.py`, `apps/telegram-reseller/tgreseller/tickets.py`
+- **Ref:** `0384cbe`
+
+### 2026-12-31 05:55 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(tickets): a platform administrator's ticket is not announced to the reseller's group - The reseller's desk already hides a ticket that a platform administrator's account filed in his store, but the Event Center still posted its number and subject to the reseller's Telegram group. It now goes to…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (5):** `apps/api/melorin/core/store_team.py`, `apps/api/melorin/modules/eventcenter/rules.py`, `apps/api/melorin/modules/tickets/queries.py`, `apps/api/tests/http/test_reseller_tickets_http.py`, `apps/api/tests/service/test_event_center.py`
+- **Ref:** `7d71f3f`
+
+### 2026-12-31 05:18 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(tickets): an admin session needs the support grant on the shared ticket routes - /tickets/{id} and its messages serve both the customer and the admin panel session, and only checked ownership: an admin whose role has no support grant (finance) could read any ticket, internal notes included, and…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/api/melorin/core/deps.py`, `apps/api/melorin/modules/tickets/router.py`, `apps/api/tests/http/test_reseller_tickets_http.py`
+- **Ref:** `3252028`
+
+### 2026-12-31 05:16 UTC - melorin-dev-bot - tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** test(backup): the restore tests' scratch database has ticket_messages - Migration 0012 adds a column to ticket_messages, which the hand-built schema of the restore tests did not have, so the upgrade of every restored copy failed (quality-suite red since 31610410). Co-Authored-By: Claude Sonnet 5.6 …
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/api/tests/postgres/_backup_env.py`, `apps/api/tests/postgres/test_backup_drill_postgres.py`
+- **Ref:** `0eccace`
+
+### 2026-12-31 04:51 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(reseller): the ticket message to the reseller opens the ticket in the store bot
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/api/melorin/modules/tickets/store_desk.py`, `apps/api/tests/http/test_reseller_tickets_http.py`
+- **Ref:** `a7aa5f8`
+
+### 2026-12-31 04:50 UTC - melorin-dev-bot - store-web  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(store-web): the reseller's ticket list leaves a page that emptied - Answering the only ticket of page 2 under a status filter showed "no tickets" with no way back to page 1.
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/store-web/src/reseller/ResellerTickets.tsx`, `apps/store-web/tests/reseller-tickets.test.jsx`
+- **Ref:** `bed5a91`
+
+### 2026-12-31 04:48 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(reseller): store-panel tickets need the support grant in an admin session - A finance admin was refused on /admin/tickets but could read a reseller store's tickets through the reseller panel routes.
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/api/melorin/core/deps.py`, `apps/api/melorin/modules/reseller/routes/tickets.py`, `apps/api/tests/http/test_reseller_tickets_http.py`
+- **Ref:** `90a4362`
+
+### 2026-12-31 04:37 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(reseller-bot): the bot source never names the panel (contract guard)
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `apps/telegram-reseller/tgreseller/tickets.py`
+- **Ref:** `38aa994`
+
+### 2026-12-31 04:17 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(reseller-bot): the reseller answers and closes customer tickets - A text or a picture with a caption answers; closing asks first. The half-written answer is dropped by any command, button or main-menu text, so a later message never reaches a customer by accident.
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/telegram-reseller/tests/test_owner_ticket_replies.py`, `apps/telegram-reseller/tgreseller/bot.py`, `apps/telegram-reseller/tgreseller/tickets.py`
+- **Ref:** `3540966`
+
+### 2026-12-31 04:15 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(reseller-bot): the reseller lists and reads his customers' tickets - /inbox and a button on the store management screen: status filter and pages from the server, the last messages with who wrote each, and the pictures. Uses the same Core routes as the web panel.
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/telegram-reseller/tests/test_owner_tickets.py`, `apps/telegram-reseller/tgreseller/bot.py`, `apps/telegram-reseller/tgreseller/tickets.py`
+- **Ref:** `12cb7b3`
+
+### 2026-12-31 04:03 UTC - melorin-dev-bot - store-web  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(reseller): the web panel lists, answers and closes customer tickets - A new tab in the reseller panel: status filter and pages from the server, the conversation with who wrote each message, a text or picture reply and a confirmed close. A failed load is shown as an error, not as an empty list.
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (5):** `apps/store-web/src/Reseller.tsx`, `apps/store-web/src/dashboard/DashboardTickets.tsx`, `apps/store-web/src/reseller/ResellerApply.tsx`, `apps/store-web/src/reseller/ResellerTickets.tsx`, `apps/store-web/tests/reseller-tickets.test.jsx`
+- **Ref:** `5ba459d`
+
+### 2026-12-31 03:59 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(reseller): the reseller is told directly when a customer writes a ticket - Every reseller account of the store gets one DM per customer message (new ticket or reply), through the store bot with the main bot as fallback. The Event Center group notice is unchanged.
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (5):** `apps/api/melorin/domain/messaging_policy.py`, `apps/api/melorin/modules/tickets/router.py`, `apps/api/melorin/modules/tickets/service.py`, `apps/api/melorin/modules/tickets/store_desk.py`, `apps/api/tests/http/test_reseller_tickets_http.py`
+- **Ref:** `85c33c0`
+
+
 ### 2026-12-28 05:51 UTC - melorin-dev-bot - store-web  _(auto)_
 - **Before:** _not provided by the author_
 - **Problem:** _not provided by the author_
