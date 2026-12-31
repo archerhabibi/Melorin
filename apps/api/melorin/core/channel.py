@@ -351,12 +351,13 @@ def ensure_store(claims: SessionClaims, store_id: uuid.UUID) -> None:
 async def ensure_owner_store(session, claims: SessionClaims, user_id: uuid.UUID, store_id: uuid.UUID) -> None:
     """Owner plane (reseller panel): the store's own channels, OR the main store acting as the account hub - but then only
     for a store the user really owns, so a main-store session can neither reach nor even join somebody else's store."""
+    from melorin.core import store_team
     from melorin.kernel.models.stores import Store
 
     if claims.is_admin or claims.store_id == store_id:
         return
     main = await _main(session)
-    owns = await session.scalar(select(Store.id).where(Store.id == store_id, Store.owner_user_id == user_id))
+    owns = await session.scalar(select(Store.id).where(Store.id == store_id, store_team.reseller_store_ids(user_id)))
     if claims.store_id == main.id and owns is not None:
         return
     inc("melorin_channel_rejected_total", reason="owner_store_mismatch")

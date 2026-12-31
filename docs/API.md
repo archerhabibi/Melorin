@@ -35,10 +35,14 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 
 <!-- BEGIN GENERATED ROUTES (scripts/gen_docs.py) -->
 
-### `admin` (209)
+### `admin` (215)
 
 | Method | Path | Operation |
 |---|---|---|
+| GET | `/api/v1/admin/account-returns` | Account Returns |
+| POST | `/api/v1/admin/account-returns/{return_id}/approve` | Approve Account Return |
+| POST | `/api/v1/admin/account-returns/{return_id}/reject` | Reject Account Return |
+| POST | `/api/v1/admin/account-returns/{return_id}/retry` | Retry Account Return |
 | GET | `/api/v1/admin/audit` | Audit Log |
 | GET | `/api/v1/admin/backups` | Overview |
 | PUT | `/api/v1/admin/backups/policy` | Update Policy |
@@ -198,6 +202,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | PUT | `/api/v1/admin/reseller-stores/{store_id}/api` | Toggle Reseller Api |
 | PUT | `/api/v1/admin/resellers/{store_id}/suspend-policy` | Set Suspend Policy |
 | GET | `/api/v1/admin/settings` | Settings |
+| PUT | `/api/v1/admin/settings/returns-policy` | Update Return Policy |
 | PUT | `/api/v1/admin/settings/{key}` | Update Setting |
 | GET | `/api/v1/admin/store-admins` | Governance List |
 | POST | `/api/v1/admin/store-admins/refresh` | Governance Refresh |
@@ -213,6 +218,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | POST | `/api/v1/admin/stores/{store_id}/bank-sms/token` | Bank Sms Rotate Token |
 | POST | `/api/v1/admin/stores/{store_id}/bank-sms/{sms_id}/ignore` | Bank Sms Ignore |
 | POST | `/api/v1/admin/stores/{store_id}/bank-sms/{sms_id}/link` | Bank Sms Link |
+| GET | `/api/v1/admin/stores/{store_id}/payment-archive` | Store Payment Archive |
 | GET | `/api/v1/admin/stores/{store_id}/receipt-duplicates/settings` | Receipt Dup Settings |
 | PUT | `/api/v1/admin/stores/{store_id}/receipt-duplicates/settings` | Receipt Dup Save Settings |
 | GET | `/api/v1/admin/stores/{store_id}/receipt-review` | Receipt Review Queue |
@@ -267,13 +273,16 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | PUT | `/api/v1/admin/integrations/telegram/main-bot-username` | Set Main Bot Username |
 | POST | `/api/v1/admin/integrations/telegram/test` | Test Telegram |
 
-### `admin-resellers` (6)
+### `admin-resellers` (9)
 
 | Method | Path | Operation |
 |---|---|---|
 | GET | `/api/v1/admin/resellers` | List Resellers |
 | GET | `/api/v1/admin/resellers/{store_id}` | Get Reseller |
 | PATCH | `/api/v1/admin/resellers/{store_id}` | Edit Reseller |
+| GET | `/api/v1/admin/resellers/{store_id}/accounts` | List Reseller Accounts |
+| POST | `/api/v1/admin/resellers/{store_id}/accounts` | Add Reseller Account |
+| DELETE | `/api/v1/admin/resellers/{store_id}/accounts/{user_id}` | Remove Reseller Account |
 | PUT | `/api/v1/admin/resellers/{store_id}/bot-token` | Set Bot Token |
 | DELETE | `/api/v1/admin/resellers/{store_id}/bot-token` | Clear Bot Token |
 | POST | `/api/v1/admin/resellers/{store_id}/verify-bot` | Verify Store Bot |
@@ -290,6 +299,13 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | POST | `/api/v1/admin/admins/{admin_id}/reset-access` | Reset Admin Access |
 | POST | `/api/v1/admin/admins/{admin_id}/revoke-sessions` | Revoke Admin Sessions |
 | GET | `/api/v1/admin/me` | Admin Me |
+
+### `admin-wallet` (2)
+
+| Method | Path | Operation |
+|---|---|---|
+| GET | `/api/v1/admin/users/{customer_id}/wallet` | Main Store Customer Wallet |
+| POST | `/api/v1/admin/users/{customer_id}/wallet` | Adjust Main Store Customer Wallet |
 
 ### `auth` (32)
 
@@ -441,7 +457,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | GET | `/api/v1/stores/{store_id}/orders/{order_id}` | Get Order |
 | POST | `/api/v1/stores/{store_id}/test-account` | Test Account |
 
-### `payments` (7)
+### `payments` (8)
 
 | Method | Path | Operation |
 |---|---|---|
@@ -450,6 +466,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | POST | `/api/v1/payments/callbacks/{provider}` | Payment Callback Post |
 | GET | `/api/v1/stores/{store_id}/payments` | My Payments |
 | GET | `/api/v1/stores/{store_id}/payments/{payment_id}` | Get Payment |
+| GET | `/api/v1/stores/{store_id}/payments/{payment_id}/purchase-intent` | Get Purchase Intent |
 | POST | `/api/v1/stores/{store_id}/payments/{payment_id}/receipt` | Upload Receipt |
 | POST | `/api/v1/stores/{store_id}/wallet/topups` | Topup |
 
@@ -473,7 +490,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | GET | `/api/v1/reports/payments` | Payment Totals |
 | GET | `/api/v1/reports/stores/{store_id}/sales` | Store Sales |
 
-### `reseller` (69)
+### `reseller` (88)
 
 | Method | Path | Operation |
 |---|---|---|
@@ -483,6 +500,10 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | POST | `/api/v1/reseller/applications/{application_id}/details` | Submit Details |
 | GET | `/api/v1/reseller/applications/{application_id}/verification` | Verification Status |
 | POST | `/api/v1/reseller/applications/{application_id}/verify-now` | Verify Now |
+| GET | `/api/v1/stores/{store_id}/reseller/account-returns` | Store Returns |
+| POST | `/api/v1/stores/{store_id}/reseller/account-returns/{return_id}/approve` | Approve Return |
+| POST | `/api/v1/stores/{store_id}/reseller/account-returns/{return_id}/reject` | Reject Return |
+| POST | `/api/v1/stores/{store_id}/reseller/account-returns/{return_id}/retry` | Retry Return |
 | GET | `/api/v1/stores/{store_id}/reseller/accounts` | Store Accounts |
 | GET | `/api/v1/stores/{store_id}/reseller/accounts/summary` | Store Accounts Summary |
 | GET | `/api/v1/stores/{store_id}/reseller/accounts/{account_id}` | Store Account |
@@ -516,6 +537,9 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | GET | `/api/v1/stores/{store_id}/reseller/logo` | Logo Get |
 | PUT | `/api/v1/stores/{store_id}/reseller/logo` | Logo Put |
 | DELETE | `/api/v1/stores/{store_id}/reseller/logo` | Logo Delete |
+| GET | `/api/v1/stores/{store_id}/reseller/orders` | Store Orders |
+| POST | `/api/v1/stores/{store_id}/reseller/orders/{order_id}/refund` | Refund Order |
+| GET | `/api/v1/stores/{store_id}/reseller/orders/{order_id}/refund-quote` | Refund Quote |
 | GET | `/api/v1/stores/{store_id}/reseller/panel-admin` | My Panel Admins |
 | GET | `/api/v1/stores/{store_id}/reseller/panel-admin/change-requests` | My Requests |
 | POST | `/api/v1/stores/{store_id}/reseller/panel-admin/change-requests` | Request Change |
@@ -523,7 +547,10 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | GET | `/api/v1/stores/{store_id}/reseller/payment-config` | Get Payment Config |
 | PUT | `/api/v1/stores/{store_id}/reseller/payment-config/{provider}` | Put Payment Config |
 | GET | `/api/v1/stores/{store_id}/reseller/payments` | Store Payments |
+| GET | `/api/v1/stores/{store_id}/reseller/payments/{payment_id}/receipt` | Store Payment Receipt |
 | GET | `/api/v1/stores/{store_id}/reseller/payments/{payment_id}/receipt-duplicates` | Reseller Payment Receipt Duplicates |
+| POST | `/api/v1/stores/{store_id}/reseller/payments/{payment_id}/reconcile-create` | Reconcile Store Payment Create |
+| POST | `/api/v1/stores/{store_id}/reseller/payments/{payment_id}/refund` | Refund Store Payment |
 | POST | `/api/v1/stores/{store_id}/reseller/payments/{payment_id}/review` | Review Store Payment |
 | GET | `/api/v1/stores/{store_id}/reseller/prices` | Reseller Prices |
 | POST | `/api/v1/stores/{store_id}/reseller/prices/batch` | Set Reseller Prices Batch |
@@ -537,6 +564,15 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | GET | `/api/v1/stores/{store_id}/reseller/reports` | Report |
 | GET | `/api/v1/stores/{store_id}/reseller/sub-branding` | Sub Branding Get |
 | PUT | `/api/v1/stores/{store_id}/reseller/sub-branding` | Sub Branding Put |
+| GET | `/api/v1/stores/{store_id}/reseller/team` | Store Team List |
+| POST | `/api/v1/stores/{store_id}/reseller/team` | Add Team Account |
+| DELETE | `/api/v1/stores/{store_id}/reseller/team/{user_id}` | Remove Team Account |
+| GET | `/api/v1/stores/{store_id}/reseller/tickets` | List Tickets |
+| POST | `/api/v1/stores/{store_id}/reseller/tickets/attachments` | Upload Ticket Attachment |
+| GET | `/api/v1/stores/{store_id}/reseller/tickets/{ticket_id}` | Ticket Detail |
+| POST | `/api/v1/stores/{store_id}/reseller/tickets/{ticket_id}/close` | Close Ticket |
+| POST | `/api/v1/stores/{store_id}/reseller/tickets/{ticket_id}/messages` | Reply To Ticket |
+| GET | `/api/v1/stores/{store_id}/reseller/tickets/{ticket_id}/messages/{message_id}/attachment` | Ticket Attachment |
 | GET | `/api/v1/stores/{store_id}/reseller/usage-report` | Usage Report |
 | GET | `/api/v1/stores/{store_id}/reseller/webhooks` | List Webhooks |
 | POST | `/api/v1/stores/{store_id}/reseller/webhooks` | Create Webhook |
@@ -608,10 +644,11 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | POST | `/api/v1/stores/{store_id}/vpn-accounts/{account_id}/tools/rotate-subscription` | Rotate Customer |
 | GET | `/api/v1/stores/{store_id}/vpn-accounts/{account_id}/tools/usage` | Usage Customer |
 
-### `vpn-accounts` (7)
+### `vpn-accounts` (9)
 
 | Method | Path | Operation |
 |---|---|---|
+| GET | `/api/v1/stores/{store_id}/account-returns/{return_id}` | Get Return |
 | GET | `/api/v1/stores/{store_id}/vpn-accounts` | Mine |
 | GET | `/api/v1/stores/{store_id}/vpn-accounts/return-rules` | Return Rules |
 | GET | `/api/v1/stores/{store_id}/vpn-accounts/summary` | Summary |
@@ -619,6 +656,7 @@ Some SRS surface area remains intentionally behind adapters/jobs: Telegram deliv
 | GET | `/api/v1/stores/{store_id}/vpn-accounts/{account_id}/qr.png` | Qr |
 | POST | `/api/v1/stores/{store_id}/vpn-accounts/{account_id}/refresh` | Refresh |
 | POST | `/api/v1/stores/{store_id}/vpn-accounts/{account_id}/return` | Return Vpn Account |
+| GET | `/api/v1/stores/{store_id}/vpn-accounts/{account_id}/return-preview` | Return Preview |
 
 ### `wallet` (2)
 

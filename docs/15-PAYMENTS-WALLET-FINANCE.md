@@ -285,3 +285,10 @@ API errors: `REFUND_IN_PROGRESS` (409, live lease), `REFUND_MANUAL_REVIEW` (409)
 ## Ledger audit (read-only)
 
 `wallet.ledger_audit(session)` is the executable invariant check: every transaction sums to zero, every wallet `balance` equals the sum of its ledger entries, and every reversal is the exact negation of the transaction it reverses. `ledger_audit_job` runs it daily at 20:50 UTC (00:20 Tehran); any finding is logged at ERROR level as `LEDGER AUDIT FAILED` with the offending ids - alert on that line. The audit never writes or corrects anything: a finding is a manual-review item. On PostgreSQL the first invariant is also enforced at COMMIT by the `ledger_entries_balanced` trigger (docs/19).
+
+
+### به‌روزرسانی اجرایی 2026-12-28 — اصلاحات کیف پول و top-up
+- شارژ و کسر دستی کیف پول Main Store از مسیر مشترک Core و ledger دوطرفه انجام می‌شود؛ endpointهای ادمین `GET/POST /api/v1/admin/users/{customer_id}/wallet` و جزئیات کاربر در Admin UI آن را مصرف می‌کنند.
+- حساب مقابل Main Store از نوع `store:{store_id}:manual_wallet_adjustment` است؛ کیف پول و cash account نمایندگی جدا باقی می‌مانند. دلیل، actor، store و customer در audit ثبت می‌شوند؛ overdraft و idempotency-key reuse رد می‌شوند.
+- top-up اختیاری می‌تواند purchase intent را در `Payment.meta` نگه دارد. این intent فقط انتخاب‌ها را نگه می‌دارد، نه قیمت را؛ بعد از تأیید top-up، quote تازه و تأیید مشتری لازم است.
+- اعلان تأیید top-up در صورت وجود intent دکمه «ادامه خرید» دارد؛ اعتبار کیف پول و سفارش همچنان دو تراکنش ledger مستقل و idempotent هستند.

@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import select
 
 from _db import make_order, make_product, make_store, make_user, open_session
-from melorin.core import events
+from melorin.core import events, settings_store
 from melorin.core.crypto import encrypt
 from melorin.kernel.models.notifications import TelegramEventDestination
 from melorin.kernel.models.payments import Payment
@@ -398,3 +398,20 @@ async def test_a_failing_admin_alert_is_not_reported_again():
         await rules.report_outbox_failure(s, e)
         await s.flush()
         assert await _rows(s, events.ADMIN_ALERT) == [e] and await _group(s) == []
+
+
+@pytest.mark.parametrize("managed", [False, True])
+async def test_a_reseller_gets_the_decide_button_only_while_the_store_bot_manages_the_store(managed):
+    async with open_session() as s:
+        _, reseller = await _world(s)
+        if managed:
+            await settings_store.set_value(s, settings_store.BOT_MANAGEMENT, True)
+        await events.emit_admin_notice(s, "payment_receipt_review", "رسید تازه\nمبلغ: 1", store_id=reseller.id)
+        await s.flush()
+
+        await _tap_queued(s)
+
+        (told,) = [r.payload for r in await _rows(s, events.NOTIFY)]
+        buttons = [b["callback_data"] for row in (told.get("reply_markup") or {}).get("inline_keyboard", []) for b in row]
+        assert buttons == (["mg:payments"] if managed else [])
+        assert (settings_store.WEB_PANEL_HINT in told["body"]) is not managed

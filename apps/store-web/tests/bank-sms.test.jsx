@@ -105,6 +105,27 @@ describe('reseller bank-SMS auto verification', () => {
     expect(JSON.parse(post[2])).toEqual({ payment_id: 'p1' });
   });
 
+  it('names the payer of every candidate, and again in the confirmation, so equal amounts are not mixed up', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const row = (id, payer) => ({
+      id,
+      status: 'awaiting_review',
+      has_receipt: true,
+      amount: 150000,
+      currency: 'IRT',
+      created_at: '2026-10-24T19:10:00Z',
+      payer,
+    });
+    const { calls } = setup({ payments: [row('p1', { name: 'Sara' }), row('p2', null)] });
+    const select = await screen.findByLabelText('اتصال به پرداخت');
+    const [, first, second] = select.querySelectorAll('option');
+    expect(first.textContent).toContain('Sara');
+    expect(second.textContent).toContain('ثبت نشده');
+    await userEvent.selectOptions(select, 'p1');
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Sara'));
+    expect(calls.some(([m]) => m === 'POST')).toBe(false);
+  });
+
   it('shows the one-time webhook token returned by the first activation', async () => {
     const { notify } = setup({
       src: source({ configured: false, is_enabled: false, auto_verify: false, has_token: false, token_hint: null }),

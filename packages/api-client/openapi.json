@@ -840,7 +840,7 @@
         "type": "object"
       },
       "ApplicationDetailsIn": {
-        "description": "Second step of an approved request: the store hostname and the reseller's bot token.",
+        "description": "Second step of an approved request: the reseller's bot token (and, optionally, a store hostname).",
         "properties": {
           "bot_token": {
             "maxLength": 100,
@@ -849,21 +849,27 @@
             "type": "string"
           },
           "domain": {
-            "maxLength": 255,
-            "minLength": 4,
-            "title": "Domain",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 4,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
           }
         },
         "required": [
-          "domain",
           "bot_token"
         ],
         "title": "ApplicationDetailsIn",
         "type": "object"
       },
       "ApplicationIn": {
-        "description": "Reseller application. ``domain`` and ``bot_token`` are given together (web form: one-step) or both omitted\n(Telegram: request first, details are collected after the admin approves).",
+        "description": "Reseller application. ``bot_token`` may come with the request (web form: one step) or be left out (Telegram: request first,\nthe token is collected after the admin approves). A ``domain`` is never required: a reseller starts with the bot only and the\nadmin adds a domain later, which switches the reseller's website on.",
         "properties": {
           "bot_token": {
             "anyOf": [
@@ -2218,6 +2224,20 @@
         "title": "Body_upload_receipt_api_v1_stores__store_id__payments__payment_id__receipt_post",
         "type": "object"
       },
+      "Body_upload_ticket_attachment_api_v1_stores__store_id__reseller_tickets_attachments_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_ticket_attachment_api_v1_stores__store_id__reseller_tickets_attachments_post",
+        "type": "object"
+      },
       "BootstrapIn": {
         "description": "An OWNER credential for this one request. Never stored, never logged, never returned.",
         "properties": {
@@ -2274,6 +2294,75 @@
           "token"
         ],
         "title": "BotTokenIn",
+        "type": "object"
+      },
+      "BrandingChanges": {
+        "additionalProperties": false,
+        "description": "Change some branding settings: a field that is not sent is kept, ``\"\"`` or ``null`` removes it.",
+        "properties": {
+          "contact": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact"
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headline"
+          },
+          "intro": {
+            "anyOf": [
+              {
+                "maxLength": 600,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intro"
+          },
+          "primary_color": {
+            "anyOf": [
+              {
+                "maxLength": 7,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Color"
+          },
+          "support_url": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "https:// or tg:// link, or a Telegram @username",
+            "title": "Support Url"
+          }
+        },
+        "title": "BrandingChanges",
         "type": "object"
       },
       "BulkConfirmIn": {
@@ -3657,6 +3746,18 @@
             "maximum": 100000,
             "title": "Capacity",
             "type": "integer"
+          },
+          "capacity_source": {
+            "anyOf": [
+              {
+                "pattern": "^(melorin|panel)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capacity Source"
           },
           "location": {
             "anyOf": [
@@ -5516,6 +5617,48 @@
         "title": "MainBotIn",
         "type": "object"
       },
+      "ManualWalletAdjustmentIn": {
+        "description": "Signed amount: positive credits, negative debits. Zero is not an operation.",
+        "properties": {
+          "amount": {
+            "maximum": 10000000000000,
+            "minimum": -10000000000000,
+            "title": "Amount",
+            "type": "integer"
+          },
+          "idempotency_key": {
+            "maxLength": 100,
+            "minLength": 8,
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          }
+        },
+        "required": [
+          "amount",
+          "reason",
+          "idempotency_key"
+        ],
+        "title": "ManualWalletAdjustmentIn",
+        "type": "object"
+      },
       "MeOut": {
         "properties": {
           "admin_account": {
@@ -5981,6 +6124,11 @@
             "title": "Needs Review",
             "type": "boolean"
           },
+          "net_total": {
+            "default": 0,
+            "title": "Net Total",
+            "type": "integer"
+          },
           "number": {
             "title": "Number",
             "type": "string"
@@ -6032,6 +6180,11 @@
           "product_snapshot": {
             "title": "Product Snapshot",
             "type": "object"
+          },
+          "refunded_total": {
+            "default": 0,
+            "title": "Refunded Total",
+            "type": "integer"
           },
           "renewal_mode": {
             "default": "replace",
@@ -7056,6 +7209,64 @@
         "title": "PasswordLogin",
         "type": "object"
       },
+      "PaymentArchiveOut": {
+        "description": "One line of a store's read-only payment record.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "has_receipt": {
+            "title": "Has Receipt",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "amount",
+          "currency",
+          "provider",
+          "status",
+          "has_receipt",
+          "created_at"
+        ],
+        "title": "PaymentArchiveOut",
+        "type": "object"
+      },
       "PaymentConfigIn": {
         "description": "Replace one payment destination (PUT). Validated per provider (``payments.store_config``).",
         "properties": {
@@ -7337,6 +7548,24 @@
           "created_at"
         ],
         "title": "PaymentOut",
+        "type": "object"
+      },
+      "PaymentRefundIn": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "PaymentRefundIn",
         "type": "object"
       },
       "PaymentReview": {
@@ -8176,6 +8405,167 @@
         "title": "ProgramIn",
         "type": "object"
       },
+      "PublicBranding": {
+        "description": "A store's public settings, the same for its website and its bots (``domain.store_branding``). Unset = the default.",
+        "properties": {
+          "contact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "phone, e-mail or opening hours, as plain text",
+            "title": "Contact"
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "heading of the store's home page",
+            "title": "Headline"
+          },
+          "intro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "introduction on the store's home page",
+            "title": "Intro"
+          },
+          "primary_color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "#rrggbb",
+            "title": "Primary Color"
+          },
+          "support_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "https:// or tg:// link to the store's support",
+            "title": "Support Url"
+          }
+        },
+        "title": "PublicBranding",
+        "type": "object"
+      },
+      "PurchaseIntentIn": {
+        "additionalProperties": false,
+        "description": "The customer's selected purchase, not a price/order authorization. Core re-quotes before any wallet debit.",
+        "properties": {
+          "account_name": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Name"
+          },
+          "bundle_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bundle Id"
+          },
+          "coupon_code": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coupon Code"
+          },
+          "kind": {
+            "default": "purchase",
+            "enum": [
+              "purchase",
+              "renewal"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "renewal_mode": {
+            "default": "replace",
+            "enum": [
+              "replace",
+              "queue"
+            ],
+            "title": "Renewal Mode",
+            "type": "string"
+          },
+          "selected_destination_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Destination Id"
+          },
+          "vpn_account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vpn Account Id"
+          }
+        },
+        "required": [
+          "product_id"
+        ],
+        "title": "PurchaseIntentIn",
+        "type": "object"
+      },
       "QueueAfter": {
         "description": "PG-09 prepaid renewal: the package that starts when the current one ends (no invented start date).",
         "properties": {
@@ -8335,6 +8725,17 @@
             "title": "Discount",
             "type": "integer"
           },
+          "duration_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Days"
+          },
           "payment": {
             "default": "wallet",
             "title": "Payment",
@@ -8344,6 +8745,17 @@
             "format": "uuid",
             "title": "Product Id",
             "type": "string"
+          },
+          "product_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Name"
           },
           "renewal": {
             "anyOf": [
@@ -8377,6 +8789,17 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "traffic_gb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Traffic Gb"
           },
           "unit_price": {
             "title": "Unit Price",
@@ -8858,6 +9281,656 @@
         "title": "ResellerEdit",
         "type": "object"
       },
+      "ResellerOrderOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "customer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Name"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "refundable": {
+            "title": "Refundable",
+            "type": "boolean"
+          },
+          "refunded_total": {
+            "title": "Refunded Total",
+            "type": "integer"
+          },
+          "reseller_cost": {
+            "title": "Reseller Cost",
+            "type": "integer"
+          },
+          "reseller_cost_refunded": {
+            "title": "Reseller Cost Refunded",
+            "type": "integer"
+          },
+          "return_open": {
+            "title": "Return Open",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "kind",
+          "status",
+          "total",
+          "refunded_total",
+          "reseller_cost",
+          "reseller_cost_refunded",
+          "currency",
+          "customer_name",
+          "username",
+          "created_at",
+          "return_open",
+          "refundable"
+        ],
+        "title": "ResellerOrderOut",
+        "type": "object"
+      },
+      "ResellerRefundIn": {
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 2,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ResellerRefundIn",
+        "type": "object"
+      },
+      "ResellerRefundQuoteOut": {
+        "properties": {
+          "cost_returned": {
+            "title": "Cost Returned",
+            "type": "integer"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "customer_refund": {
+            "title": "Customer Refund",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          },
+          "reseller_cost": {
+            "title": "Reseller Cost",
+            "type": "integer"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "number",
+          "currency",
+          "customer_refund",
+          "reseller_cost",
+          "cost_returned",
+          "rule",
+          "message"
+        ],
+        "title": "ResellerRefundQuoteOut",
+        "type": "object"
+      },
+      "ResellerReturnDecisionOut": {
+        "properties": {
+          "deducted_amount": {
+            "title": "Deducted Amount",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "refund_amount": {
+            "title": "Refund Amount",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "refund_amount",
+          "deducted_amount",
+          "error"
+        ],
+        "title": "ResellerReturnDecisionOut",
+        "type": "object"
+      },
+      "ResellerReturnOut": {
+        "properties": {
+          "automatic": {
+            "title": "Automatic",
+            "type": "boolean"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "customer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Name"
+          },
+          "deducted_amount": {
+            "title": "Deducted Amount",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "gross_paid": {
+            "title": "Gross Paid",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "limit_bytes": {
+            "title": "Limit Bytes",
+            "type": "integer"
+          },
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          },
+          "order_number": {
+            "title": "Order Number",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "refund_amount": {
+            "title": "Refund Amount",
+            "type": "integer"
+          },
+          "rejection_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejection Reason"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "returns_in_window": {
+            "title": "Returns In Window",
+            "type": "integer"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "used_bytes": {
+            "title": "Used Bytes",
+            "type": "integer"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "reason",
+          "automatic",
+          "customer_name",
+          "username",
+          "order_id",
+          "order_number",
+          "gross_paid",
+          "refund_amount",
+          "deducted_amount",
+          "currency",
+          "used_bytes",
+          "limit_bytes",
+          "returns_in_window",
+          "requested_at",
+          "reviewed_at",
+          "rejection_reason",
+          "error"
+        ],
+        "title": "ResellerReturnOut",
+        "type": "object"
+      },
+      "ResellerReturnRejectIn": {
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 2,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ResellerReturnRejectIn",
+        "type": "object"
+      },
+      "ResellerTeamAddIn": {
+        "properties": {
+          "account": {
+            "maxLength": 320,
+            "minLength": 3,
+            "title": "Account",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account"
+        ],
+        "title": "ResellerTeamAddIn",
+        "type": "object"
+      },
+      "ResellerTeamMemberOut": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "primary": {
+            "title": "Primary",
+            "type": "boolean"
+          },
+          "telegram_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telegram Id"
+          },
+          "telegram_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telegram Username"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "email",
+          "telegram_id",
+          "telegram_username",
+          "primary"
+        ],
+        "title": "ResellerTeamMemberOut",
+        "type": "object"
+      },
+      "ResellerTeamOut": {
+        "properties": {
+          "can_manage": {
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ResellerTeamMemberOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "can_manage",
+          "limit"
+        ],
+        "title": "ResellerTeamOut",
+        "type": "object"
+      },
+      "ReturnOut": {
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "deducted_amount": {
+            "title": "Deducted Amount",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "refund_amount": {
+            "title": "Refund Amount",
+            "type": "integer"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "order_id",
+          "status",
+          "reason",
+          "refund_amount",
+          "deducted_amount",
+          "currency",
+          "requested_at",
+          "message"
+        ],
+        "title": "ReturnOut",
+        "type": "object"
+      },
+      "ReturnPolicyUpdate": {
+        "properties": {
+          "auto_limit": {
+            "maximum": 100,
+            "minimum": 0,
+            "title": "Auto Limit",
+            "type": "integer"
+          },
+          "free_mb": {
+            "maximum": 100000,
+            "minimum": 0,
+            "title": "Free Mb",
+            "type": "integer"
+          },
+          "max_days": {
+            "maximum": 3650,
+            "minimum": 1,
+            "title": "Max Days",
+            "type": "integer"
+          },
+          "max_usage_percent": {
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Max Usage Percent",
+            "type": "integer"
+          },
+          "window_days": {
+            "maximum": 3650,
+            "minimum": 1,
+            "title": "Window Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_days",
+          "max_usage_percent",
+          "free_mb",
+          "auto_limit",
+          "window_days"
+        ],
+        "title": "ReturnPolicyUpdate",
+        "type": "object"
+      },
+      "ReturnPreviewOut": {
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "eligible": {
+            "title": "Eligible",
+            "type": "boolean"
+          },
+          "estimated": {
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "estimated_deduction": {
+            "title": "Estimated Deduction",
+            "type": "integer"
+          },
+          "estimated_refund": {
+            "title": "Estimated Refund",
+            "type": "integer"
+          },
+          "free_mb": {
+            "title": "Free Mb",
+            "type": "integer"
+          },
+          "limit_bytes": {
+            "title": "Limit Bytes",
+            "type": "integer"
+          },
+          "max_days": {
+            "title": "Max Days",
+            "type": "integer"
+          },
+          "max_usage_percent": {
+            "title": "Max Usage Percent",
+            "type": "integer"
+          },
+          "notice": {
+            "title": "Notice",
+            "type": "string"
+          },
+          "usage_bytes": {
+            "title": "Usage Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "eligible",
+          "estimated",
+          "estimated_refund",
+          "estimated_deduction",
+          "currency",
+          "usage_bytes",
+          "limit_bytes",
+          "free_mb",
+          "max_usage_percent",
+          "max_days",
+          "notice"
+        ],
+        "title": "ReturnPreviewOut",
+        "type": "object"
+      },
+      "ReturnRequestIn": {
+        "properties": {
+          "confirm": {
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "reason": {
+            "pattern": "^(not_connecting|slow_speed|wrong_purchase|other)$",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "confirm"
+        ],
+        "title": "ReturnRequestIn",
+        "type": "object"
+      },
       "ReviewIn": {
         "properties": {
           "changes": {
@@ -9214,6 +10287,7 @@
         "type": "object"
       },
       "StoreBrandingUpdate": {
+        "description": "Only what is sent changes: single branding settings and single bot texts.",
         "properties": {
           "bot_messages": {
             "anyOf": [
@@ -9229,13 +10303,12 @@
           "branding": {
             "anyOf": [
               {
-                "type": "object"
+                "$ref": "#/components/schemas/BrandingChanges"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Branding"
+            ]
           }
         },
         "title": "StoreBrandingUpdate",
@@ -9400,13 +10473,12 @@
           "branding": {
             "anyOf": [
               {
-                "type": "object"
+                "$ref": "#/components/schemas/PublicBranding"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Branding"
+            ]
           },
           "currency": {
             "title": "Currency",
@@ -9588,6 +10660,332 @@
           "value"
         ],
         "title": "StoreRuleIn",
+        "type": "object"
+      },
+      "StoreTicketDetail": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer": {
+            "$ref": "#/components/schemas/TicketCustomer"
+          },
+          "department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_from_staff": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last From Staff"
+          },
+          "last_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Message"
+          },
+          "message_count": {
+            "default": 0,
+            "title": "Message Count",
+            "type": "integer"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/StoreTicketMessageOut"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "priority": {
+            "default": "normal",
+            "title": "Priority",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "store_id": {
+            "format": "uuid",
+            "title": "Store Id",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "store_id",
+          "subject",
+          "status",
+          "created_at",
+          "updated_at",
+          "customer",
+          "messages"
+        ],
+        "title": "StoreTicketDetail",
+        "type": "object"
+      },
+      "StoreTicketMessageOut": {
+        "properties": {
+          "attachment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attachment Id"
+          },
+          "author_id": {
+            "format": "uuid",
+            "title": "Author Id",
+            "type": "string"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "edited_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edited At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_internal": {
+            "default": false,
+            "title": "Is Internal",
+            "type": "boolean"
+          },
+          "is_staff": {
+            "title": "Is Staff",
+            "type": "boolean"
+          },
+          "sender": {
+            "default": "customer",
+            "enum": [
+              "customer",
+              "reseller",
+              "platform"
+            ],
+            "title": "Sender",
+            "type": "string"
+          },
+          "sender_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sender Name"
+          }
+        },
+        "required": [
+          "id",
+          "author_id",
+          "is_staff",
+          "body",
+          "created_at"
+        ],
+        "title": "StoreTicketMessageOut",
+        "type": "object"
+      },
+      "StoreTicketOut": {
+        "description": "A customer's ticket as the store's reseller sees it.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer": {
+            "$ref": "#/components/schemas/TicketCustomer"
+          },
+          "department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_from_staff": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last From Staff"
+          },
+          "last_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Message"
+          },
+          "message_count": {
+            "default": 0,
+            "title": "Message Count",
+            "type": "integer"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "priority": {
+            "default": "normal",
+            "title": "Priority",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "store_id": {
+            "format": "uuid",
+            "title": "Store Id",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "store_id",
+          "subject",
+          "status",
+          "created_at",
+          "updated_at",
+          "customer"
+        ],
+        "title": "StoreTicketOut",
+        "type": "object"
+      },
+      "StoreTicketPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StoreTicketOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "StoreTicketPage",
         "type": "object"
       },
       "SubBrandingApplyIn": {
@@ -10793,6 +12191,53 @@
         "title": "TemplateLinkIn",
         "type": "object"
       },
+      "TicketCustomer": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "telegram_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telegram Id"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "TicketCustomer",
+        "type": "object"
+      },
       "TicketMessageOut": {
         "properties": {
           "attachment_id": {
@@ -10846,6 +12291,16 @@
           "is_staff": {
             "title": "Is Staff",
             "type": "boolean"
+          },
+          "sender": {
+            "default": "customer",
+            "enum": [
+              "customer",
+              "reseller",
+              "platform"
+            ],
+            "title": "Sender",
+            "type": "string"
           }
         },
         "required": [
@@ -11118,6 +12573,7 @@
         "type": "object"
       },
       "TopupRequest": {
+        "additionalProperties": false,
         "properties": {
           "amount": {
             "exclusiveMinimum": 0,
@@ -11128,6 +12584,16 @@
             "default": "manual_card",
             "title": "Provider",
             "type": "string"
+          },
+          "purchase_intent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PurchaseIntentIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -12231,10 +13697,234 @@
   "info": {
     "description": "Melorin Core API",
     "title": "Melorin Core",
-    "version": "0.6.0"
+    "version": "0.7.0"
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/account-returns": {
+      "get": {
+        "description": "The return queue of every store. Only Main Store rows (``reviewer == \"admin\"``) can be decided here.",
+        "operationId": "account_returns_api_v1_admin_account_returns_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "store_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Store Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "title": "Response Account Returns Api V1 Admin Account Returns Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Account Returns",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/account-returns/{return_id}/approve": {
+      "post": {
+        "operationId": "approve_account_return_api_v1_admin_account_returns__return_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "return_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Return Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Approve Account Return",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/account-returns/{return_id}/reject": {
+      "post": {
+        "operationId": "reject_account_return_api_v1_admin_account_returns__return_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "return_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Return Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reject Account Return",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/account-returns/{return_id}/retry": {
+      "post": {
+        "operationId": "retry_account_return_api_v1_admin_account_returns__return_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "return_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Return Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Retry Account Return",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/admins": {
       "get": {
         "operationId": "list_admins_api_v1_admin_admins_get",
@@ -21276,6 +22966,171 @@
         ]
       }
     },
+    "/api/v1/admin/resellers/{store_id}/accounts": {
+      "get": {
+        "operationId": "list_reseller_accounts_api_v1_admin_resellers__store_id__accounts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResellerTeamOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Reseller Accounts",
+        "tags": [
+          "admin",
+          "admin-resellers"
+        ]
+      },
+      "post": {
+        "operationId": "add_reseller_account_api_v1_admin_resellers__store_id__accounts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResellerTeamAddIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResellerTeamOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Reseller Account",
+        "tags": [
+          "admin",
+          "admin-resellers"
+        ]
+      }
+    },
+    "/api/v1/admin/resellers/{store_id}/accounts/{user_id}": {
+      "delete": {
+        "operationId": "remove_reseller_account_api_v1_admin_resellers__store_id__accounts__user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResellerTeamOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove Reseller Account",
+        "tags": [
+          "admin",
+          "admin-resellers"
+        ]
+      }
+    },
     "/api/v1/admin/resellers/{store_id}/bot-token": {
       "delete": {
         "description": "Disconnect the bot: the token is erased and the bot becomes free to be used by another store.",
@@ -21504,6 +23359,51 @@
           }
         ],
         "summary": "Settings",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/settings/returns-policy": {
+      "put": {
+        "description": "Atomically update the five shared customer-return rules used by Core, website and Telegram.",
+        "operationId": "update_return_policy_api_v1_admin_settings_returns_policy_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnPolicyUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Return Policy",
         "tags": [
           "admin"
         ]
@@ -22251,6 +24151,58 @@
           }
         ],
         "summary": "Bank Sms Link",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/stores/{store_id}/payment-archive": {
+      "get": {
+        "operationId": "store_payment_archive_api_v1_admin_stores__store_id__payment_archive_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PaymentArchiveOut"
+                  },
+                  "title": "Response Store Payment Archive Api V1 Admin Stores  Store Id  Payment Archive Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Store Payment Archive",
         "tags": [
           "admin"
         ]
@@ -24022,6 +25974,106 @@
         "summary": "Users",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{customer_id}/wallet": {
+      "get": {
+        "operationId": "main_store_customer_wallet_api_v1_admin_users__customer_id__wallet_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Main Store Customer Wallet",
+        "tags": [
+          "admin-wallet"
+        ]
+      },
+      "post": {
+        "operationId": "adjust_main_store_customer_wallet_api_v1_admin_users__customer_id__wallet_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualWalletAdjustmentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Adjust Main Store Customer Wallet",
+        "tags": [
+          "admin-wallet"
         ]
       }
     },
@@ -27200,7 +29252,7 @@
     },
     "/api/v1/me/stores": {
       "get": {
-        "description": "The stores this SESSION may see. A store's own site/bot sees only that store; the main store (account hub) also lists\nthe stores the user owns (the reseller panel needs them); the admin panel sees every membership.",
+        "description": "The stores this SESSION may see. A store's own site/bot sees only that store; the main store (account hub) also lists\nthe reseller stores the user runs (the panel needs them); the admin panel sees every membership.",
         "operationId": "my_stores_api_v1_me_stores_get",
         "responses": {
           "200": {
@@ -28028,7 +30080,7 @@
     },
     "/api/v1/reseller/applications/{application_id}/details": {
       "post": {
-        "description": "Second step of a request the admin already approved: the applicant sends the store domain and the bot token,\nboth are validated, and the reseller store is created right away (the admin approval is the authorisation).",
+        "description": "Second step of a request the admin already approved: the applicant sends the bot token (a domain is optional),\nit is validated, and the reseller store is created right away (the admin approval is the authorisation).",
         "operationId": "submit_details_api_v1_reseller_applications__application_id__details_post",
         "parameters": [
           {
@@ -28368,6 +30420,66 @@
         "summary": "Get Store",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/account-returns/{return_id}": {
+      "get": {
+        "description": "A customer can inspect only their own return in the current store.",
+        "operationId": "get_return_api_v1_stores__store_id__account_returns__return_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "return_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Return Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReturnOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Return",
+        "tags": [
+          "orders",
+          "vpn-accounts"
         ]
       }
     },
@@ -30197,6 +32309,63 @@
         ]
       }
     },
+    "/api/v1/stores/{store_id}/payments/{payment_id}/purchase-intent": {
+      "get": {
+        "description": "Return the owner's original checkout choices after a successful top-up; prices are always re-quoted by Core.",
+        "operationId": "get_purchase_intent_api_v1_stores__store_id__payments__payment_id__purchase_intent_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Purchase Intent",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
     "/api/v1/stores/{store_id}/payments/{payment_id}/receipt": {
       "post": {
         "description": "Receipt image + the facts printed on it. With bank-SMS auto verification the SMS (not the image) is the proof.\n\nIndependently of the SMS, the picture's fingerprint is checked against every earlier receipt: the store policy\n``warn`` (default) accepts it and flags the reviewers, ``block`` answers 409 ``RECEIPT_DUPLICATE`` before anything is stored.",
@@ -30456,6 +32625,259 @@
         "summary": "Owner Summary",
         "tags": [
           "referrals"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/account-returns": {
+      "get": {
+        "operationId": "store_returns_api_v1_stores__store_id__reseller_account_returns_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 30,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ResellerReturnOut"
+                  },
+                  "title": "Response Store Returns Api V1 Stores  Store Id  Reseller Account Returns Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Store Returns",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/account-returns/{return_id}/approve": {
+      "post": {
+        "operationId": "approve_return_api_v1_stores__store_id__reseller_account_returns__return_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "return_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Return Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResellerReturnDecisionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Approve Return",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/account-returns/{return_id}/reject": {
+      "post": {
+        "operationId": "reject_return_api_v1_stores__store_id__reseller_account_returns__return_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "return_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Return Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResellerReturnRejectIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResellerReturnDecisionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reject Return",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/account-returns/{return_id}/retry": {
+      "post": {
+        "operationId": "retry_return_api_v1_stores__store_id__reseller_account_returns__return_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "return_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Return Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResellerReturnDecisionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Retry Return",
+        "tags": [
+          "reseller"
         ]
       }
     },
@@ -32901,6 +35323,226 @@
         ]
       }
     },
+    "/api/v1/stores/{store_id}/reseller/orders": {
+      "get": {
+        "operationId": "store_orders_api_v1_stores__store_id__reseller_orders_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 100000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ResellerOrderOut"
+                  },
+                  "title": "Response Store Orders Api V1 Stores  Store Id  Reseller Orders Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Store Orders",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/orders/{order_id}/refund": {
+      "post": {
+        "operationId": "refund_order_api_v1_stores__store_id__reseller_orders__order_id__refund_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResellerRefundIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResellerRefundQuoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Refund Order",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/orders/{order_id}/refund-quote": {
+      "get": {
+        "description": "What refunding this order would move, before anything is moved.",
+        "operationId": "refund_quote_api_v1_stores__store_id__reseller_orders__order_id__refund_quote_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResellerRefundQuoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Refund Quote",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
     "/api/v1/stores/{store_id}/reseller/panel-admin": {
       "get": {
         "description": "Where the store's accounts live: one admin per panel (no password), its status and current profile.",
@@ -33284,6 +35926,63 @@
         ]
       }
     },
+    "/api/v1/stores/{store_id}/reseller/payments/{payment_id}/receipt": {
+      "get": {
+        "description": "The receipt picture of a payment of THIS store: the reseller looks at it before approving or rejecting.",
+        "operationId": "store_payment_receipt_api_v1_stores__store_id__reseller_payments__payment_id__receipt_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Store Payment Receipt",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
     "/api/v1/stores/{store_id}/reseller/payments/{payment_id}/receipt-duplicates": {
       "get": {
         "description": "Own-store payments that share this picture; payments of other stores are only counted, never named.",
@@ -33336,6 +36035,140 @@
           }
         ],
         "summary": "Reseller Payment Receipt Duplicates",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/payments/{payment_id}/reconcile-create": {
+      "post": {
+        "description": "Resolve a gateway payment of this store whose create outcome is unknown (timeout/lost response).",
+        "operationId": "reconcile_store_payment_create_api_v1_stores__store_id__reseller_payments__payment_id__reconcile_create_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentCreateReconcileIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reconcile Store Payment Create",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/payments/{payment_id}/refund": {
+      "post": {
+        "description": "Send a gateway payment of this store back to the customer and reverse its wallet credit.",
+        "operationId": "refund_store_payment_api_v1_stores__store_id__reseller_payments__payment_id__refund_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentRefundIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Refund Store Payment",
         "tags": [
           "reseller"
         ]
@@ -34039,6 +36872,571 @@
           }
         ],
         "summary": "Sub Branding Put",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/team": {
+      "get": {
+        "operationId": "store_team_list_api_v1_stores__store_id__reseller_team_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResellerTeamOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Store Team List",
+        "tags": [
+          "reseller"
+        ]
+      },
+      "post": {
+        "operationId": "add_team_account_api_v1_stores__store_id__reseller_team_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResellerTeamAddIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResellerTeamOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Team Account",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/team/{user_id}": {
+      "delete": {
+        "operationId": "remove_team_account_api_v1_stores__store_id__reseller_team__user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResellerTeamOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove Team Account",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/tickets": {
+      "get": {
+        "operationId": "list_tickets_api_v1_stores__store_id__reseller_tickets_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "answered",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreTicketPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Tickets",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/tickets/attachments": {
+      "post": {
+        "description": "A picture for a reply: upload it, then send the reply with the returned ``attachment_id``.",
+        "operationId": "upload_ticket_attachment_api_v1_stores__store_id__reseller_tickets_attachments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_ticket_attachment_api_v1_stores__store_id__reseller_tickets_attachments_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Upload Ticket Attachment",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/tickets/{ticket_id}": {
+      "get": {
+        "operationId": "ticket_detail_api_v1_stores__store_id__reseller_tickets__ticket_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Ticket Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreTicketDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ticket Detail",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/tickets/{ticket_id}/close": {
+      "post": {
+        "description": "Closing is final, exactly as for the customer and the platform.",
+        "operationId": "close_ticket_api_v1_stores__store_id__reseller_tickets__ticket_id__close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Ticket Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreTicketOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Close Ticket",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/tickets/{ticket_id}/messages": {
+      "post": {
+        "operationId": "reply_to_ticket_api_v1_stores__store_id__reseller_tickets__ticket_id__messages_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Ticket Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreTicketMessageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reply To Ticket",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/tickets/{ticket_id}/messages/{message_id}/attachment": {
+      "get": {
+        "operationId": "ticket_attachment_api_v1_stores__store_id__reseller_tickets__ticket_id__messages__message_id__attachment_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Ticket Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ticket Attachment",
         "tags": [
           "reseller"
         ]
@@ -34877,7 +38275,7 @@
     },
     "/api/v1/stores/{store_id}/vpn-accounts/return-rules": {
       "get": {
-        "description": "The rules as text and numbers, so every channel shows the same words.",
+        "description": "Current admin-configured policy; no customer-visible return counter is included.",
         "operationId": "return_rules_api_v1_stores__store_id__vpn_accounts_return_rules_get",
         "parameters": [
           {
@@ -35143,8 +38541,78 @@
     },
     "/api/v1/stores/{store_id}/vpn-accounts/{account_id}/return": {
       "post": {
-        "description": "مرجوعی: give this account back (volume accounts only, <= 3 days, <= 5 % used, 3 per day). The money goes to the\ncaller's wallet of THIS store. Core decides; the answer for a refused return is a 409 with the reason in Persian.\nLives in the orders layer because the return is an order refund (the rules are in ``vpn.returns``).",
+        "description": "Run the Core customer-return saga; the customer never triggers panel or wallet operations directly.",
         "operationId": "return_vpn_account_api_v1_stores__store_id__vpn_accounts__account_id__return_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReturnOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Return Vpn Account",
+        "tags": [
+          "orders",
+          "vpn-accounts"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/vpn-accounts/{account_id}/return-preview": {
+      "get": {
+        "description": "Approximate refund before reason selection and explicit confirmation.",
+        "operationId": "return_preview_api_v1_stores__store_id__vpn_accounts__account_id__return_preview_get",
         "parameters": [
           {
             "in": "path",
@@ -35171,7 +38639,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ReturnPreviewOut"
+                }
               }
             },
             "description": "Successful Response"
@@ -35192,7 +38662,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Return Vpn Account",
+        "summary": "Return Preview",
         "tags": [
           "orders",
           "vpn-accounts"

@@ -40,11 +40,11 @@ def _all_jobs():
 
 def test_every_job_and_poll_tick_is_wrapped():
     names = _all_jobs()
-    assert len(names) == 25
+    assert len(names) == 26
     assert all(hasattr(getattr(jobs, n), "__wrapped__") for n in names), names
     assert hasattr(
         arq_app.poll_tick, "__wrapped__"
-    )  # 25 jobs + poll_tick (refund_recovery_job: durable refunds; payment_inquiry_reconcile_job: PRE-006; ledger_audit_job: PRE-007)
+    )  # 26 jobs + poll_tick (refund_recovery_job: durable refunds; payment_inquiry_reconcile_job: PRE-006; ledger_audit_job: PRE-007)
 
 
 @pytest.mark.asyncio

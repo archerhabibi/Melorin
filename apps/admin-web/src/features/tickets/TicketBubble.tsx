@@ -98,6 +98,7 @@ export function Bubble({
             </span>
           )}
           <span>{staff ? m.author_name || 'پشتیبانی' : m.author_name || 'مشتری'}</span>
+          {m.sender === 'reseller' && <span className="text-[var(--in)]">نماینده</span>}
         </div>
         {editing ? (
           <div className="space-y-2">

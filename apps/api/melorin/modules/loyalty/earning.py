@@ -179,3 +179,50 @@ async def on_order_refunded(session: AsyncSession, order_id: uuid.UUID) -> None:
                 f"{earned:,} امتیاز به‌دلیل استرداد سفارش از باشگاه مشتریان کسر شد.",
                 dedup_key=f"notify:loyalty:reversal:{tx.id}",
             )
+
+
+async def on_order_returned(session: AsyncSession, order_id: uuid.UUID) -> None:
+    """Reverse the full purchase-earned points without allowing a negative points balance.
+
+    Available points are removed immediately. Any part already spent becomes points debt and is offset against future
+    earnings in this store; lifetime-earned is reduced by the full original award so tier progress is corrected.
+    """
+    originals = (
+        await session.scalars(
+            select(LoyaltyTransaction).where(LoyaltyTransaction.order_id == order_id, LoyaltyTransaction.kind.in_(_REVERSIBLE))
+        )
+    ).all()
+    for tx in originals:
+        key = f"loyalty:return-reversal:{tx.id}"
+        if await _find_tx(session, key):
+            continue
+        acc = await session.scalar(
+            select(LoyaltyAccount).where(LoyaltyAccount.id == tx.account_id).with_for_update().execution_options(populate_existing=True)
+        )
+        if not acc:
+            continue
+        earned = max(0, int(tx.amount or 0) + int(tx.debt_recovered or 0))
+        take = min(earned, max(0, int(acc.balance or 0)))
+        clawback = earned - take
+        _, created = await _post(
+            session,
+            acc,
+            kind="return_reversal",
+            amount=-take,
+            key=key,
+            order_id=order_id,
+            reverses_id=tx.id,
+            memo="برگشت امتیاز خرید به‌دلیل مرجوعی (بدون ایجاد موجودی منفی)",
+        )
+        if created:
+            acc.lifetime_earned = max(0, int(acc.lifetime_earned or 0) - earned)
+            acc.debt = int(acc.debt or 0) + clawback
+            await events.emit_user_notice(
+                session,
+                acc.user_id,
+                acc.store_id,
+                "loyalty",
+                "باشگاه مشتریان",
+                "امتیازهای خرید مرجوع‌شده به‌طور کامل برگشت خورد؛ امتیازهای باقی‌مانده کسر و بخش قبلاً مصرف‌شده از امتیازهای آینده جبران می‌شود.",
+                dedup_key=f"notify:loyalty:return-reversal:{tx.id}",
+            )

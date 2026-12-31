@@ -189,7 +189,7 @@ export function CheckoutDialog({
   busy,
   run,
   buySelected,
-  setModal,
+  goWallet,
 }: {
   active?: Json;
   bundle?: Json;
@@ -201,7 +201,7 @@ export function CheckoutDialog({
   busy?: Json;
   run?: Json;
   buySelected?: Json;
-  setModal?: Json;
+  goWallet?: Json;
 }) {
   return (
     <>
@@ -258,13 +258,7 @@ export function CheckoutDialog({
         {busy ? <Loader2 size={18} className="animate-spin" /> : <CreditCard size={18} />}پرداخت از کیف پول و ثبت سفارش
       </button>
       {selectedQuote && !selectedQuote.sufficient_funds && (
-        <button
-          onClick={() => {
-            setModal('');
-            window.location.hash = '#/dashboard';
-          }}
-          className="btn-soft mt-3 w-full"
-        >
+        <button onClick={goWallet} className="btn-soft mt-3 w-full">
           رفتن به کیف پول
         </button>
       )}

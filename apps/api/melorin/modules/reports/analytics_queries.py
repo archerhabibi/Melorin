@@ -18,6 +18,7 @@ from melorin.kernel.models.stores import Store
 from melorin.kernel.models.tickets import Ticket
 from melorin.kernel.models.vpn import Panel, VpnAccount
 from melorin.modules.reports.analytics_compute import OrderRow, PayRow
+from melorin.modules.reports.platform import platform_payments
 
 MAX_ROWS = 200_000  # per table and per request; ``truncated`` tells the UI when a window was cut
 
@@ -38,6 +39,8 @@ async def _load(session: AsyncSession, since: dt.datetime, store_id: uuid.UUID |
             Order.channel,
             Order.kind,
             Order.reseller_cost,
+            Order.refunded_total,
+            Order.reseller_cost_refunded,
         )  # fmt: skip
         .where(((Order.created_at >= pad) | (Order.paid_at >= pad)), not_manual(Order.kind))
         .order_by(Order.created_at.desc())
@@ -62,11 +65,19 @@ async def _load(session: AsyncSession, since: dt.datetime, store_id: uuid.UUID |
     q_u = select(User.created_at).where(User.created_at >= pad, User.is_guest.is_(False)).limit(MAX_ROWS + 1)
     if store_id:
         q_o, q_p = q_o.where(Order.store_id == store_id), q_p.where(Payment.store_id == store_id)
+    else:
+        q_p = q_p.where(platform_payments())
     o_rows = (await session.execute(q_o)).all()
+    wholesale_only = set() if store_id else set((await session.scalars(select(Store.id).where(Store.kind == "reseller"))).all())
     p_rows = (await session.execute(q_p)).all()
     u_rows = (await session.scalars(q_u)).all()
     truncated = max(len(o_rows), len(p_rows), len(u_rows)) > MAX_ROWS
-    orders = [OrderRow(r[0], r[1], r[2], int(r[3] or 0), r[4], str(r[5]), str(r[6]), r[7], r[8], r[9], r[10]) for r in o_rows[:MAX_ROWS]]
+    orders = []
+    for r in o_rows[:MAX_ROWS]:
+        total, refunded = int(r[3] or 0), int(r[11] or 0)
+        if r[5] in wholesale_only:  # platform view: the platform earned the wholesale cost, the customer's price is the reseller's
+            total, refunded = int(r[10] or 0), int(r[12] or 0)
+        orders.append(OrderRow(r[0], r[1], r[2], total, r[4], str(r[5]), str(r[6]), r[7], r[8], r[9], r[10], refunded, int(r[12] or 0)))
     pays = [PayRow(r[0], r[1], r[2], int(r[3] or 0), r[4], r[5], r[6], str(r[7])) for r in p_rows[:MAX_ROWS]]
     return orders, pays, list(u_rows[:MAX_ROWS]), truncated
 

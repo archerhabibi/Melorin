@@ -94,8 +94,8 @@ async def apply(body: ApplicationIn, user: Annotated[User, Depends(main_session_
     ):
         raise AppError("APPLICATION_EXISTS", "یک درخواست در حال بررسی دارید.", 409)
     domain = bot_key = username = token = None
-    if body.domain is not None:  # one-step (web form): identity is validated now
-        domain = identity.normalize_domain(body.domain)
+    if body.bot_token is not None:  # one-step (web form): identity is validated now
+        domain = identity.normalize_domain(body.domain) if body.domain else None
         token, bot_key = identity.parse_bot_token(body.bot_token)
         await identity.ensure_identity_free(session, domain=domain, bot_key=bot_key)
         username = await identity.verify_bot(token)
@@ -111,7 +111,7 @@ async def apply(body: ApplicationIn, user: Annotated[User, Depends(main_session_
         bot_key=bot_key,
         bot_username=username,
         bot_verified=username is not None,
-        verify_next_at=utcnow() if domain else None,
+        verify_next_at=utcnow() if domain or (token and username is None) else None,  # something left to verify
     )
     session.add(a)
     await session.flush()
@@ -122,7 +122,7 @@ async def apply(body: ApplicationIn, user: Annotated[User, Depends(main_session_
         actor_id=user.id,
         entity_type="reseller_application",
         entity_id=a.id,
-        data={"domain": domain, "bot_key": bot_key, "two_step": domain is None},
+        data={"domain": domain, "bot_key": bot_key, "two_step": token is None},
     )
     await session.commit()
     return application_out(a)
@@ -158,8 +158,8 @@ async def cancel_application(application_id: uuid.UUID, user: Annotated[User, De
 async def submit_details(
     application_id: uuid.UUID, body: ApplicationDetailsIn, user: Annotated[User, Depends(main_session_user)], session: Session
 ):
-    """Second step of a request the admin already approved: the applicant sends the store domain and the bot token,
-    both are validated, and the reseller store is created right away (the admin approval is the authorisation)."""
+    """Second step of a request the admin already approved: the applicant sends the bot token (a domain is optional),
+    it is validated, and the reseller store is created right away (the admin approval is the authorisation)."""
     from melorin.modules.reseller.provisioning import create_reseller_store
 
     a = await session.get(ResellerApplication, application_id, with_for_update=True)
@@ -172,7 +172,7 @@ async def submit_details(
         select(Store.id).where(Store.owner_user_id == user.id, Store.kind == "reseller", Store.parent_store_id == target.id)
     ):
         raise AppError("ALREADY_RESELLER", "شما برای این فروشگاه قبلاً نماینده هستید.", 409)
-    domain = identity.normalize_domain(body.domain)
+    domain = identity.normalize_domain(body.domain) if body.domain else None
     token, bot_key = identity.parse_bot_token(body.bot_token)
     await identity.ensure_identity_free(session, domain=domain, bot_key=bot_key, exclude_application_id=a.id)
     username = await identity.verify_bot(token)
@@ -183,7 +183,7 @@ async def submit_details(
     a.domain, a.bot_key, a.bot_username, a.bot_verified = domain, bot_key, username, True
     a.status = "approved"
     await create_reseller_store(session, a, target, token_enc=encrypt(token), debt_limit=a.approved_debt_limit or 0)
-    await onboarding.ensure_admin_tasks(session, a)  # the domain is known now: Google / Telegram / DNS tasks for the admin
+    await onboarding.ensure_admin_tasks(session, a)  # with a domain: the Google / Telegram / DNS tasks for the admin
     audit.record(
         session,
         "reseller.application_details_submitted",
@@ -196,7 +196,7 @@ async def submit_details(
         await session.commit()
     except IntegrityError:  # another applicant took the same domain/bot between the check and the commit
         await session.rollback()
-        raise AppError("IDENTITY_TAKEN", "این دامنه یا ربات همین الان برای فروشگاه دیگری ثبت شد؛ مقدار دیگری بفرستید.", 409) from None
+        raise AppError("IDENTITY_TAKEN", "این ربات یا دامنه همین الان برای فروشگاه دیگری ثبت شد؛ مقدار دیگری بفرستید.", 409) from None
     return application_out(a)
 
 

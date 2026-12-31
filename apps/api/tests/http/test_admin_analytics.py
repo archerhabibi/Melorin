@@ -184,11 +184,13 @@ async def test_analytics_end_to_end_with_store_filter_csv_and_validation():
         r = await c.get(f"{ADMIN}/reports/analytics?days=30&tz=Asia/Tehran", headers=h)
         assert r.status_code == 200, r.text
         body = r.json()
-        assert body["currency"] == "IRT" and body["kpis"]["revenue"]["value"] == 6500 and body["kpis"]["orders_sold"]["value"] == 2
+        assert body["currency"] == "IRT" and body["kpis"]["revenue"]["value"] == 5800 and body["kpis"]["orders_sold"]["value"] == 2
         assert body["kpis"]["cash_in"]["value"] == 4000 and body["funnel"]["created"] == 3 and body["funnel"]["cancelled"] == 1
         assert body["period"]["timezone"] == "Asia/Tehran" and len(body["days"]) == 30 and body["truncated"] is False
         names = {x["store_id"]: x for x in body["top_stores"]}
         assert names[shop_id]["kind"] == "reseller" and names[shop_id]["wholesale"] == 1800 and names[main_id]["revenue"] == 4000
+        # the reseller's customer paid 2500, but the platform earned the wholesale 1800: that is what the platform view counts
+        assert names[shop_id]["revenue"] == 1800
         assert body["top_products"][0]["name"] == "plan" and "vpn" in body and "tickets" in body and body["currency_safe"] is True
 
         only = (await c.get(f"{ADMIN}/reports/analytics?store_id={shop_id}", headers=h)).json()

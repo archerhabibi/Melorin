@@ -12,6 +12,8 @@ import ResellerUsage from './ResellerUsage.tsx';
 import ResellerSubBranding from './ResellerSubBranding.tsx';
 import ResellerLogo from './reseller/ResellerLogo.tsx';
 import BankSms from './ResellerBankSms.tsx';
+import Sales from './ResellerSales.tsx';
+import Tickets from './reseller/ResellerTickets.tsx';
 import { OwnerAccounts, Overview, Customers, Payments } from './reseller/ResellerData.tsx';
 import { Keys, Hooks } from './reseller/ResellerSecurity.tsx';
 import { Branding, PayConfig } from './reseller/ResellerSettings.tsx';
@@ -46,7 +48,12 @@ export default function Reseller({
       .then(setStores)
       .catch(() => setStores([]));
   }, [coreFetch]);
-  const mine = (stores || []).find((s: Json) => s.kind === 'reseller' && s.role === 'owner');
+  // the primary account is "owner", an additional reseller account "manager"; the server enforces what each may change
+  const runs = (stores || []).filter(
+    (s: Json) => s.kind === 'reseller' && (s.role === 'owner' || s.role === 'manager'),
+  );
+  const mine = runs.find((s: Json) => s.role === 'owner') || runs[0];
+  const primary = mine?.role === 'owner';
   const base = mine ? `/api/v1/stores/${mine.id}/reseller` : '';
   return (
     <div className="mx-auto max-w-6xl px-5 py-10">
@@ -80,6 +87,7 @@ export default function Reseller({
           </nav>
           <section className="min-w-0">
             {tab === 'overview' && <Overview coreFetch={coreFetch} base={base} />}
+            {tab === 'sales' && <Sales coreFetch={coreFetch} base={base} notify={notify} />}
             {tab === 'pricing' && <Pricing coreFetch={coreFetch} base={base} notify={notify} dirtyRef={pricingDirty} />}
             {tab === 'coupons' && (
               <ResellerCoupons coreFetch={coreFetch} storeId={mine.id} notify={notify} currency={mine.currency} />
@@ -91,13 +99,14 @@ export default function Reseller({
               <ResellerLoyalty coreFetch={coreFetch} storeId={mine.id} notify={notify} currency={mine.currency} />
             )}
             {tab === 'customers' && <Customers coreFetch={coreFetch} base={base} notify={notify} />}
+            {tab === 'tickets' && <Tickets coreFetch={coreFetch} base={base} notify={notify} />}
             {tab === 'accounts' && <OwnerAccounts coreFetch={coreFetch} base={base} notify={notify} />}
             {tab === 'broadcast' && <Broadcast coreFetch={coreFetch} base={base} notify={notify} />}
-            {tab === 'events' && <EventCenter coreFetch={coreFetch} base={base} notify={notify} />}
+            {tab === 'events' && <EventCenter coreFetch={coreFetch} base={base} notify={notify} primary={primary} />}
             {tab === 'payments' && <Payments coreFetch={coreFetch} base={base} notify={notify} />}
-            {tab === 'banksms' && <BankSms coreFetch={coreFetch} base={base} notify={notify} />}
-            {tab === 'keys' && <Keys coreFetch={coreFetch} base={base} notify={notify} />}
-            {tab === 'hooks' && <Hooks coreFetch={coreFetch} base={base} notify={notify} />}
+            {tab === 'banksms' && <BankSms coreFetch={coreFetch} base={base} notify={notify} primary={primary} />}
+            {tab === 'keys' && <Keys coreFetch={coreFetch} base={base} notify={notify} primary={primary} />}
+            {tab === 'hooks' && <Hooks coreFetch={coreFetch} base={base} notify={notify} primary={primary} />}
             {tab === 'paneladmin' && (
               <div className="space-y-4">
                 <ResellerPanelAdmin coreFetch={coreFetch} base={base} notify={notify} />
@@ -114,8 +123,8 @@ export default function Reseller({
                   storeName={mine.name}
                   onChanged={onBrandChange}
                 />
-                <Branding coreFetch={coreFetch} base={base} storeId={mine.id} notify={notify} />
-                <PayConfig coreFetch={coreFetch} base={base} notify={notify} />
+                <Branding coreFetch={coreFetch} base={base} storeId={mine.id} notify={notify} onSaved={onBrandChange} />
+                <PayConfig coreFetch={coreFetch} base={base} notify={notify} primary={primary} />
               </div>
             )}
           </section>

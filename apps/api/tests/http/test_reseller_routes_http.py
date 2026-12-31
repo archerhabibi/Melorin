@@ -15,7 +15,7 @@ from _db import make_product, make_store, make_user
 from _http import PASSWORD, add_user, api_client
 from melorin.kernel.models.bundles import Bundle, BundleDestination, BundleProduct
 from melorin.kernel.models.catalog import Product, StoreProduct
-from melorin.kernel.models.identity import User
+from melorin.kernel.models.identity import Identity, User
 from melorin.kernel.models.payments import Payment
 from melorin.kernel.models.stores import ApiCredential, ResellerProfile, StoreMembership, StorePaymentConfiguration
 from melorin.kernel.models.system import AuditEvent
@@ -81,7 +81,19 @@ def _panel(store, path=""):
     return f"{V1}/stores/{store.id}/reseller{path}"
 
 
-OWNER_GETS = ["/customers", "/profile", "/reports", "/api-credentials", "/webhooks", "/payment-config", "/payments", "/prices", "/bundles"]
+OWNER_GETS = [
+    "/customers",
+    "/profile",
+    "/reports",
+    "/api-credentials",
+    "/webhooks",
+    "/payment-config",
+    "/payments",
+    "/prices",
+    "/bundles",
+    "/orders",
+    "/account-returns",
+]
 
 
 # --- isolation ------------------------------------------------------------------------------------------------------
@@ -264,18 +276,35 @@ async def test_profile_reports_debt_limit_and_the_main_wallet_state():
         assert p["main_wallet"]["balance"] == 0 and p["main_wallet"]["currency"] == main.currency and p["main_wallet"]["debt_state"]
 
 
+async def test_editing_one_bot_text_keeps_the_others_and_an_empty_one_is_removed():
+    async with api_client() as (c, maker, main):
+        w = await _world(c, maker, main)
+        url = _panel(w.a, "/branding")
+        full = {"welcome": "hi", "support": "sos", "rules": "no spam"}
+        assert (await c.patch(url, headers=w.h["a"], json={"bot_messages": full})).status_code == 200
+        assert (await c.patch(url, headers=w.h["a"], json={"bot_messages": {"welcome": "hello"}})).status_code == 200
+        assert (await c.patch(url, headers=w.h["a"], json={"bot_messages": {"support": "  "}})).status_code == 200
+        assert (await c.patch(url, headers=w.h["a"], json={"bot_messages": {"welcom": "typo"}})).status_code == 422
+        from melorin.kernel.models.stores import Store
+
+        async with maker() as s:
+            assert (await s.get(Store, w.a.id)).bot_messages == {"welcome": "hello", "rules": "no spam"}
+
+
 async def test_branding_update_is_stored_on_this_store_only_and_audited():
     async with api_client() as (c, maker, main):
         w = await _world(c, maker, main)
         r = await c.patch(
-            _panel(w.a, "/branding"), headers=w.h["a"], json={"branding": {"title": "Shop A"}, "bot_messages": {"welcome": "hi"}}
+            _panel(w.a, "/branding"),
+            headers=w.h["a"],
+            json={"branding": {"contact": "09120000000"}, "bot_messages": {"welcome": "hi"}},
         )
         assert r.json() == {"ok": True}
         from melorin.kernel.models.stores import Store
 
         async with maker() as s:
             a, b = await s.get(Store, w.a.id), await s.get(Store, w.b.id)
-            assert a.branding == {"title": "Shop A"} and a.bot_messages == {"welcome": "hi"} and not b.branding
+            assert a.branding == {"contact": "09120000000"} and a.bot_messages == {"welcome": "hi"} and not b.branding
             assert await s.scalar(select(func.count()).select_from(AuditEvent).where(AuditEvent.action == "reseller.branding_updated")) == 1
 
 
@@ -508,6 +537,27 @@ async def _payment(maker, store, user, *, provider="manual_card", status="awaiti
         s.add(p)
         await s.commit()
         return p
+
+
+async def test_a_receipt_names_its_payer_to_the_store_that_was_paid_only():
+    async with api_client() as (c, maker, main):
+        w = await _world(c, maker, main)
+        cust_a = await _customer(maker, w.a, email="ca@example.com")
+        async with maker() as s:
+            nameless = User(email=None, display_name=None, is_active=True)
+            s.add(nameless)
+            await s.flush()
+            s.add(Identity(user_id=cust_a.id, provider="telegram", subject="5550001", data={"username": "ali_a"}))
+            await s.commit()
+        mine = await _payment(maker, w.a, cust_a)
+        unknown = await _payment(maker, w.a, nameless)
+        listed = (await c.get(_panel(w.a, "/payments"), headers=w.h["a"])).json()
+        payer = {p["id"]: p["payer"] for p in listed}
+        named = {"name": "ca", "email": "ca@example.com", "telegram_username": "ali_a", "telegram_id": "5550001"}
+        assert payer[str(mine.id)] == named
+        assert payer[str(unknown.id)] == dict.fromkeys(named)
+        assert (await c.get(_panel(w.a, "/payments"), headers=w.h["b"])).status_code in (403, 404)
+        assert (await c.get(_panel(w.b, "/payments"), headers=w.h["b"])).json() == []
 
 
 async def test_owner_reviews_only_manual_card_payments_of_his_own_store():
@@ -746,3 +796,60 @@ async def test_ledger_entries_of_a_manual_topup_balance_to_zero_inside_the_store
         async with maker() as s:
             rows = (await s.scalars(select(LedgerEntry))).all()
             assert rows and sum(r.amount for r in rows) == 0  # double entry: the contra is the store's own reseller-cash account
+
+
+async def test_the_public_store_answers_never_carry_the_internal_branding_records():
+    async with api_client() as (c, maker, main):
+        w = await _world(c, maker, main)
+        from melorin.kernel.models.stores import Store
+
+        async with maker() as s:
+            a = await s.get(Store, w.a.id)
+            a.branding = {
+                "primary_color": "#112233",
+                "sub": {"display_name": "A"},
+                "sub_applied": {"panel-id": {"digest": "d", "at": "2026-12-31T00:00:00"}},
+            }
+            a.domain = "shop-a.test"
+            await s.commit()
+            slug = a.slug
+        for url in (f"/api/v1/stores/{w.a.id}", f"/api/v1/stores/by-slug/{slug}", "/api/v1/stores/by-domain/shop-a.test"):
+            r = await c.get(url, headers=w.h["a"])
+            assert r.status_code == 200, (url, r.text)
+            shown = r.json()["branding"]
+            assert {k: v for k, v in shown.items() if v} == {"primary_color": "#112233"}, url
+            assert set(shown) == {"primary_color", "support_url", "contact", "headline", "intro"}, url
+
+
+async def test_branding_settings_are_validated_merged_and_keep_the_internal_records():
+    async with api_client() as (c, maker, main):
+        w = await _world(c, maker, main)
+        url = _panel(w.a, "/branding")
+        from melorin.kernel.models.stores import Store
+
+        async with maker() as s:
+            a = await s.get(Store, w.a.id)
+            a.branding = {"title": "old form", "primary_color": "red", "sub": {"display_name": "A"}}  # written before validation
+            await s.commit()
+        first = {"support_url": "@shop_support", "contact": "  09120000000 \n ", "intro": "line one\r\nline two"}
+        assert (await c.patch(url, headers=w.h["a"], json={"branding": first})).status_code == 200
+        second = {"primary_color": "#AABBCC", "contact": ""}
+        assert (await c.patch(url, headers=w.h["a"], json={"branding": second})).status_code == 200
+        want = {"primary_color": "#aabbcc", "support_url": "https://t.me/shop_support", "intro": "line one\nline two"}
+        async with maker() as s:
+            assert (await s.get(Store, w.a.id)).branding == {**want, "sub": {"display_name": "A"}}
+
+        for bad in (
+            {"primary_color": "blue"},
+            {"support_url": "http://plain.example"},
+            {"support_url": "javascript:alert(1)"},
+            {"support_url": "https://user:pw@evil.example"},
+            {"headline": "a\u0000b"},
+        ):
+            r = await c.patch(url, headers=w.h["a"], json={"branding": bad})
+            assert (r.status_code, _err(r)) == (422, "INVALID_BRANDING"), bad
+        for unknown in ({"title": "x"}, {"sub": {"display_name": "B"}}, {"sub_applied": {}}):
+            assert (await c.patch(url, headers=w.h["a"], json={"branding": unknown})).status_code == 422, unknown
+        async with maker() as s:
+            assert (await s.get(Store, w.a.id)).branding == {**want, "sub": {"display_name": "A"}}
+            assert not (await s.get(Store, w.b.id)).branding

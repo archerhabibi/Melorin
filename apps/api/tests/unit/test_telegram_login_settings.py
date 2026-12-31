@@ -25,7 +25,7 @@ from melorin.channels.telegram import web
 from melorin.kernel.models.identity import Identity, RefreshToken, TelegramLoginSession, User
 from melorin.modules.identity.schemas import TelegramProfile
 from melorin.channels.telegram.oidc_router import tgoidc
-from melorin.kernel.models.stores import Store
+from melorin.kernel.models.stores import Store, StoreMembership
 from melorin.kernel.models.system import AuditEvent, FeatureFlag, SecurityEvent, SystemSetting
 
 TABLES = [
@@ -34,6 +34,7 @@ TABLES = [
     Identity.__table__,
     RefreshToken.__table__,
     Store.__table__,
+    StoreMembership.__table__,
     TelegramLoginSession.__table__,
     AuditEvent.__table__,
     SecurityEvent.__table__,

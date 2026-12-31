@@ -7,6 +7,7 @@ from sqlalchemy import select
 from _db import make_order, make_product, make_store, make_user, open_session
 from melorin.core.errors import AppError
 from melorin.modules.orders import service as orders
+from melorin.modules.orders.service import reseller_refund
 from melorin.kernel.models.orders import OrderStateTransition
 from melorin.kernel.models.stores import ResellerProfile
 from melorin.kernel.models.system import OutboxEvent
@@ -194,7 +195,12 @@ async def test_reseller_refund_reverses_both_customer_payment_and_reseller_cost(
         await orders.pay_with_wallet(s, order, reseller, main=main)
         await s.commit()
         admin = await make_user(s, super_admin=True)
-        await orders.refund(s, order, admin, None)
+        with pytest.raises(AppError) as exc:  # a reseller store's money is not the platform admin's
+            await orders.refund(s, order, admin, None)
+        assert exc.value.code == "STORE_MONEY_OWNER_ONLY" and exc.value.status == 403
+        order.status = "provisioning_failed"  # never delivered: the whole wholesale cost goes back
+        await s.commit()
+        await reseller_refund.refund(s, reseller.id, order.id, owner, "test refund")
         credit = await wallet.get_wallet(s, owner.id, main.id)
         assert cust.balance == 20_000 and credit.balance == 0
         assert await wallet.find_tx(s, f"order:{order.id}:reseller_cost_refund") is not None

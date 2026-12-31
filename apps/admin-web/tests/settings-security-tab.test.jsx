@@ -15,11 +15,12 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-describe('Settings: admin IP allowlist lives in its own security tab', () => {
+describe('Settings: admin IP allowlist and renewal policy', () => {
   const mount = () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
       const path = String(url).replace(/^https?:\/\/[^/]+/, '');
       if (path.startsWith('/api/v1/admin/integrations')) return json(integrations);
+      if (path === '/api/v1/admin/settings') return json({ 'renewal.grace_days': 30 });
       return json([]);
     });
     render(<Settings api={{ base: 'http://core.test' }} toast={vi.fn()} />);
@@ -36,5 +37,12 @@ describe('Settings: admin IP allowlist lives in its own security tab', () => {
     await userEvent.click(await screen.findByText('امنیت دسترسی ادمین'));
     expect(await screen.findByText('دسترسی ادمین (محدودیت IP)')).toBeInTheDocument();
     expect(window.location.hash).toBe('#/settings?tab=security');
+  });
+
+  it('exposes the configurable renewal grace period in advanced settings', async () => {
+    mount();
+    await userEvent.click(await screen.findByText('پیشرفته'));
+    expect(await screen.findByText('مهلت تمدید اکانت منقضی‌شده')).toBeInTheDocument();
+    expect(screen.getByLabelText('تعداد روز')).toHaveValue(30);
   });
 });

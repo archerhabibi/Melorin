@@ -10,8 +10,10 @@ from _source import _raw_text
 from melorin.modules.reports import timeseries as ts
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.payments import Payment
+from melorin.kernel.models.stores import Store
 
 NOW = dt.datetime(2026, 10, 13, 15, 0, tzinfo=dt.UTC)
+MAIN, SHOP = uuid.uuid4(), uuid.uuid4()
 
 
 def test_axis_is_continuous_utc_and_ends_today():
@@ -34,15 +36,19 @@ def test_route_is_admin_only_and_bounded():
 async def sdb(tmp_path):
     db.configure(f"sqlite+aiosqlite:///{tmp_path}/ts.db")
     async with db.engine().begin() as conn:
-        await conn.run_sync(lambda c: db.Base.metadata.create_all(c, tables=[Payment.__table__, Order.__table__]))
+        await conn.run_sync(lambda c: db.Base.metadata.create_all(c, tables=[Payment.__table__, Order.__table__, Store.__table__]))
+    async with db.session_factory()() as s:
+        s.add(Store(id=MAIN, kind="main", name="main", slug="main", currency="IRT"))
+        s.add(Store(id=SHOP, kind="reseller", name="shop", slug="shop", currency="IRT"))
+        await s.commit()
     yield
     await db.engine().dispose()
 
 
-def _pay(cur, amount, status, when):
+def _pay(cur, amount, status, when, store_id=MAIN):
     return Payment(
         user_id=uuid.uuid4(),
-        store_id=uuid.uuid4(),
+        store_id=store_id,
         purpose="order",
         provider="manual_card",
         amount=amount,
@@ -79,6 +85,7 @@ async def test_series_is_currency_separated_and_counts_only_succeeded(sdb):
                 _pay("IRT", 700, "failed", d(0)),
                 _pay("USD", 9, "succeeded", d(2)),
                 _pay("IRT", 300, "succeeded", d(40)),
+                _pay("IRT", 8000, "succeeded", d(0), SHOP),  # the reseller's own takings: not a platform sale
                 _order("A1", d(0)),
                 _order("A2", d(1)),
                 _order("A3", d(1)),

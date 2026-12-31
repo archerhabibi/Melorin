@@ -14,4 +14,6 @@ def test_notification_endpoints_are_user_scoped_and_wired():
 
 def test_admin_receipt_is_private_and_audited():
     r = read_source(ROOT / "modules/admin/router.py")
-    assert '"/payments/{payment_id}/receipt"' in r and "payment.receipt_viewed" in r and "no-store" in r
+    assert '"/payments/{payment_id}/receipt"' in r and "receipt_file.response" in r
+    served = read_source(ROOT / "modules/payments/receipt_file.py")
+    assert "payment.receipt_viewed" in served and "no-store" in served

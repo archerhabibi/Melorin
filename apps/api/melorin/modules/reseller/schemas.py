@@ -6,13 +6,14 @@ from typing import Annotated
 from pydantic import BaseModel, Field, HttpUrl, StringConstraints, field_validator, model_validator
 
 from melorin.core.brand import normalize_store_name
-from melorin.modules.catalog.schemas import RenewalOut
+from melorin.modules.catalog.schemas import BrandingChanges, RenewalOut
 from melorin.core.limits import MAX_MONEY
 
 
 class ApplicationIn(BaseModel):
-    """Reseller application. ``domain`` and ``bot_token`` are given together (web form: one-step) or both omitted
-    (Telegram: request first, details are collected after the admin approves)."""
+    """Reseller application. ``bot_token`` may come with the request (web form: one step) or be left out (Telegram: request first,
+    the token is collected after the admin approves). A ``domain`` is never required: a reseller starts with the bot only and the
+    admin adds a domain later, which switches the reseller's website on."""
 
     store_name: str = Field(min_length=2, max_length=200)
 
@@ -41,21 +42,23 @@ class ApplicationIn(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _both_or_neither(self):
-        if (self.domain is None) != (self.bot_token is None):
-            raise ValueError("domain and bot_token must be sent together")
+    def _domain_needs_bot(self):
+        if self.domain is not None and self.bot_token is None:
+            raise ValueError("domain can only be sent together with bot_token")
         return self
 
 
 class ApplicationDetailsIn(BaseModel):
-    """Second step of an approved request: the store hostname and the reseller's bot token."""
+    """Second step of an approved request: the reseller's bot token (and, optionally, a store hostname)."""
 
-    domain: str = Field(min_length=4, max_length=255)
+    domain: str | None = Field(default=None, min_length=4, max_length=255)
     bot_token: str = Field(min_length=20, max_length=100, repr=False)
 
 
 class StoreBrandingUpdate(BaseModel):
-    branding: dict | None = None
+    """Only what is sent changes: single branding settings and single bot texts."""
+
+    branding: BrandingChanges | None = None
     bot_messages: dict | None = None
 
 
@@ -170,3 +173,88 @@ class OwnerRenewalOut(RenewalOut):
     """A reseller's renewal offer: the same promise the account's holder would get, plus who pays (Core's words)."""
 
     payer_note: str | None = None
+
+
+class ResellerOrderOut(BaseModel):
+    id: uuid.UUID
+    number: str
+    kind: str
+    status: str
+    total: int
+    refunded_total: int
+    reseller_cost: int
+    reseller_cost_refunded: int
+    currency: str
+    customer_name: str | None
+    username: str | None
+    created_at: dt.datetime
+    return_open: bool
+    refundable: bool
+
+
+class ResellerRefundIn(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=500)]
+
+
+class ResellerRefundQuoteOut(BaseModel):
+    order_id: uuid.UUID
+    number: str
+    currency: str
+    customer_refund: int
+    reseller_cost: int
+    cost_returned: int
+    rule: str
+    message: str
+
+
+class ResellerReturnOut(BaseModel):
+    id: uuid.UUID
+    status: str
+    reason: str
+    automatic: bool
+    customer_name: str | None
+    username: str
+    order_id: uuid.UUID
+    order_number: str
+    gross_paid: int
+    refund_amount: int
+    deducted_amount: int
+    currency: str
+    used_bytes: int
+    limit_bytes: int
+    returns_in_window: int
+    requested_at: dt.datetime
+    reviewed_at: dt.datetime | None
+    rejection_reason: str | None
+    error: str | None
+
+
+class ResellerReturnRejectIn(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=500)]
+
+
+class ResellerReturnDecisionOut(BaseModel):
+    id: uuid.UUID
+    status: str
+    refund_amount: int
+    deducted_amount: int
+    error: str | None
+
+
+class ResellerTeamAddIn(BaseModel):
+    account: str = Field(min_length=3, max_length=320)  # e-mail, Telegram numeric id or @username
+
+
+class ResellerTeamMemberOut(BaseModel):
+    user_id: uuid.UUID
+    name: str | None
+    email: str | None
+    telegram_id: str | None
+    telegram_username: str | None
+    primary: bool
+
+
+class ResellerTeamOut(BaseModel):
+    items: list[ResellerTeamMemberOut]
+    can_manage: bool
+    limit: int

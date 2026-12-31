@@ -9,6 +9,7 @@ from melorin.core.deps import OwnerCtx, Session, StoreCtx, main_store
 from melorin.core.errors import AppError, NotFound
 from melorin.domain import coupon as cdom
 from melorin.domain import pricing
+from melorin.domain.store_branding import public_branding
 from melorin.modules.catalog import images, logos, queries, service
 from melorin.kernel.models.catalog import Coupon
 from melorin.modules.catalog.schemas import (
@@ -20,6 +21,7 @@ from melorin.modules.catalog.schemas import (
     CouponValidateIn,
     BundleOut,
     BundleChoiceOut,
+    PublicBranding,
     QuoteRequest,
     QuoteWalletOut,
     QueueAfter,
@@ -38,13 +40,14 @@ public = APIRouter(tags=["catalog"])
 
 
 def _store_out(s: Store) -> StoreOut:
+    branding = public_branding(s.branding)
     return StoreOut(
         id=s.id,
         kind=s.kind,
         name=s.name,
         slug=s.slug,
         currency=s.currency,
-        branding=s.branding,
+        branding=PublicBranding.model_validate(branding) if branding else None,
         bot_username=s.bot_username,
         domain=s.domain,
         bot_messages=s.bot_messages,
@@ -82,7 +85,10 @@ async def store_by_slug(slug: str, session: Session, request: Request):
     s = await queries.active_store_by_slug(session, slug)
     if not s or (_site_off(s) and not _is_reseller_runner(request)):
         raise NotFound("فروشگاه")
-    return _store_out(s)
+    out = _store_out(s)
+    if not s.has_website:
+        out.domain = None  # the bot shows website buttons only for a store that names its domain
+    return out
 
 
 @public.get("/stores/by-domain/{domain}", response_model=StoreOut)
@@ -218,10 +224,13 @@ async def renewal_info(account_id: uuid.UUID, ctx: StoreCtx, session: Session):
     """Everything a channel needs to offer a renewal: may it be renewed, with which package, at what price, and what the
     account will be afterwards. Same core rules as the order itself, so the offer never promises what checkout refuses."""
     account = await _owned_account(session, ctx, account_id)
+    grace_days = await renewal.configured_grace_days(session)
     try:
-        state = await renewal.check_renewable(session, account, user_id=ctx.user.id, store_id=ctx.store.id)
+        state = await renewal.check_renewable(session, account, user_id=ctx.user.id, store_id=ctx.store.id, grace_days=grace_days)
     except AppError as e:
-        return RenewalOut(renewable=False, code=e.code, message=e.message, renew_until=renewal.eligibility(account).renew_until)
+        return RenewalOut(
+            renewable=False, code=e.code, message=e.message, renew_until=renewal.eligibility(account, grace_days=grace_days).renew_until
+        )
     offers = await allocation.renewal_offers(session, ctx.store, account)
     if not offers:
         return RenewalOut(
@@ -231,7 +240,7 @@ async def renewal_info(account_id: uuid.UUID, ctx: StoreCtx, session: Session):
             renew_until=state.renew_until,
         )
     product, price = offers[0]
-    after = RenewalAfter(**renewal.describe(account, product))
+    after = RenewalAfter(**renewal.describe(account, product, grace_days=grace_days))
     modes = [RenewalModeOut(mode=plans.REPLACE, available=True, replace_after=after)]
     check = await plans.check_queueable(session, account, product)
     modes.append(
@@ -256,7 +265,8 @@ async def renewal_info(account_id: uuid.UUID, ctx: StoreCtx, session: Session):
 async def renewal_packages(account_id: uuid.UUID, ctx: StoreCtx, session: Session):
     """Kept for older clients: a renewal offers exactly one package (the account's own) at its current price."""
     account = await _owned_account(session, ctx, account_id)
-    if not renewal.eligibility(account).ok:
+    grace_days = await renewal.configured_grace_days(session)
+    if not renewal.eligibility(account, grace_days=grace_days).ok:
         return []
     return await _items(session, list(await allocation.renewal_offers(session, ctx.store, account)), ctx.store.currency)
 
@@ -273,7 +283,7 @@ async def _quote(
     enforce=False,
     renewal_mode="replace",
 ):
-    product, sp = await service.get_sellable(session, ctx.store, product_id)
+    product, sp = await service.get_sellable(session, ctx.store, product_id, new_sale=vpn_account_id is None)
     account = await _owned_account(session, ctx, vpn_account_id) if vpn_account_id else None
     if account is not None:
         await renewal.check_renewable(session, account, user_id=ctx.user.id, store_id=ctx.store.id)
@@ -331,13 +341,17 @@ async def checkout_quote(body: QuoteRequest, ctx: StoreCtx, session: Session):
         if body.renewal_mode == plans.QUEUE:
             after_queue = QueueAfter(**plans.describe_queue(owned, product))
         else:
-            after = RenewalAfter(**renewal.describe(owned, product))
+            grace_days = await renewal.configured_grace_days(session)
+            after = RenewalAfter(**renewal.describe(owned, product, grace_days=grace_days))
     await session.commit()
     funds = pricing.project_wallet(w.balance, q.total)
     return QuoteWalletOut(
         renewal=after,
         renewal_queue=after_queue,
         product_id=product.id,
+        product_name=product.name,
+        duration_days=product.duration_days,
+        traffic_gb=product.traffic_gb,
         unit_price=q.unit_price,
         discount=q.discount,
         total=q.total,

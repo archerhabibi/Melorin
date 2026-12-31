@@ -9,6 +9,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
+    func,
     Integer,
     String,
     Text,
@@ -155,16 +156,40 @@ class VpnAccount(IdMixin, TimestampMixin, Base):
 
 
 class AccountReturn(IdMixin, CreatedMixin, Base):
-    """A customer's return (مرجوعی) of one purchased account. One row per order (unique), also the daily-limit ledger."""
+    """Customer account-return saga. One row per original order; status is the idempotency and recovery state machine."""
 
     __tablename__ = "account_returns"
+    __table_args__ = (Index("ix_account_returns_user_store_requested_status", "user_id", "store_id", "requested_at", "status"),)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"), index=True)
     store_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("stores.id"), index=True)
     order_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("orders.id"), unique=True)
     vpn_account_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("vpn_accounts.id"), index=True)
-    used_bytes: Mapped[int] = mapped_column(BigInteger, default=0)  # usage at the moment of the return
-    limit_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
-    amount: Mapped[int] = mapped_column(BigInteger, default=0)  # refunded to the customer's wallet of this store
+    status: Mapped[str] = mapped_column(String(24), default="requested", server_default="requested", index=True)
+    requested_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: dt.datetime.now(dt.UTC), server_default=func.now()
+    )
+    restore_target_status: Mapped[str | None] = mapped_column(String(24))
+    reason: Mapped[str] = mapped_column(String(32), default="other", server_default="other")
+    automatic: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    used_bytes: Mapped[int] = mapped_column(BigInteger, default=0)  # final usage after panel disable
+    limit_bytes: Mapped[int] = mapped_column(BigInteger, default=0)  # immutable sold volume
+    free_bytes: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")  # policy snapshot
+    amount: Mapped[int] = mapped_column(BigInteger, default=0)  # actual refund to the customer's wallet
+    deducted_amount: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")  # retained sales revenue
+    previous_state: Mapped[dict | None] = mapped_column(JSON)  # exact local account state before disabling
+    panel_snapshot: Mapped[dict | None] = mapped_column(JSON)  # exact normalized/raw panel state before disabling
+    settings_snapshot: Mapped[dict | None] = mapped_column(JSON)  # policy values used for this request
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id"))
+    reviewed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    rejection_reason: Mapped[str | None] = mapped_column(String(500))
+    refund_ledger_tx_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("ledger_transactions.id"))
+    reseller_cost_refund_tx_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("ledger_transactions.id"))
+    panel_disabled_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    panel_deleted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    error: Mapped[str | None] = mapped_column(Text)
 
 
 class ProvisioningAttempt(IdMixin, CreatedMixin, Base):

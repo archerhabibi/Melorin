@@ -338,6 +338,14 @@ export default function Settings({ api, toast }: { api?: Json; toast: Toast }) {
   };
   const flags = useList(api, '/api/v1/admin/feature-flags', toast);
   const [obj, setObj] = useState<Rec>({});
+  const [graceDays, setGraceDays] = useState(30);
+  const [returnPolicy, setReturnPolicy] = useState({
+    max_days: 3,
+    max_usage_percent: 5,
+    free_mb: 200,
+    auto_limit: 2,
+    window_days: 30,
+  });
   const [tick, setTick] = useState(0);
   useEffect(() => {
     flags
@@ -346,6 +354,16 @@ export default function Settings({ api, toast }: { api?: Json; toast: Toast }) {
       .then(setObj);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- T-W08: reviewed, dependency list intentionally limited (adding the flagged value risks refetch loops); verify in a browser before changing
   }, [tick]);
+  useEffect(() => {
+    setGraceDays(Number(obj['renewal.grace_days'] ?? 30));
+    setReturnPolicy({
+      max_days: Number(obj['returns.max_days'] ?? 3),
+      max_usage_percent: Number(obj['returns.max_usage_percent'] ?? 5),
+      free_mb: Number(obj['returns.free_mb'] ?? 200),
+      auto_limit: Number(obj['returns.auto_limit'] ?? 2),
+      window_days: Number(obj['returns.window_days'] ?? 30),
+    });
+  }, [obj]);
   const setFlag = async (f: Json) => {
     const r = await flags.call(`/api/v1/admin/feature-flags/${encodeURIComponent(f.key)}`, {
       method: 'PUT',
@@ -374,7 +392,77 @@ export default function Settings({ api, toast }: { api?: Json; toast: Toast }) {
       setTick((x) => x + 1);
     } else toast('ذخیره ناموفق بود');
   };
-  const rawSettings = Object.entries(obj).filter(([k]) => !['card.info', 'gateway.zarinpal'].includes(k));
+  const saveGraceDays = async () => {
+    if (!Number.isInteger(graceDays) || graceDays < 0 || graceDays > 3650) {
+      toast('مهلت تمدید باید عدد صحیحی بین ۰ تا ۳۶۵۰ روز باشد');
+      return;
+    }
+    if (
+      !(await confirmDialog(`مهلت تمدید اکانت‌های منقضی‌شده روی ${graceDays} روز تنظیم شود؟`, {
+        title: 'تغییر مهلت تمدید',
+        ok: 'ذخیره',
+        help: { slug: 'settings', anchor: 'renewal-grace-days' },
+      }))
+    )
+      return;
+    const r = await flags.call('/api/v1/admin/settings/renewal.grace_days', {
+      method: 'PUT',
+      body: JSON.stringify({ value: graceDays }),
+    });
+    if (r.ok) {
+      toast('مهلت تمدید ذخیره شد');
+      setTick((x) => x + 1);
+    } else {
+      const d = await r.json().catch(() => ({}));
+      toast(d?.error?.message || d?.detail?.message || 'ذخیره مهلت تمدید ناموفق بود');
+    }
+  };
+  const saveReturnPolicy = async () => {
+    const bounds = {
+      max_days: [1, 3650],
+      max_usage_percent: [1, 100],
+      free_mb: [0, 100_000],
+      auto_limit: [0, 100],
+      window_days: [1, 3650],
+    } as const;
+    for (const [key, [min, max]] of Object.entries(bounds)) {
+      const value = returnPolicy[key as keyof typeof returnPolicy];
+      if (!Number.isInteger(value) || value < min || value > max) {
+        return toast(`مقدار ${key} باید عدد صحیح بین ${min} تا ${max} باشد`);
+      }
+    }
+    if (
+      !(await confirmDialog('قوانین مرجوعی مشتریان با مقادیر جدید ذخیره شود؟', {
+        title: 'تغییر سیاست مرجوعی',
+        ok: 'ذخیره قوانین',
+        help: { slug: 'settings', anchor: 'account-return-policy' },
+      }))
+    )
+      return;
+    const r = await flags.call('/api/v1/admin/settings/returns-policy', {
+      method: 'PUT',
+      body: JSON.stringify(returnPolicy),
+    });
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      return toast(d?.error?.message || d?.detail?.message || 'ذخیره سیاست مرجوعی ناموفق بود');
+    }
+    toast('سیاست مرجوعی ذخیره شد');
+    setTick((x) => x + 1);
+  };
+  const rawSettings = Object.entries(obj).filter(
+    ([k]) =>
+      ![
+        'card.info',
+        'gateway.zarinpal',
+        'renewal.grace_days',
+        'returns.max_days',
+        'returns.max_usage_percent',
+        'returns.free_mb',
+        'returns.auto_limit',
+        'returns.window_days',
+      ].includes(k),
+  );
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -402,6 +490,101 @@ export default function Settings({ api, toast }: { api?: Json; toast: Toast }) {
       )}
       {tab === 'advanced' && (
         <>
+          <section className={`${box} space-y-3 p-5`}>
+            <div>
+              <h3 className="font-extrabold">مهلت تمدید اکانت منقضی‌شده</h3>
+              <p className="mt-1 text-xs leading-6 text-[var(--mu)]">
+                مشتری تا این تعداد روز پس از تاریخ انقضا می‌تواند همان اکانت را تمدید کند. مقدار پیش‌فرض ۳۰ روز است؛
+                تغییر این مقدار در قوانین تمدید و کنترل حذف خودکار پنل‌ها اعمال می‌شود.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-end gap-3">
+              <Field label="تعداد روز">
+                <input
+                  dir="ltr"
+                  type="number"
+                  min={0}
+                  max={3650}
+                  step={1}
+                  className={`${inp} w-36`}
+                  value={graceDays}
+                  onChange={(e) => setGraceDays(Number(e.target.value))}
+                />
+              </Field>
+              <button className={btn} onClick={saveGraceDays}>
+                ذخیره مهلت تمدید
+              </button>
+            </div>
+          </section>
+          <section id="account-return-policy" className={`${box} space-y-4 p-5`}>
+            <div>
+              <h3 className="font-extrabold">سیاست مرجوعی اکانت مشتریان</h3>
+              <p className="mt-1 text-xs leading-6 text-[var(--mu)]">
+                همه مقادیر در Core اعمال می‌شوند. دو مرجوعی در بازه پیش‌فرض ۳۰ روز خودکار انجام می‌شود؛ از مورد بعدی
+                درخواست در صف بررسی مدیر قرار می‌گیرد. شمارنده فقط در پنل ادمین نمایش داده می‌شود.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <Field label="مهلت مرجوعی از تاریخ خرید (روز)">
+                <input
+                  dir="ltr"
+                  type="number"
+                  min={1}
+                  max={3650}
+                  className={inp}
+                  value={returnPolicy.max_days}
+                  onChange={(e) => setReturnPolicy({ ...returnPolicy, max_days: Number(e.target.value) })}
+                />
+              </Field>
+              <Field label="حداکثر مصرف مجاز (درصد)">
+                <input
+                  dir="ltr"
+                  type="number"
+                  min={1}
+                  max={100}
+                  className={inp}
+                  value={returnPolicy.max_usage_percent}
+                  onChange={(e) => setReturnPolicy({ ...returnPolicy, max_usage_percent: Number(e.target.value) })}
+                />
+              </Field>
+              <Field label="حجم رایگان مصرف (MB)">
+                <input
+                  dir="ltr"
+                  type="number"
+                  min={0}
+                  max={100000}
+                  className={inp}
+                  value={returnPolicy.free_mb}
+                  onChange={(e) => setReturnPolicy({ ...returnPolicy, free_mb: Number(e.target.value) })}
+                />
+              </Field>
+              <Field label="تعداد مرجوعی خودکار در بازه">
+                <input
+                  dir="ltr"
+                  type="number"
+                  min={0}
+                  max={100}
+                  className={inp}
+                  value={returnPolicy.auto_limit}
+                  onChange={(e) => setReturnPolicy({ ...returnPolicy, auto_limit: Number(e.target.value) })}
+                />
+              </Field>
+              <Field label="طول بازه شمارش (روز)">
+                <input
+                  dir="ltr"
+                  type="number"
+                  min={1}
+                  max={3650}
+                  className={inp}
+                  value={returnPolicy.window_days}
+                  onChange={(e) => setReturnPolicy({ ...returnPolicy, window_days: Number(e.target.value) })}
+                />
+              </Field>
+            </div>
+            <button className={btn} onClick={saveReturnPolicy}>
+              ذخیره سیاست مرجوعی
+            </button>
+          </section>
           <Table
             title="Feature Flags"
             cols={['کلید', 'محدوده', 'فعال', '']}

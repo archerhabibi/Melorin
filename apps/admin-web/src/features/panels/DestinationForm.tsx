@@ -24,6 +24,16 @@ import type { Json, Rec, Toast } from '../../shared/types.ts';
 // the panel is the context it is opened from (PanelsView). Moving a destination to another panel is
 // kept as an advanced edit, allowed only while the destination has no accounts.
 const PRESETS = [50, 100, 250, 500, 1000];
+// Who fills a one-group destination (capacity_source). Other kinds are always counted from Melorin's own accounts.
+const SOURCES = [
+  ['panel', 'همهٔ کاربران گروه در پنل'],
+  ['melorin', 'فقط اکانت‌های فعال Melorin'],
+];
+const SOURCE_NOTES: Record<string, string> = {
+  panel: 'کاربران منقضی، تمام‌حجم و کاربرانی که بیرون از Melorin ساخته شده‌اند هم جا می‌گیرند.',
+  melorin:
+    'فقط اکانت‌های فعال و در حال ساخت Melorin و خریدهای در انتظار ساخت شمرده می‌شوند. کاربرانی که بیرون از Melorin روی این گروه ساخته شده‌اند دیده نمی‌شوند.',
+};
 const EMPTY = (panel: Json, name = '') => ({
   name,
   panel_id: panel?.id || '',
@@ -31,6 +41,7 @@ const EMPTY = (panel: Json, name = '') => ({
   capacity: '500',
   allow_test: true,
   target: null,
+  capacity_source: 'panel',
 });
 const fromDestination = (s: Json) => ({
   name: s.name,
@@ -39,6 +50,8 @@ const fromDestination = (s: Json) => ({
   capacity: String(s.capacity),
   allow_test: !!s.allow_test,
   target: s.target || null,
+  // For other kinds the server answers «melorin» whatever is stored; a group picked now starts from the default.
+  capacity_source: s.target_type === 'group' ? s.capacity_source || 'panel' : 'panel',
 });
 const payload = (f: Json) => ({
   name: f.name.trim(),
@@ -47,6 +60,7 @@ const payload = (f: Json) => ({
   capacity: Number(f.capacity),
   allow_test: f.allow_test,
   target: f.target,
+  capacity_source: f.capacity_source,
 });
 
 function validate(f: Json, mustPick: boolean) {
@@ -120,6 +134,7 @@ export function DestinationForm({
       JSON.stringify(f.target) !== JSON.stringify(fromDestination(destination).target));
   const err = useMemo(() => validate(f, mustPick), [f, mustPick]);
   const canMove = edit && !(destination.total_accounts > 0) && panels.length > 1;
+  const oneGroup = f.target ? f.target.group_ids?.length === 1 : edit && destination.target_type === 'group';
   const showErr = (k: Json) => tried && err[k];
   const active = destination?.active_accounts || 0,
     cap = Number(f.capacity) || 0;
@@ -134,10 +149,17 @@ export function DestinationForm({
     if (edit) {
       const was: Rec = payload(fromDestination(destination));
       body = Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(was[k])));
+      // A newly picked group takes the choice on screen, not whatever was stored for the old object.
+      if (body.target && destination.target_type !== 'group') body.capacity_source = f.capacity_source;
       if (!Object.keys(body).length) {
         onClose();
         return;
       }
+    }
+    // Only a group has a choice to send; a new destination already defaults to the panel.
+    if (!oneGroup || (!edit && body.capacity_source === 'panel')) {
+      const { capacity_source: _unsent, ...rest } = body;
+      body = rest;
     }
     setBusy(true);
     setSrvErr('');
@@ -164,6 +186,7 @@ export function DestinationForm({
           capacity: f.capacity,
           allow_test: f.allow_test,
           target: null,
+          capacity_source: f.capacity_source,
         };
         base.current = JSON.stringify(next);
         setF(next);
@@ -341,6 +364,18 @@ export function DestinationForm({
             </button>
           ))}
         </div>
+        {oneGroup && (
+          <div className="space-y-2">
+            <p className="text-xs font-bold">چه اکانت‌هایی جا می‌گیرند؟</p>
+            <Segmented
+              label="چه اکانت‌هایی جا می‌گیرند"
+              value={f.capacity_source}
+              onChange={set('capacity_source')}
+              options={SOURCES}
+            />
+            <p className="text-[11px] leading-5 text-[var(--mu)]">{SOURCE_NOTES[f.capacity_source]}</p>
+          </div>
+        )}
         {edit && cap > 0 && cap < active && (
           <p className="flex items-start gap-2 rounded-lg bg-[var(--wnb)] p-3 text-xs leading-6 text-[var(--wn)]">
             <AlertTriangle size={15} className="mt-1 shrink-0" />

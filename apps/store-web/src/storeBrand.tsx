@@ -15,7 +15,17 @@ export type StoreLogo = {
   apple_touch_url: string; // 180 px
   large_url: string; // 512 px: login card
 };
-export type StoreBrand = { name: string; loading: boolean; logo?: StoreLogo | null };
+/** What a store says about itself (`StoreOut.branding` and `bot_messages`); unset = the page's own default. */
+export type StoreSettings = {
+  primaryColor?: string;
+  supportUrl?: string;
+  contact?: string;
+  headline?: string;
+  intro?: string;
+  support?: string;
+  rules?: string;
+};
+export type StoreBrand = { name: string; loading: boolean; logo?: StoreLogo | null; settings?: StoreSettings };
 
 /** The tab icon the server answers for the visited host when the store has no logo (an SVG with the first letter of its name). */
 export const SITE_ICON = '/api/v1/site/icon?size=32';
@@ -52,6 +62,32 @@ export function cleanStoreLogo(raw: unknown): StoreLogo | null {
   return { version: r.version, ...urls } as StoreLogo;
 }
 
+/** `StoreOut.branding` + `bot_messages` as received. Core validates them; a colour or link of another shape is ignored here too. */
+export function cleanStoreSettings(branding: unknown, texts: unknown): StoreSettings {
+  const b = (branding || {}) as Record<string, unknown>;
+  const t = (texts || {}) as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+  const color = text(b.primary_color);
+  const link = text(b.support_url);
+  return {
+    primaryColor: color && /^#[0-9a-f]{6}$/i.test(color) ? color : undefined,
+    supportUrl: link && /^(https|tg):/i.test(link) ? link : undefined,
+    contact: text(b.contact),
+    headline: text(b.headline),
+    intro: text(b.intro),
+    support: text(t.support),
+    rules: text(t.rules),
+  };
+}
+
+/** The `--primary` / `--onprimary` theme values for a `#rrggbb` colour: black or white text, whichever is readable (WCAG). */
+export function primaryVars(color: string): [string, string] {
+  const rgb = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  const [r, g, b] = rgb.map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179;
+  return [rgb.join(' '), light ? '0 0 0' : '255 255 255'];
+}
+
 /** The emblem letter: the first letter or digit of the name (upper-cased for Latin scripts), a dot when there is none. */
 export function storeMonogram(name: string): string {
   const first = Array.from(name).find((ch) => /[\p{L}\p{N}]/u.test(ch));
@@ -73,8 +109,20 @@ function setHeadLink(rel: string, href: string | null): void {
   if (el.getAttribute('href') !== href) el.setAttribute('href', href);
 }
 
-/** Page title, meta description and tab icon in the store's name and logo; the static HTML shell is neutral. */
-export function useDocumentBrand({ name, loading, logo }: StoreBrand): void {
+/** Page title, meta description, tab icon and main colour of the visited store; the static HTML shell is neutral. */
+export function useDocumentBrand({ name, loading, logo, settings }: StoreBrand): void {
+  const color = settings?.primaryColor;
+  useEffect(() => {
+    const style = document.documentElement.style;
+    if (!color) return; // the theme's own colour
+    const [primary, onPrimary] = primaryVars(color);
+    style.setProperty('--primary', primary);
+    style.setProperty('--onprimary', onPrimary);
+    return () => {
+      style.removeProperty('--primary');
+      style.removeProperty('--onprimary');
+    };
+  }, [color]);
   const favicon = logo?.favicon_url ?? null;
   const touch = logo?.apple_touch_url ?? null;
   useEffect(() => {

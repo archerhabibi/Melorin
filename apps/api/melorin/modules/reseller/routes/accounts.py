@@ -5,7 +5,7 @@ import uuid
 from fastapi import APIRouter, Header, Query, Response
 from pydantic import BaseModel, Field
 
-from melorin.core.deps import OwnerCtx, Session
+from melorin.core.deps import OwnerCtx, Session, StoreMoneyCtx
 from melorin.core.errors import NotFound
 from melorin.modules.reseller import renewal as reseller_renewal
 from melorin.modules.reseller.schemas import OwnerRenewalOut
@@ -71,7 +71,7 @@ class OwnerRenewIn(BaseModel):
 async def store_account_renew(
     account_id: uuid.UUID,
     body: OwnerRenewIn,
-    ctx: OwnerCtx,
+    ctx: StoreMoneyCtx,  # it charges the account holder's wallet
     session: Session,
     idempotency_key: str = Header(..., alias="Idempotency-Key", min_length=8, max_length=100),
 ):

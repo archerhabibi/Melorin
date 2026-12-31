@@ -18,14 +18,14 @@ class VpnAccountOut(BaseModel):
     destination_id: uuid.UUID | None
     created_at: dt.datetime
     updated_at: dt.datetime
-    can_renew: bool = False  # inside the renewal window (up to 10 days after expiry) and not a test/revoked account
+    can_renew: bool = False  # inside the configured renewal window (30 days by default) and not a test/revoked account
     renew_until: dt.datetime | None = None
     renew_note: str | None = None  # Core's own words for "why not renewable" (shown as is by every channel; None when renewable)
     store_id: uuid.UUID | None = None
     days_left: int | None = None  # None = no expiry
     usage_percent: int | None = None  # None = unlimited volume
     health: str = "active"  # active | expiring | expired | depleted | disabled
-    can_return: bool = False  # مرجوعی: volume account, <= 3 days old, <= 5% used, not renewed, daily limit not reached
+    can_return: bool = False  # مرجوعی: حجمی، حداکثر ۳ روز، مصرف حداکثر ۵٪، بدون تمدید مستردنشده
     return_note: str | None = None  # Core's own words for "why not returnable" (None when returnable)
     next_plan_queued: bool = False  # PG-09: a prepaid package is waiting; it starts by itself when the current one ends
     next_plan_queued_at: dt.datetime | None = None

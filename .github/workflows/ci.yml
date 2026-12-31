@@ -1,6 +1,9 @@
 name: CI
 on:
+  # A push runs CI on main only (deploy.yml and release.yml look for that push run); a branch is covered by its pull request, so each commit is
+  # tested once.
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:   # lets the Pin images workflow start CI for the pull request it opens
 jobs:

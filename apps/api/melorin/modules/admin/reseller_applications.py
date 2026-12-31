@@ -80,11 +80,11 @@ async def review_application(application_id: uuid.UUID, body: ResellerApproval, 
     if not a or a.status not in ("pending", "awaiting_details"):
         raise NotFound("درخواست نمایندگی")
     if a.status == "awaiting_details" and body.approve:
-        raise AppError("AWAITING_DETAILS", "این درخواست قبلاً تأیید شده و منتظر دامنه و توکن ربات از متقاضی است.", 409)
+        raise AppError("AWAITING_DETAILS", "این درخواست قبلاً تأیید شده و منتظر توکن ربات از متقاضی است.", 409)
     reason = (body.reason or "").strip() or None
     if not body.approve and not reason:
         raise AppError("REASON_REQUIRED", "برای رد درخواست، دلیل را بنویسید تا متقاضی ببیند.", 400)
-    has_details = bool(a.domain and a.bot_token_enc and a.bot_key)
+    has_details = bool(a.bot_token_enc and a.bot_key)  # the bot is what a store needs; a domain is optional
     target = None
     if body.approve:
         target = await session.get(Store, a.target_store_id)
@@ -110,13 +110,13 @@ async def review_application(application_id: uuid.UUID, body: ResellerApproval, 
             raise AppError("STORE_MEMBERSHIP_REQUIRED", "متقاضی دیگر عضو فعال فروشگاه مقصد نیست.", 409)
         if has_details:
             await identity.ensure_identity_free(
-                session, domain=a.domain or "", bot_key=a.bot_key or "", bot_username=a.bot_username, exclude_application_id=a.id
+                session, domain=a.domain, bot_key=a.bot_key or "", bot_username=a.bot_username, exclude_application_id=a.id
             )
     a.reviewed_by, a.reviewed_at = admin.id, utcnow()
     a.review_reason = reason
     if body.approve and not has_details:
-        # Two-step request (filed from Telegram): approve the request only. The domain and bot token are collected from
-        # the applicant afterwards; the store is created when they arrive (reseller router, ``/details``).
+        # Two-step request (filed from Telegram): approve the request only. The bot token is collected from the
+        # applicant afterwards; the store is created when it arrives (reseller router, ``/details``).
         a.status, a.approved_debt_limit = "awaiting_details", body.debt_limit
         token_enc = None
     else:
@@ -149,12 +149,12 @@ async def review_application(application_id: uuid.UUID, body: ResellerApproval, 
     if a.status == "awaiting_details":
         title, text = (
             "✅ درخواست نمایندگی شما تأیید شد",
-            f"«{a.store_name}»: برای ادامه در ربات دستور /reseller را بزنید و دامنه و توکن رباتِ فروشگاه را بفرستید.\n\nکارهای شما:\n{onboarding.steps_text('awaiting_details')}",
+            f"«{a.store_name}»: برای ادامه در ربات دستور /reseller را بزنید و توکن رباتِ فروشگاه را بفرستید.\n\nکارهای شما:\n{onboarding.steps_text('awaiting_details')}",
         )
     elif a.status == "approved":
         title, text = (
             "✅ درخواست نمایندگی شما تأیید شد",
-            f"فروشگاه «{a.store_name}» ساخته شد. از «پنل نماینده» تنظیمات را ادامه دهید.\n\nکارهای بعدی شما:\n{onboarding.steps_text('approved', domain=a.domain)}",
+            f"فروشگاه «{a.store_name}» ساخته شد. ربات خودتان را باز کنید و از «🏪 مدیریت فروشگاه» تنظیمات را ادامه دهید.\n\nکارهای بعدی شما:\n{onboarding.steps_text('approved', domain=a.domain)}",
         )
     else:
         title, text = "❌ درخواست نمایندگی شما رد شد", f"«{a.store_name}»: {reason}"

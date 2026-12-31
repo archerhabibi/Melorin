@@ -304,11 +304,10 @@ async def test_the_generic_branding_patch_can_neither_set_nor_wipe_the_logo(disk
     async with api_client() as (c, maker, main):
         w = await _world(c, maker)
         v = (await c.put(_panel(w.a), files=_upload(_png()), headers=w.h["a"])).json()["logo"]["version"]
-        r = await c.patch(
-            f"{V1}/stores/{w.a.id}/reseller/branding",
-            json={"branding": {"logo": "evil", "logo_version": "x", "color": "#fff"}},
-            headers=w.h["a"],
-        )
+        url = f"{V1}/stores/{w.a.id}/reseller/branding"
+        r = await c.patch(url, json={"branding": {"logo": "evil", "logo_version": "x"}}, headers=w.h["a"])
+        assert r.status_code == 422, r.text  # the patch knows only its own settings
+        r = await c.patch(url, json={"branding": {"primary_color": "#ffffff"}}, headers=w.h["a"])
         assert r.status_code == 200, r.text
         assert (await c.get(_panel(w.a), headers=w.h["a"])).json()["logo"]["version"] == v
         assert (await c.get(f"{V1}/stores/by-slug/shop-a")).json()["logo"]["version"] == v

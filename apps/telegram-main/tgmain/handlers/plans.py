@@ -189,6 +189,12 @@ class PlansMixin:
             lines.append(f"📍 {esc(flow['plabel'])}")
         if flow.get("name"):
             lines.append(f"👤 نام کاربری: <code>{esc(flow['name'])}</code>")
+        if not renew:
+            traffic_gb = int(q.get("traffic_gb") or 0)
+            volume = f"{traffic_gb} GB" if traffic_gb else "نامحدود"
+            if q.get("duration_days") is not None:
+                lines.append(f"📊 حجم سرویس: <b>{esc(volume)}</b>")
+                lines.append(f"⏳ مدت سرویس: <b>{int(q['duration_days'])} روز</b>")
         if renew and q.get("renewal"):
             r = q["renewal"]
             vol = f"{r['traffic_gb']} GB" if r.get("traffic_gb") else "نامحدود"
@@ -211,6 +217,23 @@ class PlansMixin:
             rows = [[("✅ تأیید و پرداخت از کیف پول", go)]]
         else:
             short = int(q["shortfall"])
+            if renew:
+                intent = {
+                    "kind": "renewal",
+                    "product_id": str(pid),
+                    "vpn_account_id": unb64(renew),
+                    "renewal_mode": "replace",
+                }
+            else:
+                intent = {
+                    "kind": "purchase",
+                    "product_id": str(pid),
+                    "bundle_id": flow.get("bundle"),
+                    "selected_destination_id": flow.get("destination"),
+                    "account_name": flow.get("name"),
+                    "coupon_code": coupon or self._coupon_for(ctx, pid),
+                }
+            self._merge_state(ctx.chat_id, purchase_intent=intent)
             lines.append(f"⚠️ موجودی کافی نیست؛ <b>{esc(fmt(short, c))}</b> کم دارید.")
             rows = [[(f"💳 شارژ {fmt(short, c)}", f"wallet:amount:{short}")]]
         if not renew:
@@ -259,3 +282,50 @@ class PlansMixin:
             "(لینک اشتراک، QR کد و موجودی کیف پول).",
             [[("🔑 اکانت‌های من", "menu:accounts")]],
         )
+
+
+    async def cb_resume_purchase(self, ctx, payment_id: str):
+        store = await self.store_info()
+        data = await self.api(
+            ctx,
+            "GET",
+            f"/api/v1/stores/{store['id']}/payments/{payment_id}/purchase-intent",
+        )
+        intent = data.get("purchase_intent") or {}
+        pid = intent.get("product_id")
+        if not pid:
+            raise CoreError(409, "اطلاعات خرید قبلی کامل نیست؛ لطفاً خرید تازه‌ای آغاز کنید.")
+        if intent.get("kind") == "renewal":
+            account_id = intent.get("vpn_account_id")
+            if not account_id:
+                raise CoreError(409, "اطلاعات تمدید قبلی کامل نیست؛ لطفاً دوباره اقدام کنید.")
+            await self.show_quote(ctx, pid, renew=b64(account_id))
+            return
+
+        bundle_id = intent.get("bundle_id")
+        bundles = await self.bundles()
+        bundle = next((item for item in bundles if str(item.get("id")) == str(bundle_id)), None) if bundle_id else None
+        if bundle_id and bundle is None:
+            raise CoreError(409, "بسته انتخاب‌شده دیگر قابل فروش نیست؛ لطفاً از فهرست سرویس‌ها انتخاب کنید.")
+        choices = (bundle or {}).get("destinations") or []
+        selected_destination_id = intent.get("selected_destination_id")
+        choice = next((item for item in choices if str(item.get("id")) == str(selected_destination_id)), None)
+        flow = {
+            "bundle": str(bundle_id) if bundle_id else None,
+            "pname": bundle.get("name") if bundle else None,
+            "naming": (bundle or {}).get("naming_mode") or "automatic",
+            "multi": len(bundles) > 1,
+            "destination": str(selected_destination_id) if selected_destination_id else None,
+            "plabel": choice.get("label") if choice else None,
+            "name": intent.get("account_name"),
+            "product_id": str(pid),
+        }
+        coupon = intent.get("coupon_code")
+        self._merge_state(
+            ctx.chat_id,
+            flow=flow,
+            purchase_intent=intent,
+            coupon={"pid": str(pid), "code": coupon} if coupon else None,
+            receipt_payment=None,
+        )
+        await self.show_quote(ctx, pid, coupon=coupon)

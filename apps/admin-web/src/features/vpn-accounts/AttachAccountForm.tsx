@@ -41,11 +41,14 @@ export default function AttachAccountForm({
 
   const submit = async () => {
     if (
-      !(await confirmDialog('اکانت موجود به این سفارش وصل و سفارش تکمیل می‌شود. ادامه می‌دهید؟', {
-        help: { slug: 'orders', anchor: 'order-drawer' },
-        title: 'اتصال اکانت به سفارش',
-        ok: 'اتصال',
-      }))
+      !(await confirmDialog(
+        'اکانت موجود به این سفارش وصل، سفارش تکمیل و پیام تحویل برای مشتری فرستاده می‌شود. ادامه می‌دهید؟',
+        {
+          help: { slug: 'orders', anchor: 'order-drawer' },
+          title: 'اتصال اکانت به سفارش',
+          ok: 'اتصال',
+        },
+      ))
     )
       return;
     setBusy(true);

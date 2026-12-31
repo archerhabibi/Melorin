@@ -112,7 +112,7 @@ async def create_order(
             queue_check = await plans.check_queueable(session, account, product)
             queue_check.raise_if_not_ok()
     elif kind == "purchase":
-        product, sp = await catalog.get_sellable(session, store, product_id)
+        product, sp = await catalog.get_sellable(session, store, product_id, new_sale=True)
     else:
         raise AppError("BAD_ORDER_KIND", "نوع سفارش نامعتبر است.", 400)
     # Every channel gets the same answer from the core: bundle, package membership, destination choice, account name

@@ -107,3 +107,22 @@ async def test_preview_400_about_the_chat_is_not_blamed_on_the_style(description
 
     err = _telegram_failure(TelegramApiError(400, description))
     assert (err.code, err.status) == ("TELEGRAM_CHAT_UNREACHABLE", 409)
+
+
+async def test_admin_can_configure_renewal_grace_days_and_invalid_values_are_rejected():
+    async with api_client() as (c, maker, _):
+        h = await _admin(c, maker)
+        settings_url = "/api/v1/admin/settings"
+        initial = await c.get(settings_url, headers=h)
+        assert initial.status_code == 200 and initial.json()["renewal.grace_days"] == 30
+        saved = await c.put(settings_url + "/renewal.grace_days", json={"value": 15}, headers=h)
+        assert saved.status_code == 200
+        current = await c.get(settings_url, headers=h)
+        assert current.json()["renewal.grace_days"] == 15
+        disabled = await c.put(settings_url + "/renewal.grace_days", json={"value": 0}, headers=h)
+        assert disabled.status_code == 200
+        assert (await c.get(settings_url, headers=h)).json()["renewal.grace_days"] == 0
+        for invalid in (-1, 3651, True, "15"):
+            rejected = await c.put(settings_url + "/renewal.grace_days", json={"value": invalid}, headers=h)
+            assert rejected.status_code == 400
+            assert "BAD_RENEWAL_GRACE" in rejected.text

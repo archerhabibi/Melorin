@@ -4,6 +4,7 @@ import { useCallback } from 'react';
 import { AlertTriangle, BellRing, CheckCircle2, ListPlus, ScanSearch, Send, Trash2 } from 'lucide-react';
 import { useEventCenter } from '@melorin/web-kit/eventCenter.js';
 import { Loading, fd } from './ui.tsx';
+import PrimaryOnlyNotice from './reseller/PrimaryOnlyNotice.tsx';
 import type { Json } from './types';
 
 const chip = 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold';
@@ -12,10 +13,12 @@ export default function ResellerEventCenter({
   coreFetch,
   base,
   notify,
+  primary = true,
 }: {
   coreFetch?: Json;
   base?: Json;
   notify?: Json;
+  primary?: boolean;
 }) {
   const confirm = useCallback((m: string) => window.confirm(m), []);
   const {
@@ -105,8 +108,9 @@ export default function ResellerEventCenter({
           ))}
         </div>
         {error && <p className={`${chip} bg-danger-soft text-danger`}>{error}</p>}
+        {!primary && <PrimaryOnlyNotice />}
         <div className="flex flex-wrap gap-2">
-          <button className="btn" disabled={!chat.trim() || busy !== '' || !data.bot_ready} onClick={save}>
+          <button className="btn" disabled={!primary || !chat.trim() || busy !== '' || !data.bot_ready} onClick={save}>
             <BellRing size={15} /> {busy === 'save' ? 'در حال ذخیره…' : 'ذخیره'}
           </button>
           <button className="btn btn-ghost" disabled={!data.configured || busy !== ''} onClick={test}>
@@ -115,11 +119,11 @@ export default function ResellerEventCenter({
           <button className="btn btn-ghost" disabled={!data.configured || busy !== ''} onClick={inspect}>
             <ScanSearch size={15} /> {busy === 'check' ? 'در حال بررسی…' : 'بررسی گروه'}
           </button>
-          <button className="btn btn-ghost" disabled={!data.configured || busy !== ''} onClick={provision}>
+          <button className="btn btn-ghost" disabled={!primary || !data.configured || busy !== ''} onClick={provision}>
             <ListPlus size={15} /> {busy === 'provision' ? 'در حال ساخت…' : 'ساخت خودکار Topicها'}
           </button>
           {data.configured && (
-            <button className="btn btn-ghost" disabled={busy !== ''} onClick={remove}>
+            <button className="btn btn-ghost" disabled={!primary || busy !== ''} onClick={remove}>
               <Trash2 size={15} /> حذف اتصال
             </button>
           )}

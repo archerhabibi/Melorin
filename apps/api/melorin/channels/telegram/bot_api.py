@@ -138,7 +138,7 @@ class TelegramChannel:
         await self.call("reopenForumTopic", {"chat_id": chat_id, "message_thread_id": int(thread_id)})
 
     async def send_message(self, chat_id: int | str, text: str, **kwargs: Any) -> dict[str, Any]:
-        return await self.telegram("sendMessage", {"chat_id": chat_id, "text": text, **kwargs})
+        return await self.call("sendMessage", {"chat_id": chat_id, "text": text, **kwargs})  # typed errors, no token in the text
 
     async def send_photo(
         self,

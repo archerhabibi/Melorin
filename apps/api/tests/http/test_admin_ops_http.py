@@ -11,13 +11,13 @@ from sqlalchemy import select
 
 from _db import make_order, make_product, make_store, make_user
 from _http import PASSWORD, add_user, api_client, totp_now
-from melorin.core import storage
+from melorin.core import events, storage
 from melorin.core.security import create_access_token
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order, OrderStateTransition
 from melorin.kernel.models.payments import Payment
-from melorin.kernel.models.system import AuditEvent, BackupRun, FileObject
-from melorin.kernel.models.vpn import Panel, Destination, VpnAccount
+from melorin.kernel.models.system import AuditEvent, BackupRun, FileObject, OutboxEvent
+from melorin.kernel.models.vpn import AccountReturn, Panel, Destination, VpnAccount
 from melorin.kernel.models.wallet import Wallet
 from melorin.modules.payments.adapters import registry
 from melorin.modules.payments.adapters.base import RefundResult
@@ -219,6 +219,10 @@ async def test_admin_attach_account_completes_a_failed_order_with_a_manually_cre
             steps = (await s.scalars(select(OrderStateTransition).where(OrderStateTransition.order_id == failed.id))).all()
             assert [(t.from_status, t.to_status) for t in steps] == [("provisioning_failed", "completed")]
         assert await _audit_actions(maker, "provisioning.account_attached")
+        # the customer gets the delivery post; nothing that pays commission or points is queued
+        async with maker() as s:
+            queued = (await s.scalars(select(OutboxEvent).where(OutboxEvent.topic.like("order.%")))).all()
+            assert [(e.topic, e.payload["order_id"]) for e in queued] == [("order.delivery", str(failed.id))]
 
 
 async def test_admin_attach_account_refuses_a_renewal_so_the_account_keeps_its_destination():
@@ -254,7 +258,7 @@ async def test_admin_attach_account_refuses_a_renewal_so_the_account_keeps_its_d
 # --- payments -------------------------------------------------------------------------------------------------------
 
 
-async def _payment(maker, store, *, status="awaiting_review", amount=5000, provider="manual_card", receipt=None):
+async def _payment(maker, store, *, status="awaiting_review", amount=5000, provider="manual_card", receipt=None, currency=None):
     async with maker() as s:
         user = await make_user(s)
         p = Payment(
@@ -263,7 +267,7 @@ async def _payment(maker, store, *, status="awaiting_review", amount=5000, provi
             purpose="wallet_topup",
             provider=provider,
             amount=amount,
-            currency=store.currency,
+            currency=currency or store.currency,
             status=status,
             receipt_file_id=receipt,
         )
@@ -456,12 +460,17 @@ async def test_dashboard_and_summary_report_money_per_currency_never_mixed():
     async with api_client() as (c, maker, main):
         h = await _admin(c, maker)
         async with maker() as s:
-            usd = await make_store(s, kind="reseller", currency="USD", slug="usd")
+            shop = await make_store(s, kind="reseller", slug="shop")
             await s.commit()
         await _payment(maker, main, status="succeeded", amount=1000)
         await _payment(maker, main, status="succeeded", amount=500)
-        await _payment(maker, usd, status="succeeded", amount=7)
+        await _payment(maker, main, status="succeeded", amount=7, currency="USD")
+        await _payment(maker, shop, status="succeeded", amount=4444)  # a reseller's takings are not platform sales
         await _payment(maker, main, status="failed", amount=99999)  # failed money is not a sale
+        for store_id, cash in ((None, 1500), (str(shop.id), 4444)):  # platform-wide, then that one store by name
+            params = {"currency": "IRT", **({"store_id": store_id} if store_id else {})}
+            analytics = (await c.get(f"{ADMIN}/reports/analytics", headers=h, params=params)).json()
+            assert analytics["kpis"]["cash_in"]["value"] == cash, store_id
         summary = (await c.get(f"{ADMIN}/reports/summary", headers=h)).json()
         assert summary["currency_safe"] is True
         assert {(p["currency"], p["count"], p["amount"]) for p in summary["payments"]} == {("IRT", 2, 1500), ("USD", 1, 7)}
@@ -614,3 +623,33 @@ async def test_a_lost_race_on_the_same_coupon_code_is_a_409_not_a_500(monkeypatc
         assert second.status_code == 409 and _err(second) == "COUPON_EXISTS", second.text
         listed = (await c.get(f"{ADMIN}/coupons", headers=h)).json()
         assert [x["id"] for x in listed] == [first.json()["id"]]
+
+
+@pytest.mark.parametrize(
+    ("status", "topic"),
+    [("restore_failed", events.ACCOUNT_RETURN_RESTORE), ("refunding", events.ACCOUNT_RETURN_FINALIZE)],
+)
+async def test_admin_retry_of_a_stuck_return_is_really_queued_and_audited(status, topic):
+    async with api_client() as (c, maker, main):
+        h = await _admin(c, maker)
+        async with maker() as s:
+            user = await make_user(s)
+            product = await make_product(s)
+            order = await make_order(s, user=user, store=main, product=product, status="completed")
+            account = VpnAccount(
+                username="stuck_return", user_id=user.id, store_id=main.id, order_id=order.id, product_id=product.id, status="suspended"
+            )
+            s.add(account)
+            await s.flush()
+            row = AccountReturn(user_id=user.id, store_id=main.id, order_id=order.id, vpn_account_id=account.id, status=status)
+            s.add(row)
+            await s.commit()
+            return_id = row.id
+
+        r = await c.post(f"{ADMIN}/account-returns/{return_id}/retry", headers=h)
+        assert r.status_code == 200 and r.json()["queued"] is True, r.text
+        # read through a NEW session: only what the request committed is visible
+        async with maker() as s:
+            queued = (await s.scalars(select(OutboxEvent).where(OutboxEvent.topic == topic))).all()
+        assert [e.payload["account_return_id"] for e in queued] == [str(return_id)]
+        assert await _audit_actions(maker, "account_return.retry_requested")

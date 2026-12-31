@@ -31,7 +31,7 @@ async def _own_databases(env: Env) -> set[str]:
 
 
 async def _damage(env: Env) -> None:
-    await _q(env.cfg.database_url, "delete from users where id <= 5")
+    await _q(env.cfg.database_url, "delete from users where email in (select email from users order by email limit 5)")
 
 
 async def _users(env: Env) -> int:

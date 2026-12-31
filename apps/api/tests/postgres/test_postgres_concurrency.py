@@ -17,6 +17,7 @@ from melorin.core.errors import AppError
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.stores import Store, StoreMembership
 from melorin.modules.wallet import service as wallet
+from melorin.modules.wallet.manual_adjustment import adjust_customer_wallet
 from melorin.kernel.models.wallet import LedgerEntry, LedgerTransaction, Wallet
 from melorin.modules.reseller.routes.customers import adjust_customer_wallet_core
 from melorin.modules.reseller.schemas import CustomerWalletAdjustment
@@ -27,9 +28,9 @@ pytestmark = [
 ]
 
 
-async def _funded_wallet(factory, balance: int):
+async def _funded_wallet(factory, balance: int, *, store_kind: str = "main"):
     async with factory() as s:
-        store, user = await make_store(s), await make_user(s)
+        store, user = await make_store(s, kind=store_kind), await make_user(s)
         w = await wallet.get_wallet(s, user.id, store.id)
         await wallet.post(
             s,
@@ -115,7 +116,7 @@ async def test_same_idempotency_key_in_parallel_posts_exactly_once():
 async def test_parallel_reseller_corrections_replay_once_without_overdrawing(same_key):
     async with open_schema_engine() as engine:
         factory = async_sessionmaker(engine, expire_on_commit=False)
-        store_id, wallet_id = await _funded_wallet(factory, 1_000)
+        store_id, wallet_id = await _funded_wallet(factory, 1_000, store_kind="reseller")
         async with factory() as s:
             customer_id = (await s.get(Wallet, wallet_id)).user_id
             s.add(StoreMembership(store_id=store_id, user_id=customer_id, role="customer", status="active"))
@@ -145,7 +146,7 @@ async def test_parallel_reseller_corrections_replay_once_without_overdrawing(sam
 async def test_reseller_retry_waits_for_the_original_after_cap_is_lowered(monkeypatch):
     async with open_schema_engine() as engine:
         factory = async_sessionmaker(engine, expire_on_commit=False)
-        store_id, wallet_id = await _funded_wallet(factory, 1_000)
+        store_id, wallet_id = await _funded_wallet(factory, 1_000, store_kind="reseller")
         async with factory() as s:
             customer_id = (await s.get(Wallet, wallet_id)).user_id
             s.add(StoreMembership(store_id=store_id, user_id=customer_id, role="customer", status="active"))
@@ -157,20 +158,20 @@ async def test_reseller_retry_waits_for_the_original_after_cap_is_lowered(monkey
             retry_ctx = SimpleNamespace(store=await retry_session.get(Store, store_id), user=await retry_session.get(User, customer_id))
             body = CustomerWalletAdjustment(amount=-1000, reason="correction", idempotency_key="cap-race-001")
             first_ready, retry_waiting, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
-            original_commit, original_lock = first_session.commit, wallet.lock_wallets
+            original_commit, original_scalar = first_session.commit, retry_session.scalar
 
             async def gated_commit():
                 first_ready.set()
                 await release.wait()
                 await original_commit()
 
-            async def observed_lock(session, wallets):
-                if session is retry_session:
+            async def observed_scalar(statement, *args, **kwargs):
+                if "store_memberships" in str(statement).lower():
                     retry_waiting.set()
-                await original_lock(session, wallets)
+                return await original_scalar(statement, *args, **kwargs)
 
             monkeypatch.setattr(first_session, "commit", gated_commit)
-            monkeypatch.setattr(wallet, "lock_wallets", observed_lock)
+            monkeypatch.setattr(retry_session, "scalar", observed_scalar)
             first = asyncio.create_task(adjust_customer_wallet_core(first_session, first_ctx, customer_id, body))
             retry = waiter = None
             try:
@@ -183,8 +184,10 @@ async def test_reseller_retry_waits_for_the_original_after_cap_is_lowered(monkey
                 done, _ = await asyncio.wait({retry, waiter}, timeout=15, return_when=asyncio.FIRST_COMPLETED)
                 if retry in done:
                     await retry
-                    pytest.fail("retry finished before waiting for the original transaction")
-                assert waiter in done, "retry never reached the wallet lock"
+                    pytest.fail("retry finished before waiting for the original membership lock")
+                assert waiter in done, "retry never attempted the membership lock"
+                await asyncio.sleep(0.05)
+                assert not retry.done(), "retry did not wait for the original membership lock"
                 release.set()
                 first_result, retry_result = await asyncio.wait_for(asyncio.gather(first, retry), timeout=15)
                 assert first_result["transaction_id"] == retry_result["transaction_id"]
@@ -206,3 +209,52 @@ async def test_reseller_retry_waits_for_the_original_after_cap_is_lowered(monkey
                 .where(LedgerTransaction.idempotency_key == f"reseller-adjust:{store_id}:cap-race-001")
             )
             assert count == 1
+
+
+async def test_parallel_main_store_manual_debits_never_overdraw():
+    async with open_schema_engine() as engine:
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as s:
+            store, customer = await make_store(s, kind="main"), await make_user(s)
+            s.add(StoreMembership(store_id=store.id, user_id=customer.id, role="customer", status="active"))
+            await s.flush()
+            await adjust_customer_wallet(
+                s,
+                store,
+                customer.id,
+                amount=1_000,
+                reason="seed credit",
+                reference=None,
+                idempotency_key="main-seed-credit",
+                actor_id=customer.id,
+                actor_type="admin",
+            )
+            store_id, customer_id = store.id, customer.id
+
+        async def debit(index: int):
+            async with factory() as s:
+                store = await s.get(Store, store_id)
+                try:
+                    result = await adjust_customer_wallet(
+                        s,
+                        store,
+                        customer_id,
+                        amount=-300,
+                        reason="parallel debit",
+                        reference=None,
+                        idempotency_key=f"main-parallel-debit-{index}",
+                        actor_id=customer_id,
+                        actor_type="admin",
+                    )
+                    return result["created"]
+                except AppError as exc:
+                    await s.rollback()
+                    return exc.code
+
+        results = await asyncio.gather(*(debit(i) for i in range(5)))
+        assert results.count(True) == 3
+        assert results.count("INSUFFICIENT_FUNDS") == 2
+        async with factory() as s:
+            w = await wallet.get_wallet(s, customer_id, store_id)
+            assert w.balance == 100
+            assert await s.scalar(select(func.sum(LedgerEntry.amount))) == 0

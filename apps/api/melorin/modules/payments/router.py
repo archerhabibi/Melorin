@@ -1,3 +1,4 @@
+import datetime as dt
 import logging
 import uuid
 
@@ -44,6 +45,7 @@ async def topup(
         provider=body.provider,
         idempotency_key=idempotency_key,
         callback_base=get_settings().public_api_url.rstrip("/"),
+        purchase_intent=body.purchase_intent.model_dump(mode="json") if body.purchase_intent else None,
     )
     return payment_out(p)
 
@@ -58,6 +60,29 @@ async def my_payments(ctx: StoreCtx, session: Session):
 @router.get("/stores/{store_id}/payments/{payment_id}", response_model=PaymentOut)
 async def get_payment(payment_id: uuid.UUID, ctx: StoreCtx, session: Session):
     return payment_out(await StoreScope.of(ctx).get(session, Payment, payment_id, "پرداخت"))
+
+
+@router.get("/stores/{store_id}/payments/{payment_id}/purchase-intent")
+async def get_purchase_intent(payment_id: uuid.UUID, ctx: StoreCtx, session: Session):
+    """Return the owner's original checkout choices after a successful top-up; prices are always re-quoted by Core."""
+    p = await StoreScope.of(ctx).get(session, Payment, payment_id, "پرداخت")
+    if p.purpose != "wallet_topup":
+        raise AppError("PURCHASE_INTENT_NOT_FOUND", "برای این پرداخت خرید معلقی ثبت نشده است.", 404)
+    if p.status != "succeeded":
+        raise AppError("TOPUP_NOT_CONFIRMED", "شارژ کیف پول هنوز تأیید نشده است.", 409)
+    meta = p.meta or {}
+    intent = meta.get("purchase_intent")
+    if not isinstance(intent, dict):
+        raise AppError("PURCHASE_INTENT_NOT_FOUND", "برای این پرداخت خرید معلقی ثبت نشده است.", 404)
+    try:
+        expires = dt.datetime.fromisoformat(str(meta.get("purchase_intent_expires_at")))
+        if expires.tzinfo is None:
+            expires = expires.replace(tzinfo=dt.timezone.utc)
+    except (TypeError, ValueError):
+        raise AppError("PURCHASE_INTENT_EXPIRED", "مهلت ادامه خرید تمام شده است؛ می‌توانید خرید تازه‌ای آغاز کنید.", 410) from None
+    if expires <= dt.datetime.now(dt.timezone.utc):
+        raise AppError("PURCHASE_INTENT_EXPIRED", "مهلت ادامه خرید تمام شده است؛ می‌توانید خرید تازه‌ای آغاز کنید.", 410)
+    return {"payment_id": p.id, "purchase_intent": intent, "expires_at": expires}
 
 
 @router.post(

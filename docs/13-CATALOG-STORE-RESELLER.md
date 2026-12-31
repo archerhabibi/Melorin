@@ -1,7 +1,7 @@
 # کاتالوگ، فروشگاه و نمایندگی / Catalog, Store & Reseller
 
 > **وضعیت / Status:** مرجع جاری / Current canonical
-> **آخرین بازبینی / Last review:** 2026-11-16
+> **آخرین بازبینی / Last review:** 2026-12-31
 > **فهرست / Index:** [00](00-DOCUMENTATION-INDEX.md)
 
 ## بخش فارسی
@@ -19,6 +19,28 @@
 **Main rule:** every store/reseller has its own referral, commission, discount codes and loyalty club. Product → Bundle → panel/server is the single compatibility path; there is no standalone server-level `product_codes`, and allocation and server selection call one shared logic (`catalog.allocation`).
 
 **Resellers:** reseller prices, debt ceiling, separate reseller store domains (Caddy), and a customer club with points, levels and rewards per store.
+
+## تنظیمات عمومی فروشگاه / Public store settings
+
+یک منبع برای سایت و ربات. کلید تنظیم‌نشده یعنی حالت پیش‌فرض. / One source for the website and the bot; an unset setting means the default.
+
+| تنظیم / Setting | محل / Stored in | حد / Limit | سایت / Website | ربات فروشگاه / Store bot |
+|---|---|---|---|---|
+| نام / name | `stores.name` | - | عنوان و سربرگ / title, header | متن خوشامد پیش‌فرض / default welcome |
+| لوگو / logo | `store_logos` | - | سربرگ، آیکن تب / header, tab icon | تصویر `/start` |
+| `primary_color` | `stores.branding` | `#rrggbb` | دکمه‌های اصلی / primary buttons | ندارد (تلگرام رنگ دلخواه ندارد) / none |
+| `headline`، `intro` | `stores.branding` | 80، 600 | صفحهٔ اصلی / home page | `/start` وقتی `welcome` خالی است / when `welcome` is empty |
+| `support_url` | `stores.branding` | 200، `https://` یا `tg://` (`@name` به `https://t.me/name` تبدیل می‌شود) | پانویس / footer | دکمهٔ پشتیبانی / support button |
+| `contact` | `stores.branding` | 200 | پانویس / footer | صفحهٔ پشتیبانی / support screen |
+| `welcome` | `stores.bot_messages` | 1000 | ندارد / none | `/start` |
+| `support` | `stores.bot_messages` | 500 | پانویس / footer | صفحهٔ پشتیبانی / support screen |
+| `rules` | `stores.bot_messages` | 3000 | پرسش‌های متداول / FAQ | قوانین / rules |
+
+- **نوشتن / Write:** `PATCH /api/v1/stores/{store_id}/reseller/branding` با حساب‌های نماینده یا مدیر پلتفرم. فقط کلیدهای ارسال‌شده تغییر می‌کنند؛ `""` کلید را پاک می‌کند (در `branding`، `null` هم)؛ کلید ناشناخته رد می‌شود. / Reseller accounts or a platform admin; only sent keys change, `""` removes one (`null` too in `branding`), unknown keys are refused.
+- **خواندن / Read:** پاسخ عمومی فروشگاه (`StoreOut`) از `branding` فقط مقدارهای معتبر را برمی‌گرداند. ربات آن را حدود ۶۰ ثانیه نگه می‌دارد. / Public answers carry only `branding` values that validate; the bot caches them for about 60 s.
+- **محرمانه / Private:** کلیدهای داخلی `sub` و `sub_applied` در همان ستون‌اند و در پاسخ عمومی نمی‌آیند. `sub` برند صفحهٔ اشتراک پنل است ([17](17-INTEGRATIONS-PROVIDERS.md)) و جدا تنظیم می‌شود. توکن ربات و اطلاعات درگاه در این تنظیمات نیستند. / `sub` and `sub_applied` stay internal; `sub` brands the panel's subscription page and is set separately. No token or gateway secret belongs here.
+- **کد / Code:** `apps/api/melorin/domain/store_branding.py`، `modules/reseller/bot_texts.py`.
+- **migration:** ندارد. کلیدهای ناشناخته یا نامعتبرِ ردیف‌های قدیمی نادیده گرفته می‌شوند. / None; unknown or invalid keys in old rows are ignored.
 
 ## مواد ادغام‌شده / Merged source material
 

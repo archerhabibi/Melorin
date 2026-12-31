@@ -261,6 +261,15 @@ async def test_ticket_rule_announces_only_the_customers_own_message():
         assert await rules._ticket(s, None, {"message_id": note.id}) is None
 
 
+async def test_a_platform_administrators_ticket_never_reaches_the_resellers_group():
+    async with open_session() as s:
+        admin, _, reseller = await _world(s)
+        t = await _ticket(s, reseller, admin)
+        first = await _msg(s, t, admin)
+        hit = await rules._ticket(s, None, {"ticket_id": t.id, "message_id": first.id})
+        assert hit[0] is None and hit[1] == "tickets"  # the admin's group, not the reseller's
+
+
 async def test_ticket_status_change_does_not_repeat_the_last_customer_reply():
     """Regression: a status/priority change (no message_id) used to re-announce the last customer message every time."""
     async with open_session() as s:

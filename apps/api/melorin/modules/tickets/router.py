@@ -3,9 +3,9 @@ import uuid
 from fastapi import APIRouter, File, UploadFile
 from melorin.core import audit, codes, events
 from melorin.core.db import utcnow
-from melorin.core.deps import AuthSession, CurrentAuth, Session, StoreCtx
+from melorin.core.deps import AuthSession, Session, StoreCtx, TicketAuth
 from melorin.core.errors import AppError, NotFound
-from melorin.modules.tickets import queries, service
+from melorin.modules.tickets import queries, service, store_desk
 from melorin.kernel.models.tickets import Ticket, TicketMessage
 from melorin.modules.tickets.schemas import (
     AddMessage,
@@ -26,7 +26,7 @@ def tout(t):
 
 async def _own_ticket(session, ticket_id: uuid.UUID, auth: AuthSession, *, lock: bool = False) -> Ticket:
     """A customer reaches only HIS tickets of the store his session is bound to (anything else answers like "missing");
-    staff (admin-panel session) reach every ticket. ``lock`` takes the row lock a status change or a new message needs
+    staff (admin-panel session with the ``support`` grant, ``deps.ticket_auth``) reach every ticket. ``lock`` takes the row lock a status change or a new message needs
     (``service.get_ticket_for_update``)."""
     t = await (service.get_ticket_for_update(session, ticket_id) if lock else service.get_ticket(session, ticket_id))
     if not auth.is_admin_session and (t.user_id != auth.user.id or t.store_id != auth.claims.store_id):
@@ -58,12 +58,15 @@ async def create(body: CreateTicket, ctx: StoreCtx, session: Session):
     session.add(t)
     await session.flush()
     attachment_id = await service.claim_attachment(session, body.attachment_id, user_id=ctx.user.id)
-    first = TicketMessage(ticket_id=t.id, author_id=ctx.user.id, is_staff=False, body=body.body.strip(), attachment_id=attachment_id)
+    first = TicketMessage(
+        ticket_id=t.id, author_id=ctx.user.id, is_staff=False, author_kind="customer", body=body.body.strip(), attachment_id=attachment_id
+    )
     session.add(first)
     await session.flush()
     audit.record(session, "ticket.created", actor_id=ctx.user.id, entity_type="ticket", entity_id=t.id, store_id=ctx.store.id)
     # message_id tells the Event Center which message to announce; status/priority changes carry none and stay silent.
     await events.emit(session, events.TICKET_UPDATED, {"ticket_id": t.id, "store_id": ctx.store.id, "message_id": first.id})
+    await store_desk.tell_resellers(session, t, first, opened=True)
     await session.commit()
     return tout(t)
 
@@ -74,12 +77,12 @@ async def list_mine(ctx: StoreCtx, session: Session):
 
 
 @router.get("/tickets/{ticket_id}", response_model=TicketOut)
-async def get_ticket(ticket_id: uuid.UUID, auth: CurrentAuth, session: Session):
+async def get_ticket(ticket_id: uuid.UUID, auth: TicketAuth, session: Session):
     return tout(await _own_ticket(session, ticket_id, auth))
 
 
 @router.patch("/tickets/{ticket_id}", response_model=TicketOut)
-async def update_ticket(ticket_id: uuid.UUID, body: UpdateTicket, auth: CurrentAuth, session: Session):
+async def update_ticket(ticket_id: uuid.UUID, body: UpdateTicket, auth: TicketAuth, session: Session):
     """Customer-side edit: rename, change priority or close the ticket. A closed ticket is final (409 ``TICKET_CLOSED``)."""
     user = auth.user
     t = await _own_ticket(session, ticket_id, auth, lock=True)
@@ -121,14 +124,14 @@ async def update_ticket(ticket_id: uuid.UUID, body: UpdateTicket, auth: CurrentA
 
 
 @router.get("/tickets/{ticket_id}/messages", response_model=list[TicketMessageOut])
-async def messages(ticket_id: uuid.UUID, auth: CurrentAuth, session: Session):
+async def messages(ticket_id: uuid.UUID, auth: TicketAuth, session: Session):
     t = await _own_ticket(session, ticket_id, auth)
     rows = await service.list_messages(session, t.id, include_internal=auth.is_admin_session)
     return [service.message_out(x) for x in rows]
 
 
 @router.post("/tickets/{ticket_id}/messages", response_model=TicketMessageOut)
-async def add_message(ticket_id: uuid.UUID, body: AddMessage, auth: CurrentAuth, session: Session):
+async def add_message(ticket_id: uuid.UUID, body: AddMessage, auth: TicketAuth, session: Session):
     user = auth.user
     if not body.body.strip() and not body.attachment_id:
         raise AppError("EMPTY_MESSAGE", "متن یا تصویر پیوست لازم است.", 422)
@@ -136,7 +139,12 @@ async def add_message(ticket_id: uuid.UUID, body: AddMessage, auth: CurrentAuth,
     service.ensure_accepts_messages(t)  # a closed ticket takes no more messages, from anybody
     attachment_id = await service.claim_attachment(session, body.attachment_id, user_id=user.id)
     m = TicketMessage(
-        ticket_id=t.id, author_id=user.id, is_staff=auth.is_admin_session, body=body.body.strip(), attachment_id=attachment_id
+        ticket_id=t.id,
+        author_id=user.id,
+        is_staff=auth.is_admin_session,
+        author_kind="platform" if auth.is_admin_session else "customer",
+        body=body.body.strip(),
+        attachment_id=attachment_id,
     )
     session.add(m)
     service.set_status(t, "answered" if auth.is_admin_session else "open")
@@ -145,12 +153,14 @@ async def add_message(ticket_id: uuid.UUID, body: AddMessage, auth: CurrentAuth,
     await events.emit(session, events.TICKET_UPDATED, {"ticket_id": t.id, "store_id": t.store_id, "message_id": m.id})
     if auth.is_admin_session and t.user_id != user.id:
         await service.notify_customer(session, t, body.body)
+    if not auth.is_admin_session:
+        await store_desk.tell_resellers(session, t, m)
     await session.commit()
     return service.message_out(m)
 
 
 @router.get("/tickets/{ticket_id}/messages/{message_id}/attachment")
-async def message_attachment(ticket_id: uuid.UUID, message_id: uuid.UUID, auth: CurrentAuth, session: Session):
+async def message_attachment(ticket_id: uuid.UUID, message_id: uuid.UUID, auth: TicketAuth, session: Session):
     """The picture of one message. Customers reach only their own tickets and never staff-only notes."""
     t = await _own_ticket(session, ticket_id, auth)
     m = await session.get(TicketMessage, message_id)
@@ -160,7 +170,7 @@ async def message_attachment(ticket_id: uuid.UUID, message_id: uuid.UUID, auth: 
 
 
 @router.patch("/tickets/{ticket_id}/messages/{message_id}", response_model=TicketMessageOut)
-async def edit_message(ticket_id: uuid.UUID, message_id: uuid.UUID, body: EditMessage, auth: CurrentAuth, session: Session):
+async def edit_message(ticket_id: uuid.UUID, message_id: uuid.UUID, body: EditMessage, auth: TicketAuth, session: Session):
     """Authors may edit their own messages; the edit is flagged with ``edited_at`` so nothing changes silently."""
     user = auth.user
     t = await _own_ticket(session, ticket_id, auth, lock=True)

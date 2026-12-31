@@ -1,4 +1,4 @@
-"""Renewal is a Core rule shared by the website and the bots: 10-day window after expiry, the account's own package only,
+"""Renewal is a Core rule shared by the website and the bots: configurable grace window (30 days by default), own package only,
 the package's CURRENT price inside the original bundle, and after renewal the account shows exactly the package's time
 and volume (usage back to zero). Everything runs through ``orders.create_order`` / ``vpn.provision_order``."""
 
@@ -168,7 +168,7 @@ async def _balance(s, t):
     return (await wallet.get_wallet(s, t.user.id, t.store.id, currency="IRT", kind="customer")).balance
 
 
-# ------------------------------------------------------------------ the 10-day window (pure rule)
+# ------------------------------------------------------------------ the configurable grace window (pure rule)
 def _acc(**kw):
     base = dict(
         is_test=False,
@@ -181,10 +181,24 @@ def _acc(**kw):
     return types.SimpleNamespace(**{**base, **kw})
 
 
-def test_window_is_ten_days_after_expiry():
-    assert renewal.eligibility(_acc(sold_expires_at=NOW - dt.timedelta(days=9, hours=23)), now=NOW).ok
-    late = renewal.eligibility(_acc(sold_expires_at=NOW - dt.timedelta(days=10, minutes=1)), now=NOW)
-    assert not late.ok and late.code == "RENEWAL_WINDOW_PASSED"
+def test_window_is_thirty_days_by_default_and_can_be_overridden():
+    assert renewal.GRACE_DAYS == 30
+    assert renewal.eligibility(_acc(sold_expires_at=NOW - dt.timedelta(days=29, hours=23)), now=NOW).ok
+    late = renewal.eligibility(_acc(sold_expires_at=NOW - dt.timedelta(days=30, minutes=1)), now=NOW)
+    assert not late.ok and late.code == "RENEWAL_WINDOW_PASSED" and "30 روز" in late.message
+    custom = renewal.eligibility(_acc(sold_expires_at=NOW - dt.timedelta(days=16)), now=NOW, grace_days=15)
+    assert not custom.ok and "15 روز" in custom.message
+
+
+def test_window_boundary_is_inclusive():
+    assert renewal.eligibility(_acc(sold_expires_at=NOW - dt.timedelta(days=30)), now=NOW).ok
+    assert not renewal.eligibility(_acc(sold_expires_at=NOW - dt.timedelta(days=30, seconds=1)), now=NOW).ok
+
+
+def test_zero_grace_days_allows_renewal_only_until_expiry():
+    assert renewal.eligibility(_acc(sold_expires_at=NOW), now=NOW, grace_days=0).ok
+    late = renewal.eligibility(_acc(sold_expires_at=NOW - dt.timedelta(seconds=1)), now=NOW, grace_days=0)
+    assert not late.ok and late.code == "RENEWAL_WINDOW_PASSED" and "غیرفعال" in late.message
 
 
 def test_active_account_and_account_without_expiry_are_renewable():
@@ -229,7 +243,7 @@ async def test_renewal_only_with_the_accounts_own_package():
 
 async def test_renewal_after_the_window_is_refused_and_nothing_is_charged():
     async with open_session() as s:
-        t = await _world(s, expired_days_ago=11)
+        t = await _world(s, expired_days_ago=31)
         with pytest.raises(AppError) as e:
             await _renew(s, t)
         assert e.value.code == "RENEWAL_WINDOW_PASSED" and e.value.status == 409
@@ -238,7 +252,7 @@ async def test_renewal_after_the_window_is_refused_and_nothing_is_charged():
 
 async def test_renewal_on_the_last_day_is_accepted():
     async with open_session() as s:
-        t = await _world(s, expired_days_ago=9)
+        t = await _world(s, expired_days_ago=29)
         assert (await _renew(s, t)).status == "paid"
 
 
@@ -289,6 +303,29 @@ async def test_package_no_longer_sold_blocks_renewal_with_a_clear_reason():
             await _renew(s, t)
         assert e.value.code == "RENEWAL_PRODUCT_UNAVAILABLE"
         assert await allocation.renewal_offers(s, t.store, t.account) == []
+
+
+@pytest.mark.parametrize("store_kind", ["main", "reseller"])
+async def test_a_package_hidden_from_the_storefront_takes_no_new_purchase_but_can_still_be_renewed(store_kind):
+    """Hiding it from the lists alone did not stop an old bot button or a request that named it."""
+    from melorin.modules.catalog import router as catalog_router
+    from melorin.modules.catalog.schemas import QuoteRequest
+
+    async with open_session() as s:
+        t = await _world(s, store_kind=store_kind)
+        sp = await s.scalar(select(StoreProduct).where(StoreProduct.store_id == t.store.id, StoreProduct.product_id == t.product.id))
+        sp.is_listed = False
+        await s.commit()
+        product_id, bundle_id, funds = t.product.id, t.bundle.id, await _balance(s, t)
+        with pytest.raises(AppError) as e:
+            await orders.create_order(s, t.ctx, product_id=product_id, bundle_id=bundle_id, idempotency_key="new-sale")
+        assert e.value.code == "PRODUCT_NOT_IN_STORE"
+        with pytest.raises(AppError) as e:
+            await catalog_router.checkout_quote(QuoteRequest(product_id=product_id, bundle_id=bundle_id), t.ctx, s)
+        assert e.value.code == "PRODUCT_NOT_IN_STORE"
+        assert await _balance(s, t) == funds
+        assert await allocation.renewal_offers(s, t.store, t.account) != []
+        assert (await _renew(s, t)).kind == "renewal"
 
 
 async def test_renewal_offer_is_exactly_one_package_at_the_current_price():
@@ -414,7 +451,7 @@ async def test_renewal_info_after_the_window_says_why_and_the_quote_is_refused()
     from melorin.modules.catalog.schemas import QuoteRequest
 
     async with open_session() as s:
-        t = await _world(s, expired_days_ago=12)
+        t = await _world(s, expired_days_ago=32)
         info = await catalog_router.renewal_info(t.account.id, t.ctx, s)
         assert not info.renewable and info.code == "RENEWAL_WINDOW_PASSED" and info.package is None
         with pytest.raises(AppError) as e:
@@ -433,7 +470,7 @@ def test_account_list_tells_the_clients_whether_renewal_is_open():
         user_id=__import__("uuid").uuid4(),
         status="expired",
         is_test=False,
-        sold_expires_at=now - dt.timedelta(days=11),
+        sold_expires_at=now - dt.timedelta(days=31),
         sold_traffic_bytes=0,
         destination_id=__import__("uuid").uuid4(),
         panel_id=__import__("uuid").uuid4(),
@@ -441,8 +478,8 @@ def test_account_list_tells_the_clients_whether_renewal_is_open():
         updated_at=now,
     )
     assert out(a).can_renew is False
-    assert "۱۰" in out(a).renew_note or "10" in out(a).renew_note  # Core words the reason; no channel hardcodes the window
-    a.sold_expires_at = now - dt.timedelta(days=9)
+    assert "۳۰" in out(a).renew_note or "30" in out(a).renew_note  # Core words the reason; no channel hardcodes the window
+    a.sold_expires_at = now - dt.timedelta(days=29)
     assert out(a).can_renew is True and out(a).renew_until is not None and out(a).renew_note is None
     a.destination_id = None
     assert out(a).can_renew is False  # a renewal stays on the account's own destination
@@ -522,3 +559,30 @@ async def test_paid_bot_renewal_does_not_charge_again_for_recent_usage():
     product = types.SimpleNamespace(duration_days=30, traffic_gb=10)
     await renewal.apply_to_panel(panel, account, product)
     assert len(panel.calls) == 1
+
+
+async def test_admin_configured_grace_days_is_used_by_core_renewal_check():
+    from melorin.core import settings_store
+
+    async with open_session() as s:
+        t = await _world(s, expired_days_ago=20)
+        await settings_store.set_value(s, "renewal.grace_days", 15)
+        await s.commit()
+        assert await renewal.configured_grace_days(s) == 15
+        with pytest.raises(AppError) as exc:
+            await renewal.check_renewable(s, t.account, user_id=t.user.id, store_id=t.store.id)
+        assert exc.value.code == "RENEWAL_WINDOW_PASSED"
+        assert "15 روز" in exc.value.message
+
+
+async def test_admin_can_switch_the_grace_window_off():
+    from melorin.core import settings_store
+
+    async with open_session() as s:
+        t = await _world(s, expired_days_ago=1)
+        await settings_store.set_value(s, "renewal.grace_days", 0)
+        await s.commit()
+        assert await renewal.configured_grace_days(s) == 0
+        with pytest.raises(AppError) as exc:
+            await renewal.check_renewable(s, t.account, user_id=t.user.id, store_id=t.store.id)
+        assert exc.value.code == "RENEWAL_WINDOW_PASSED"

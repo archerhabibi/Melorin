@@ -10,10 +10,12 @@ from melorin.core.deps import OwnerCtx, Session, main_store
 from melorin.domain.order_kinds import not_manual
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.stores import ResellerProfile
+from melorin.modules.reseller.bot_texts import merge_bot_texts
 from melorin.modules.reseller.schemas import (
     StoreBrandingUpdate,
 )
 from melorin.modules.catalog import logos
+from melorin.modules.catalog.branding import merged_branding
 from melorin.modules.catalog.schemas import LogoFit, StoreLogoState
 from melorin.modules.panelops import sub_branding
 from melorin.modules.wallet import service as wallet
@@ -35,6 +37,7 @@ async def profile(ctx: OwnerCtx, session: Session):
         "store_id": ctx.store.id,
         "store_name": ctx.store.name,
         "store_currency": ctx.store.currency,
+        "is_primary": ctx.is_primary,
         "debt_limit": p.debt_limit if p else 0,
         "sales_enabled": p.sales_enabled if p else False,
         "api_enabled": p.api_enabled if p else False,
@@ -44,15 +47,23 @@ async def profile(ctx: OwnerCtx, session: Session):
 
 @router.patch("/stores/{store_id}/reseller/branding")
 async def branding(body: StoreBrandingUpdate, ctx: OwnerCtx, session: Session):
+    # the bot and the site may save at once, and the subscription-branding form writes the same column
+    await session.refresh(ctx.store, ["branding", "bot_messages"], with_for_update=True)
+    changed = []
     if body.branding is not None:
-        # "sub" / "sub_applied" belong to the validated subscription-branding endpoints and the admin apply action: this generic
-        # patch can neither set nor wipe them.
-        keep = {k: v for k, v in (ctx.store.branding or {}).items() if k in ("sub", "sub_applied")}
-        ctx.store.branding = {**{k: v for k, v in body.branding.items() if k not in ("sub", "sub_applied")}, **keep}
+        ctx.store.branding = merged_branding(ctx.store.branding, body.branding)
+        changed += sorted(body.branding.model_fields_set)
     if body.bot_messages is not None:
-        ctx.store.bot_messages = body.bot_messages
+        ctx.store.bot_messages = merge_bot_texts(ctx.store.bot_messages, body.bot_messages)
+        changed += sorted(body.bot_messages)
     audit.record(
-        session, "reseller.branding_updated", actor_id=ctx.user.id, entity_type="store", entity_id=ctx.store.id, store_id=ctx.store.id
+        session,
+        "reseller.branding_updated",
+        actor_id=ctx.user.id,
+        entity_type="store",
+        entity_id=ctx.store.id,
+        store_id=ctx.store.id,
+        data={"fields": changed},
     )
     await session.commit()
     return {"ok": True}
@@ -82,7 +93,12 @@ async def logo_delete(ctx: OwnerCtx, session: Session):
 async def report(ctx: OwnerCtx, session: Session):
     rows = (
         await session.execute(
-            select(Order.status, func.count(), func.coalesce(func.sum(Order.total), 0), func.coalesce(func.sum(Order.reseller_cost), 0))
+            select(
+                Order.status,
+                func.count(),
+                func.coalesce(func.sum(Order.total - Order.refunded_total), 0),
+                func.coalesce(func.sum(func.coalesce(Order.reseller_cost, 0) - Order.reseller_cost_refunded), 0),
+            )
             .where(Order.store_id == ctx.store.id, not_manual(Order.kind))
             .group_by(Order.status)
         )

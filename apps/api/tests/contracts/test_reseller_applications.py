@@ -275,12 +275,44 @@ def details(domain="Shop.Example.com", token=TOKEN):
     return ApplicationDetailsIn(domain=domain, bot_token=token)
 
 
-def test_application_in_requires_domain_and_token_together():
+def test_application_in_domain_is_optional_but_needs_the_bot():
     with pytest.raises(ValueError):
         ApplicationIn(store_name="Shop", domain="shop.example.com", message="x" * 25)
-    with pytest.raises(ValueError):
-        ApplicationIn(store_name="Shop", bot_token=TOKEN, message="x" * 25)
-    assert ApplicationIn(store_name="Shop", message="x" * 25).domain is None
+    assert ApplicationIn(store_name="Shop", bot_token=TOKEN, message="x" * 25).domain is None
+    assert ApplicationIn(store_name="Shop", message="x" * 25).bot_token is None
+    assert ApplicationDetailsIn(bot_token=TOKEN).domain is None
+
+
+# ------------------------------------------------------------ a reseller starts with the bot only (no domain)
+async def test_two_step_without_domain_creates_a_bot_only_store(session):
+    main, admin, (u1, u2) = await world(session, 2)
+    for n, (u, token, name) in enumerate(((u1, TOKEN, "shopbot"), (u2, TOKEN2, "otherbot"))):
+
+        async def fake(_token, _name=name, **_):
+            return _name
+
+        identity.verify_bot = fake  # restored by the autouse monkeypatch
+        a = await apply(request_only(main, store_name=f"Shop {n}"), u, session)
+        await review_application(a["id"], ResellerApproval(approve=True), admin, session)
+        out = await submit_details(a["id"], ApplicationDetailsIn(bot_token=token), u, session)
+        assert out["status"] == "approved" and out["domain"] is None and out["store_id"]
+        st = await session.get(Store, out["store_id"])
+        assert st.domain is None and st.bot_enabled is True and st.site_enabled is False and decrypt(st.bot_token_enc) == token
+    # two stores without a domain live side by side, and nobody is asked to do DNS / Google work for them
+    assert len((await session.scalars(select(Store).where(Store.kind == "reseller"))).all()) == 2
+    assert {t.kind for t in await _tasks(session)} == {"review_application"}
+
+
+async def test_one_step_with_token_only_is_approved_into_a_store_directly(session):
+    main, admin, (u,) = await world(session)
+    a = await apply(body(main, domain=None), u, session)
+    assert a["domain"] is None and a["bot_username"] == "shopbot"
+    row = await session.get(ResellerApplication, a["id"])
+    assert row.verify_next_at is None  # the bot is verified and there is no domain: nothing left to check
+    r = await review_application(a["id"], ResellerApproval(approve=True), admin, session)
+    assert r["status"] == "approved" and r["store_id"]
+    st = await session.get(Store, r["store_id"])
+    assert st.domain is None and decrypt(st.bot_token_enc) == TOKEN
 
 
 async def test_two_step_request_approval_then_details_creates_store(session):

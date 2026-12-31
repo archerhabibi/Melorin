@@ -11,9 +11,11 @@ from melorin.domain.order_state import VpnSource, VpnStatus, set_vpn_status
 from melorin.core import brand, events
 from melorin.core.config import get_settings
 from melorin.core.db import session_factory, utcnow
+from melorin.channels.telegram.bot_api import TelegramApiError
 from melorin.domain import messaging_policy
 from melorin.domain.notification_dedup import EVENT_ID_FIELD, effective_key
 from melorin.core.metrics import inc
+from melorin.core.redact import scrub
 from melorin import models  # noqa: F401, register all SQLAlchemy mappers before worker sessions
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.notifications import Notification
@@ -110,6 +112,29 @@ async def _on_order_refunded(session, p: dict):
     await _webhook(session, "order.refunded", p, f"order.refunded:{p.get('order_id')}")
 
 
+async def _on_account_returned(session, p: dict):
+    """Customer returns reverse referral and loyalty rewards with the customer-return-specific no-negative-points rule."""
+    from melorin.modules.loyalty import service as loyalty
+    from melorin.modules.referral import service as referral
+
+    order_id = _oid(p)
+    await referral.on_order_refunded(session, order_id)
+    await loyalty.on_order_returned(session, order_id)
+    await _webhook(session, "account.returned", p, f"account.returned:{p.get('account_return_id')}")
+
+
+async def _on_account_return_finalize(session, p: dict):
+    from melorin.modules.orders.service.account_return import finalize_return
+
+    await finalize_return(session, _oid(p, "account_return_id"))
+
+
+async def _on_account_return_restore(session, p: dict):
+    from melorin.modules.orders.service.account_return import restore_return
+
+    await restore_return(session, _oid(p, "account_return_id"))
+
+
 async def _on_vpn_revoke(session, p: dict):
     await revoke_account(session, _oid(p, "vpn_account_id"))
 
@@ -166,12 +191,25 @@ def _webhook_only(event_name: str, key):
     return handler
 
 
+async def _on_reseller_debt(session, p: dict):
+    from melorin.modules.reseller import debt_notice
+
+    await _webhook(session, "reseller.debt", p, f"reseller.debt:{p.get('store_id')}:{p.get('state')}:{p.get('balance')}")
+    if p.get("store_id") and p.get("state") in debt_notice.TITLES:
+        await debt_notice.tell_reseller(
+            session, uuid.UUID(str(p["store_id"])), str(p.get("state")), balance=p.get("balance"), limit=p.get("limit")
+        )
+
+
 _TOPIC_HANDLERS = {
     events.ORDER_PAID: _on_order_paid,
     events.PROVISIONING_FAILED: _on_provisioning_failed,
     events.ORDER_COMPLETED: _on_order_completed,
     events.ORDER_DELIVERY: _on_order_delivery,
     events.ORDER_REFUNDED: _on_order_refunded,
+    events.ACCOUNT_RETURNED: _on_account_returned,
+    events.ACCOUNT_RETURN_FINALIZE: _on_account_return_finalize,
+    events.ACCOUNT_RETURN_RESTORE: _on_account_return_restore,
     events.VPN_REVOKE: _on_vpn_revoke,
     events.VPN_RENEWAL_ROLLBACK: _on_vpn_renewal_rollback,
     events.NOTIFY: _on_notify,
@@ -183,7 +221,7 @@ _TOPIC_HANDLERS = {
     events.PAYMENT_SUCCEEDED: _webhook_only("payment.succeeded", lambda p: p.get("payment_id")),
     events.PAYMENT_FAILED: _webhook_only("payment.failed", lambda p: p.get("payment_id")),
     events.WALLET_CHANGED: _webhook_only("wallet.changed", lambda p: f"{p.get('wallet_id')}:{p.get('amount')}:{p.get('balance')}"),
-    events.RESELLER_DEBT: _webhook_only("reseller.debt", lambda p: f"{p.get('store_id')}:{p.get('state')}:{p.get('balance')}"),
+    events.RESELLER_DEBT: _on_reseller_debt,
 }
 
 
@@ -233,7 +271,7 @@ async def process_event(e: OutboxEvent):
                 log.exception("outbox failed %s", event_id)
                 if not session.is_active:
                     await session.rollback()
-                error = str(ex)
+                error = scrub(str(ex))  # an HTTP error text can hold the request URL, bot token included
             failed = await session.get(OutboxEvent, event_id, with_for_update=True)
             if failed is not None and failed.status == "processing":
                 failed.status, failed.attempts, failed.last_error = "pending", failed.attempts + 1, error
@@ -273,11 +311,26 @@ async def _notify(session, p: dict, kind: str, title: str, body: str = ""):
     if target is None:
         n.telegram_status = "skipped"
         return
-    channel, chat_id = target
+    kwargs = {"reply_markup": p["reply_markup"]} if isinstance(p.get("reply_markup"), dict) else {}
+    # a store owner must hear it even when his store's bot cannot reach him (blocked, never started, token rejected)
+    fallback = n.store_id is not None and messaging_policy.route_for(kind).audience == messaging_policy.STORE_OWNER
     try:
-        await channel.send_message(chat_id, f"{title}\n{body}")
+        try:
+            await target[0].send_message(target[1], f"{title}\n{body}", **kwargs)
+        except TelegramApiError as ex:
+            other = await telegram_target(session, user_id, None, get_settings()) if fallback and ex.permanent else None
+            if other is None:
+                raise
+            # no reply_markup: its callbacks (ctv:, mg:...) exist only in the store's bot, the other one would refuse them
+            await other[0].send_message(other[1], f"{title}\n{body}")
         n.telegram_status = "sent"
         inc("melorin_notifications_total", channel="telegram", result="sent")
+    except TelegramApiError as ex:
+        n.telegram_status = "failed"
+        inc("melorin_notifications_total", channel="telegram", result="failed")
+        if ex.code not in (400, 403):  # transient, or a rejected bot token that the owner can replace: try again later
+            raise
+        log.warning("notification %s of kind %s cannot be delivered: telegram %s", n.id, kind, ex.code)
     except Exception:
         n.telegram_status = "failed"
         inc("melorin_notifications_total", channel="telegram", result="failed")

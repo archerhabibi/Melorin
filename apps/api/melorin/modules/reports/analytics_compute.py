@@ -38,6 +38,16 @@ class OrderRow(NamedTuple):
     channel: str
     kind: str
     reseller_cost: int | None
+    refunded_total: int = 0
+    reseller_cost_refunded: int = 0
+
+    @property
+    def net_total(self) -> int:
+        return max(0, int(self.total or 0) - int(self.refunded_total or 0))
+
+    @property
+    def net_reseller_cost(self) -> int:
+        return max(0, int(self.reseller_cost or 0) - int(self.reseller_cost_refunded or 0))
 
 
 class PayRow(NamedTuple):
@@ -94,7 +104,7 @@ def compute_analytics(
     for o in orders:
         seen.add(o.currency)
         if o.status in SOLD and _day(o.paid_at or o.created_at, zone) in cur_i:
-            revenue_by_cur[o.currency] += int(o.total or 0)
+            revenue_by_cur[o.currency] += o.net_total
     for p in payments:
         seen.add(p.currency)
     currencies = sorted(seen, key=lambda c: (-revenue_by_cur.get(c, 0), c))
@@ -136,25 +146,25 @@ def compute_analytics(
             created[cur_i[c_day]] += 1
             status_cnt[o.status] += 1
             paid_ever += o.status in PAID_EVER
-            completed += o.status == OrderStatus.COMPLETED.value
-            prov_ok += o.status == OrderStatus.COMPLETED.value
+            completed += o.status in {OrderStatus.COMPLETED.value, OrderStatus.PARTIALLY_REFUNDED.value}
+            prov_ok += o.status in {OrderStatus.COMPLETED.value, OrderStatus.PARTIALLY_REFUNDED.value}
             prov_bad += o.status in PROVISION_BAD
-            if o.status == OrderStatus.REFUNDED.value:
+            if o.status in {OrderStatus.REFUNDED.value, OrderStatus.PARTIALLY_REFUNDED.value}:
                 refunded[0] += 1
-                refunded[1] += int(o.total or 0)
+                refunded[1] += int(o.refunded_total or o.total or 0)
         elif in_prev_created:
             created_p[prev_i[c_day]] += 1
             status_cnt_p[o.status] += 1
             paid_ever_p += o.status in PAID_EVER
-            completed_p += o.status == OrderStatus.COMPLETED.value
-            if o.status == OrderStatus.REFUNDED.value:
+            completed_p += o.status in {OrderStatus.COMPLETED.value, OrderStatus.PARTIALLY_REFUNDED.value}
+            if o.status in {OrderStatus.REFUNDED.value, OrderStatus.PARTIALLY_REFUNDED.value}:
                 refunded_p[0] += 1
-                refunded_p[1] += int(o.total or 0)
+                refunded_p[1] += int(o.refunded_total or o.total or 0)
         if o.status not in SOLD:
             continue
         paid = _aware(o.paid_at or o.created_at)
         s_day = _day(paid, zone)
-        total = int(o.total or 0)
+        total = o.net_total
         if s_day in cur_i:
             i = cur_i[s_day]
             rev[i] += total
@@ -166,8 +176,8 @@ def compute_analytics(
             st[0] += 1
             st[1] += total
             if o.reseller_cost is not None:
-                st[2] += int(o.reseller_cost)
-                wholesale += int(o.reseller_cost)
+                st[2] += o.net_reseller_cost
+                wholesale += o.net_reseller_cost
             local = paid.astimezone(zone)
             heat[local.weekday()][local.hour] += 1
         elif s_day in prev_i:

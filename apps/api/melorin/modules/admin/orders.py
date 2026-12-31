@@ -6,7 +6,7 @@ from melorin.domain.timeutil import utcnow
 import datetime as dt
 from fastapi import APIRouter, Query
 from sqlalchemy import select
-from melorin.core import audit
+from melorin.core import audit, events
 from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError, NotFound
 from melorin.kernel.models.catalog import Product
@@ -14,6 +14,8 @@ from melorin.modules.catalog import allocation
 from melorin.modules.orders import service as order_service
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.vpn import Destination, VpnAccount
+from melorin.kernel.models.stores import Store
+from melorin.modules.orders.service import account_return
 from melorin.modules.admin.schemas import (
     AttachExistingAccount,
     OrderAction,
@@ -27,7 +29,7 @@ log = logging.getLogger("melorin.admin")
 async def orders(
     _: AdminUser, session: Session, status: str | None = Query(default=None), store_id: uuid.UUID | None = Query(default=None)
 ):
-    q = select(Order).order_by(Order.created_at.desc()).limit(200)
+    q = select(Order, Store.kind).join(Store, Store.id == Order.store_id).order_by(Order.created_at.desc()).limit(200)
     if status:
         q = q.where(Order.status == status)
     if store_id:
@@ -41,12 +43,49 @@ async def orders(
             "kind": o.kind,
             "status": o.status,
             "total": o.total,
+            "refunded_total": o.refunded_total,
+            "net_total": max(0, o.total - o.refunded_total),
+            "reseller_cost": o.reseller_cost,
+            "reseller_cost_refunded": o.reseller_cost_refunded,
+            "net_reseller_cost": max(0, (o.reseller_cost or 0) - o.reseller_cost_refunded),
             "currency": o.currency,
             "needs_review": o.needs_review,
+            # Who may move this order's money: the platform admin for the Main Store, the reseller himself for his store.
+            "money_owner": "admin" if kind == "main" else "reseller",
             "created_at": o.created_at,
         }
-        for o in (await session.scalars(q)).all()
+        for o, kind in (await session.execute(q)).all()
     ]
+
+
+@router.get("/account-returns", response_model=list[dict])
+async def account_returns(
+    _: AdminUser,
+    session: Session,
+    status: str | None = Query(default=None),
+    store_id: uuid.UUID | None = Query(default=None),
+):
+    """The return queue of every store. Only Main Store rows (``reviewer == "admin"``) can be decided here."""
+    return await account_return.list_returns(session, status=status, store_id=store_id)
+
+
+@router.post("/account-returns/{return_id}/approve")
+async def approve_account_return(return_id: uuid.UUID, admin: AdminUser, session: Session):
+    row = await account_return.approve_return(session, return_id, admin)
+    return {"ok": True, "id": row.id, "status": row.status, "refund_amount": row.amount, "deducted_amount": row.deducted_amount}
+
+
+@router.post("/account-returns/{return_id}/reject")
+async def reject_account_return(return_id: uuid.UUID, body: OrderAction, admin: AdminUser, session: Session):
+    row = await account_return.reject_return(session, return_id, admin, body.reason or "رد درخواست توسط مدیر")
+    return {"ok": True, "id": row.id, "status": row.status, "error": row.error}
+
+
+@router.post("/account-returns/{return_id}/retry")
+async def retry_account_return(return_id: uuid.UUID, admin: AdminUser, session: Session):
+    row = await account_return.retry_return(session, return_id, admin.id)
+    await session.commit()  # without it the request-scoped session rolls the queued event back
+    return {"ok": True, "id": row.id, "status": row.status, "queued": True}
 
 
 @router.post("/orders/{order_id}/retry")
@@ -120,5 +159,8 @@ async def attach_account(order_id: uuid.UUID, body: AttachExistingAccount, admin
         store_id=o.store_id,
         data={"reason": body.reason},
     )
+    # The customer is told the account is ready. Delivery only: no ``order.completed``, so a hand attach pays no referral
+    # commission and grants no club points (owner's decision, 2026-12-29).
+    await events.emit(session, events.ORDER_DELIVERY, {"order_id": o.id, "store_id": o.store_id}, dedup_key=f"order_delivery:{o.id}")
     await session.commit()
     return {"ok": True, "vpn_account_id": a.id}

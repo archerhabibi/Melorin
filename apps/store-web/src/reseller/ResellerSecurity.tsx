@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { StatusBadge } from '../ui.tsx';
 import { J, card, btn, ghost, inp, SCOPES, EVENTS, useGet } from './ResellerData.tsx';
+import PrimaryOnlyNotice from './PrimaryOnlyNotice.tsx';
 import type { Json } from '../types';
 
 function Secret({ title, value, onClose }: { title?: Json; value?: Json; onClose?: Json }) {
@@ -22,7 +23,17 @@ function Secret({ title, value, onClose }: { title?: Json; value?: Json; onClose
   );
 }
 
-export function Keys({ coreFetch, base, notify }: { coreFetch?: Json; base?: Json; notify?: Json }) {
+export function Keys({
+  coreFetch,
+  base,
+  notify,
+  primary = true,
+}: {
+  coreFetch?: Json;
+  base?: Json;
+  notify?: Json;
+  primary?: boolean;
+}) {
   const [rows, reload] = useGet(coreFetch, `${base}/api-credentials`);
   const [f, setF] = useState({ name: '', scopes: ['catalog:read', 'orders:read'], rate: 120, ips: '' });
   const [secret, setSecret] = useState<Json>(null);
@@ -57,42 +68,46 @@ export function Keys({ coreFetch, base, notify }: { coreFetch?: Json; base?: Jso
   return (
     <div>
       {secret && <Secret title="کلید API" value={secret} onClose={() => setSecret(null)} />}
-      <div className={`${card} mb-4`}>
-        <h4 className="font-extrabold">کلید جدید</h4>
-        <div className="mt-3 grid gap-3 md:grid-cols-3">
-          <input
-            className={inp}
-            placeholder="نام"
-            value={f.name}
-            onChange={(e) => setF({ ...f, name: e.target.value })}
-          />
-          <input
-            className={inp}
-            type="number"
-            placeholder="محدودیت در دقیقه"
-            value={f.rate}
-            onChange={(e) => setF({ ...f, rate: Number(e.target.value) })}
-          />
-          <input
-            dir="ltr"
-            className={inp}
-            placeholder="IP allowlist (اختیاری)"
-            value={f.ips}
-            onChange={(e) => setF({ ...f, ips: e.target.value })}
-          />
+      {primary ? (
+        <div className={`${card} mb-4`}>
+          <h4 className="font-extrabold">کلید جدید</h4>
+          <div className="mt-3 grid gap-3 md:grid-cols-3">
+            <input
+              className={inp}
+              placeholder="نام"
+              value={f.name}
+              onChange={(e) => setF({ ...f, name: e.target.value })}
+            />
+            <input
+              className={inp}
+              type="number"
+              placeholder="محدودیت در دقیقه"
+              value={f.rate}
+              onChange={(e) => setF({ ...f, rate: Number(e.target.value) })}
+            />
+            <input
+              dir="ltr"
+              className={inp}
+              placeholder="IP allowlist (اختیاری)"
+              value={f.ips}
+              onChange={(e) => setF({ ...f, ips: e.target.value })}
+            />
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {SCOPES.map((s) => (
+              <label key={s} className="latin flex items-center gap-1 rounded-full bg-surface2 px-3 py-1 text-xs">
+                <input type="checkbox" checked={f.scopes.includes(s)} onChange={() => tog(s)} />
+                {s}
+              </label>
+            ))}
+          </div>
+          <button disabled={f.name.length < 2 || !f.scopes.length} onClick={create} className={`${btn} mt-4`}>
+            ساخت کلید
+          </button>
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {SCOPES.map((s) => (
-            <label key={s} className="latin flex items-center gap-1 rounded-full bg-surface2 px-3 py-1 text-xs">
-              <input type="checkbox" checked={f.scopes.includes(s)} onChange={() => tog(s)} />
-              {s}
-            </label>
-          ))}
-        </div>
-        <button disabled={f.name.length < 2 || !f.scopes.length} onClick={create} className={`${btn} mt-4`}>
-          ساخت کلید
-        </button>
-      </div>
+      ) : (
+        <PrimaryOnlyNotice />
+      )}
       <div className={`${card} overflow-x-auto`}>
         <table className="w-full min-w-[560px] text-right text-sm">
           <thead className="text-xs text-muted [&_th]:pb-3 [&_th]:font-bold">
@@ -114,7 +129,7 @@ export function Keys({ coreFetch, base, notify }: { coreFetch?: Json; base?: Jso
                 </td>
                 <td>{c.last_used_at ? new Date(c.last_used_at).toLocaleString('fa-IR') : '—'}</td>
                 <td className="flex flex-wrap gap-1.5 py-2">
-                  {c.status !== 'revoked' && (
+                  {primary && c.status !== 'revoked' && (
                     <>
                       <button className={ghost} onClick={() => act(c, 'rotate')}>
                         چرخش
@@ -137,7 +152,17 @@ export function Keys({ coreFetch, base, notify }: { coreFetch?: Json; base?: Jso
   );
 }
 
-export function Hooks({ coreFetch, base, notify }: { coreFetch?: Json; base?: Json; notify?: Json }) {
+export function Hooks({
+  coreFetch,
+  base,
+  notify,
+  primary = true,
+}: {
+  coreFetch?: Json;
+  base?: Json;
+  notify?: Json;
+  primary?: boolean;
+}) {
   const [rows, reload] = useGet(coreFetch, `${base}/webhooks`);
   const [f, setF] = useState({ url: '', events: ['order.completed'] });
   const [secret, setSecret] = useState<Json>(null);
@@ -183,27 +208,31 @@ export function Hooks({ coreFetch, base, notify }: { coreFetch?: Json; base?: Js
   return (
     <div>
       {secret && <Secret title="Signing secret" value={secret} onClose={() => setSecret(null)} />}
-      <div className={`${card} mb-4`}>
-        <h4 className="font-extrabold">وبهوک جدید</h4>
-        <input
-          dir="ltr"
-          className={`${inp} mt-3`}
-          placeholder="https://example.com/hook"
-          value={f.url}
-          onChange={(e) => setF({ ...f, url: e.target.value })}
-        />
-        <div className="mt-3 flex flex-wrap gap-2">
-          {EVENTS.map((s) => (
-            <label key={s} className="latin flex items-center gap-1 rounded-full bg-surface2 px-3 py-1 text-xs">
-              <input type="checkbox" checked={f.events.includes(s)} onChange={() => tog(s)} />
-              {s}
-            </label>
-          ))}
+      {primary ? (
+        <div className={`${card} mb-4`}>
+          <h4 className="font-extrabold">وبهوک جدید</h4>
+          <input
+            dir="ltr"
+            className={`${inp} mt-3`}
+            placeholder="https://example.com/hook"
+            value={f.url}
+            onChange={(e) => setF({ ...f, url: e.target.value })}
+          />
+          <div className="mt-3 flex flex-wrap gap-2">
+            {EVENTS.map((s) => (
+              <label key={s} className="latin flex items-center gap-1 rounded-full bg-surface2 px-3 py-1 text-xs">
+                <input type="checkbox" checked={f.events.includes(s)} onChange={() => tog(s)} />
+                {s}
+              </label>
+            ))}
+          </div>
+          <button disabled={!f.url || !f.events.length} onClick={create} className={`${btn} mt-4`}>
+            ساخت وبهوک
+          </button>
         </div>
-        <button disabled={!f.url || !f.events.length} onClick={create} className={`${btn} mt-4`}>
-          ساخت وبهوک
-        </button>
-      </div>
+      ) : (
+        <PrimaryOnlyNotice />
+      )}
       {dl ? (
         <div className={card}>
           <button className="text-sm font-bold text-coral" onClick={() => setDl(null)}>
@@ -258,15 +287,22 @@ export function Hooks({ coreFetch, base, notify }: { coreFetch?: Json; base?: Js
                 <button className={ghost} onClick={() => deliveries(e)}>
                   گزارش ارسال‌ها
                 </button>
-                <button className={ghost} onClick={() => call(e, '/rotate-secret', 'POST', 'Secret چرخید')}>
-                  چرخش Secret
-                </button>
-                <button className={ghost} onClick={() => toggleStatus(e)}>
-                  {e.status === 'active' ? 'غیرفعال' : 'فعال'}
-                </button>
-                <button className={ghost} onClick={() => window.confirm('حذف شود؟') && call(e, '', 'DELETE', 'حذف شد')}>
-                  حذف
-                </button>
+                {primary && (
+                  <>
+                    <button className={ghost} onClick={() => call(e, '/rotate-secret', 'POST', 'Secret چرخید')}>
+                      چرخش Secret
+                    </button>
+                    <button className={ghost} onClick={() => toggleStatus(e)}>
+                      {e.status === 'active' ? 'غیرفعال' : 'فعال'}
+                    </button>
+                    <button
+                      className={ghost}
+                      onClick={() => window.confirm('حذف شود؟') && call(e, '', 'DELETE', 'حذف شد')}
+                    >
+                      حذف
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           ))}

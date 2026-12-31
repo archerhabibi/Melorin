@@ -79,6 +79,24 @@ async def refund_recovery_job(ctx=None):
 
 
 @tracked_job
+async def account_return_recovery_job(ctx=None):
+    """Restore accounts whose return stopped mid-way with no money moved. Idempotent."""
+    from melorin.modules.orders.service.account_return import recover_stranded_returns
+
+    async with session_factory()() as s:
+        try:
+            recovered = await recover_stranded_returns(s)
+        except (SQLAlchemyError, AppError):
+            await s.rollback()
+            item_failed("account_return_recovery_job")
+            log.warning("account return recovery failed", exc_info=True)
+            return 0
+        if recovered:
+            log.warning("account return recovery: queued %s stranded returns", recovered)
+        return recovered
+
+
+@tracked_job
 async def payment_inquiry_reconcile_job(ctx=None):
     """Ask the gateway about old pending payments whose callback never arrived. Inquiry is read-only; only the shared
     verify path can credit (idempotent). Ambiguous or stale cases are flagged ``needs_review``. Never raises."""
