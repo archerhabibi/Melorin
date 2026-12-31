@@ -15,7 +15,7 @@ from _db import make_product, make_store, make_user
 from _http import PASSWORD, add_user, api_client
 from melorin.kernel.models.bundles import Bundle, BundleDestination, BundleProduct
 from melorin.kernel.models.catalog import Product, StoreProduct
-from melorin.kernel.models.identity import User
+from melorin.kernel.models.identity import Identity, User
 from melorin.kernel.models.payments import Payment
 from melorin.kernel.models.stores import ApiCredential, ResellerProfile, StoreMembership, StorePaymentConfiguration
 from melorin.kernel.models.system import AuditEvent
@@ -535,6 +535,27 @@ async def _payment(maker, store, user, *, provider="manual_card", status="awaiti
         s.add(p)
         await s.commit()
         return p
+
+
+async def test_a_receipt_names_its_payer_to_the_store_that_was_paid_only():
+    async with api_client() as (c, maker, main):
+        w = await _world(c, maker, main)
+        cust_a = await _customer(maker, w.a, email="ca@example.com")
+        async with maker() as s:
+            nameless = User(email=None, display_name=None, is_active=True)
+            s.add(nameless)
+            await s.flush()
+            s.add(Identity(user_id=cust_a.id, provider="telegram", subject="5550001", data={"username": "ali_a"}))
+            await s.commit()
+        mine = await _payment(maker, w.a, cust_a)
+        unknown = await _payment(maker, w.a, nameless)
+        listed = (await c.get(_panel(w.a, "/payments"), headers=w.h["a"])).json()
+        payer = {p["id"]: p["payer"] for p in listed}
+        named = {"name": "ca", "email": "ca@example.com", "telegram_username": "ali_a", "telegram_id": "5550001"}
+        assert payer[str(mine.id)] == named
+        assert payer[str(unknown.id)] == dict.fromkeys(named)
+        assert (await c.get(_panel(w.a, "/payments"), headers=w.h["b"])).status_code in (403, 404)
+        assert (await c.get(_panel(w.b, "/payments"), headers=w.h["b"])).json() == []
 
 
 async def test_owner_reviews_only_manual_card_payments_of_his_own_store():

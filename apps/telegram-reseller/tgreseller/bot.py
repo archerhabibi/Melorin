@@ -102,6 +102,14 @@ class BotRevoked(Exception):
     """Telegram answered 401: the token was revoked or regenerated. Not retried; the admin must supply a new one."""
 
 
+def payer_line(p: dict) -> str:
+    """Who paid, as stored on the paying account; the owner decides on the receipt with this in front of him."""
+    who = p.get("payer") or {}
+    username, tg_id = who.get("telegram_username"), who.get("telegram_id")
+    parts = [who.get("name"), username and f"@{username}", tg_id and f"شناسهٔ تلگرام {tg_id}", who.get("email")]
+    return "👤 پرداخت‌کننده: " + (" · ".join(x for x in parts if x) or "ثبت نشده")
+
+
 class ResellerTelegramRunner(OwnerSalesMixin, OwnerSettingsMixin, _module.TelegramRunner):
     channel = "reseller"
     secret_env = "MELORIN_RESELLER_BOT_SECRET"
@@ -322,7 +330,7 @@ class ResellerTelegramRunner(OwnerSalesMixin, OwnerSettingsMixin, _module.Telegr
     async def _send_payment(self, ctx, base: str, p: dict) -> None:
         """The receipt picture with the decision buttons under it. Without the picture there is no approve button."""
         pid, temp = p["id"], p.get("provisional")
-        caption = esc(f"پرداخت {money(p['amount'])} {p.get('currency') or ''}".strip())
+        caption = esc(f"پرداخت {money(p['amount'])} {p.get('currency') or ''}".strip() + "\n" + payer_line(p))
         if temp:
             caption += "\n⏳ اعتبار موقت داده شده است؛ تأیید نهایی کنید یا پس بگیرید."
         reject = ("↩️ لغو اعتبار" if temp else "❌ رد", f"rv:{pid}:0")

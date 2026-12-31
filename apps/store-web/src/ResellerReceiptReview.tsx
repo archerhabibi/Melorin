@@ -7,6 +7,7 @@ import { AlertTriangle, Check, Hourglass, Undo2 } from 'lucide-react';
 import { Loading, fa, fd } from './ui.tsx';
 import type { Json } from './types';
 import ReceiptImage from './reseller/ReceiptImage.tsx';
+import { payerText } from './reseller/payer.ts';
 
 const J = { 'Content-Type': 'application/json' };
 const CUR = { IRT: 'تومان', IRR: 'ریال' };
@@ -70,6 +71,9 @@ function Item({
           <b>
             {fa(item.amount)} {(CUR as Rec)[item.currency] || item.currency}
           </b>
+          <div className="text-xs">
+            پرداخت‌کننده: <bdi>{payerText(item.payer)}</bdi>
+          </div>
           {item.block_text && (
             <div className="flex items-center gap-1 text-xs text-danger">
               <AlertTriangle size={13} /> تأیید موقت نمی‌شود: {item.block_text}

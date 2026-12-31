@@ -8,7 +8,7 @@ from sqlalchemy import select
 from melorin.core.deps import PrimaryMoneyCtx, Session, StoreMoneyCtx
 from melorin.core.errors import AppError, NotFound
 from melorin.kernel.models.payments import Payment
-from melorin.modules.payments import store_config, bank_sms, provisional, receipt_file, receipt_fingerprints, service as payments
+from melorin.modules.payments import store_config, bank_sms, payers, provisional, receipt_file, receipt_fingerprints, service as payments
 from melorin.modules.payments.schemas import (
     BankSmsIgnoreIn,
     BankSmsLinkIn,
@@ -61,7 +61,9 @@ async def store_payments(ctx: StoreMoneyCtx, session: Session, status: str | Non
     q = select(Payment).where(Payment.store_id == ctx.store.id).order_by(Payment.created_at.desc()).limit(200)
     if status:
         q = q.where(Payment.status == status)
-    return [payment_out(p) for p in (await session.scalars(q)).all()]
+    rows = (await session.scalars(q)).all()
+    who = await payers.payers(session, (p.user_id for p in rows))  # payers of THIS store's payments only
+    return [{**payment_out(p).model_dump(mode="json"), "payer": who.get(p.user_id)} for p in rows]
 
 
 @router.post("/stores/{store_id}/reseller/payments/{payment_id}/review")
@@ -162,7 +164,12 @@ async def reseller_bank_sms_ignore(sms_id: uuid.UUID, body: BankSmsIgnoreIn, ctx
 # ----- Time-boxed manual review for the reseller's own store -----
 @router.get("/stores/{store_id}/reseller/receipt-review")
 async def reseller_receipt_review_queue(ctx: StoreMoneyCtx, session: Session):
-    return await provisional.queue(session, ctx.store.id)
+    data = await provisional.queue(session, ctx.store.id)
+    items = [*data["waiting"], *data["provisional"], *data["recent"]]
+    who = await payers.payers(session, (uuid.UUID(i["user_id"]) for i in items))
+    for item in items:
+        item["payer"] = who.get(uuid.UUID(item["user_id"]))
+    return data
 
 
 @router.put("/stores/{store_id}/reseller/receipt-review/settings")

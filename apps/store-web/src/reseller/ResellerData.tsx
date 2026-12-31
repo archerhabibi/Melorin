@@ -5,6 +5,7 @@ import AccountInquiry from '../AccountInquiry.tsx';
 import { errOf } from './ResellerSettings.tsx';
 import ReceiptImage from './ReceiptImage.tsx';
 import type { Json } from '../types';
+import { payerText } from './payer.ts';
 
 export const J = { 'Content-Type': 'application/json' };
 
@@ -299,10 +300,11 @@ export function Payments({ coreFetch, base, notify }: { coreFetch?: Json; base?:
   };
   return (
     <div className={`${card} overflow-x-auto`}>
-      <table className="w-full min-w-[520px] text-right text-sm">
+      <table className="w-full min-w-[640px] text-right text-sm">
         <thead className="text-xs text-muted [&_th]:pb-3 [&_th]:font-bold">
           <tr>
             <th>مبلغ</th>
+            <th>پرداخت‌کننده</th>
             <th>درگاه</th>
             <th>وضعیت</th>
             <th>رسید</th>
@@ -314,6 +316,9 @@ export function Payments({ coreFetch, base, notify }: { coreFetch?: Json; base?:
             <tr key={p.id} className="border-t border-line">
               <td className="py-3">
                 {fa(p.amount)} {p.currency}
+              </td>
+              <td>
+                <bdi>{payerText(p.payer)}</bdi>
               </td>
               <td>{p.provider}</td>
               <td>
@@ -349,7 +354,7 @@ export function Payments({ coreFetch, base, notify }: { coreFetch?: Json; base?:
           ))}
           {rows && !rows.length && (
             <tr>
-              <td colSpan={5} className="p-8 text-center text-muted">
+              <td colSpan={6} className="p-8 text-center text-muted">
                 پرداختی وجود ندارد
               </td>
             </tr>

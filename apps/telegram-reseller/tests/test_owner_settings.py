@@ -153,3 +153,11 @@ def test_store_without_customers_says_so_and_sends_nothing(bot):
     say(r, "Title")
     say(r, "Body")
     assert "هنوز مشتری ندارد" in fake.shown[-1]["text"] and not fake.writes
+
+
+def test_a_receipt_caption_names_the_payer_and_never_guesses():
+    from tgreseller.bot import payer_line
+
+    who = {"name": "Ali", "telegram_username": "ali", "telegram_id": "55", "email": None}
+    assert payer_line({"payer": who}) == "👤 پرداخت‌کننده: Ali · @ali · شناسهٔ تلگرام 55"
+    assert payer_line({"payer": None}) == payer_line({}) == "👤 پرداخت‌کننده: ثبت نشده"
