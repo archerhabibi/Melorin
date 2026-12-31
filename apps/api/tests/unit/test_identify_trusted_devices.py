@@ -13,7 +13,7 @@ from melorin.channels.telegram import trust, web
 from melorin.core import db, ratelimit
 from melorin.core.db import utcnow
 from melorin.kernel.models.identity import Identity, RefreshToken, TelegramLoginSession, TrustedDevice, User
-from melorin.kernel.models.stores import Store
+from melorin.kernel.models.stores import Store, StoreMembership
 from melorin.kernel.models.system import AuditEvent, FeatureFlag, SecurityEvent, SystemSetting
 from melorin.modules.identity.schemas import TelegramProfile
 
@@ -34,6 +34,7 @@ def _tables():
         Identity.__table__,
         RefreshToken.__table__,
         Store.__table__,
+        StoreMembership.__table__,
         TelegramLoginSession.__table__,
         TrustedDevice.__table__,
         AuditEvent.__table__,

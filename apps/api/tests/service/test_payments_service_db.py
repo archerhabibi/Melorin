@@ -907,3 +907,72 @@ async def test_finalize_is_idempotent_for_the_ledger(gateway):
         await payments.finalize_refund(s, p.id)
         count = await s.scalar(select(func.count()).select_from(LedgerTransaction).where(LedgerTransaction.payment_id == p.id))
         assert count == 2 and await _balance(s, user, store) == 0
+
+
+async def test_purchase_intent_survives_topup_creation_and_approval_adds_resume_button(gateway):
+    async with open_session() as s:
+        store, user = await _setup(s)
+        intent = {
+            "kind": "purchase",
+            "product_id": str(uuid.uuid4()),
+            "bundle_id": str(uuid.uuid4()),
+            "selected_destination_id": str(uuid.uuid4()),
+            "account_name": "my-vpn-user",
+            "coupon_code": "WELCOME",
+        }
+        p, _ = await payments.create_intent(
+            s,
+            user=user,
+            store=store,
+            amount=5_000,
+            provider="fake_gw",
+            idempotency_key="purchase-intent-topup-1",
+            callback_base="https://shop.test",
+            purchase_intent=intent,
+        )
+        pid = p.id
+        assert (p.meta or {}).get("purchase_intent") == intent
+        assert (p.meta or {}).get("purchase_intent_expires_at")
+        await payments.mark_succeeded(s, pid, actor_id=user.id, actor_type="admin")
+        row = await s.scalar(select(Payment).where(Payment.id == pid))
+        assert row.status == "succeeded" and row.meta["purchase_intent"] == intent
+        notice = await s.scalar(select(OutboxEvent).where(OutboxEvent.topic == events.NOTIFY))
+        assert notice is not None
+        assert notice.payload["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == f"resume:{pid}"
+
+
+async def test_topup_idempotency_key_cannot_be_reused_for_another_purchase_intent(gateway):
+    async with open_session() as s:
+        store, user = await _setup(s)
+        first = {
+            "kind": "purchase",
+            "product_id": str(uuid.uuid4()),
+            "bundle_id": None,
+            "selected_destination_id": None,
+            "account_name": None,
+            "coupon_code": None,
+            "vpn_account_id": None,
+            "renewal_mode": "replace",
+        }
+        await payments.create_intent(
+            s,
+            user=user,
+            store=store,
+            amount=5_000,
+            provider="fake_gw",
+            idempotency_key="purchase-intent-topup-2",
+            callback_base="https://shop.test",
+            purchase_intent=first,
+        )
+        with pytest.raises(AppError) as exc:
+            await payments.create_intent(
+                s,
+                user=user,
+                store=store,
+                amount=5_000,
+                provider="fake_gw",
+                idempotency_key="purchase-intent-topup-2",
+                callback_base="https://shop.test",
+                purchase_intent={**first, "product_id": str(uuid.uuid4())},
+            )
+        assert exc.value.code == "IDEMPOTENCY_KEY_REUSE"

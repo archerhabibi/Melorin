@@ -25,7 +25,7 @@ from sqlalchemy import select
 from melorin.core import settings_store
 from melorin.core.db import utcnow
 from melorin.kernel.models.vpn import Panel, VpnAccount
-from melorin.modules.vpn_accounts import freshness, inquiry
+from melorin.modules.vpn_accounts import freshness, inquiry, renewal
 from melorin.modules.panel_integrations.adapters.registry import build_adapter, seed_adapter
 from melorin.modules.panel_integrations.reader import UNAVAILABLE_NOTE, PanelReader
 from melorin.modules.panel_integrations.adapters.lifecycle import close_adapter
@@ -268,10 +268,12 @@ async def strict_reading(session, account: VpnAccount) -> LiveReading | None:
 
 async def card(session, account: VpnAccount) -> VpnAccountOut:
     """One account as a card with the panel's numbers on it (what an action route returns after it changed something)."""
-    return (await overlay_page(session, [inquiry.account_out(account)], [account]))[0]
+    grace_days = await renewal.configured_grace_days(session)
+    return (await overlay_page(session, [inquiry.account_out(account, grace_days=grace_days)], [account]))[0]
 
 
 async def owner_cards(session, rows, owner_id: uuid.UUID):
     """The store owner's cards (``rows`` = ``[(account, holder)]``) with the panel's numbers on them."""
-    outs: list[VpnAccountOut] = [inquiry.owner_account_out(a, u, owner_id=owner_id) for a, u in rows]
+    grace_days = await renewal.configured_grace_days(session)
+    outs: list[VpnAccountOut] = [inquiry.owner_account_out(a, u, owner_id=owner_id, grace_days=grace_days) for a, u in rows]
     return await overlay_page(session, outs, [a for a, _ in rows])

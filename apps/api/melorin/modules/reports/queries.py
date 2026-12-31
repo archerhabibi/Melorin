@@ -22,7 +22,11 @@ async def sales_by_status(session: AsyncSession, store_id: uuid.UUID) -> list[tu
     """(status, count, total) per order status for one store, manual orders excluded."""
     rows = (
         await session.execute(
-            select(Order.status, func.count(Order.id), func.coalesce(func.sum(Order.total), 0))
+            select(
+                Order.status,
+                func.count(Order.id),
+                func.coalesce(func.sum(Order.total - Order.refunded_total), 0),
+            )
             .where(Order.store_id == store_id, not_manual(Order.kind))
             .group_by(Order.status)
             .order_by(Order.status)

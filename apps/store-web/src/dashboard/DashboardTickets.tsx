@@ -11,7 +11,7 @@ const PRIO = [
   ['normal', 'عادی'],
   ['high', 'مهم'],
 ];
-const PRIO_LABEL = { low: 'کم', normal: 'عادی', high: 'مهم', urgent: 'فوری' };
+export const PRIO_LABEL = { low: 'کم', normal: 'عادی', high: 'مهم', urgent: 'فوری' };
 const timeOnly = (d: Json) => new Date(d).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
 const dayLabel = (d: Json) => new Date(d).toLocaleDateString('fa-IR', { dateStyle: 'full' });
 export async function msgOf(r: Json, fallback: Json) {
@@ -43,7 +43,7 @@ function imageProblem(file: Json) {
 }
 
 // Step 1 of sending a picture: upload it, get its id back; the id then goes along with the message.
-async function uploadTicketImage(coreFetch: Json, path: Json, file: Json) {
+export async function uploadTicketImage(coreFetch: Json, path: Json, file: Json) {
   const form = new FormData();
   form.append('file', file);
   const r = await coreFetch(path, { method: 'POST', body: form });
@@ -52,7 +52,7 @@ async function uploadTicketImage(coreFetch: Json, path: Json, file: Json) {
 }
 
 /** Paperclip button that opens the image chooser. */
-function AttachButton({ onPick, notify, disabled }: { onPick?: Json; notify?: Json; disabled?: Json }) {
+export function AttachButton({ onPick, notify, disabled }: { onPick?: Json; notify?: Json; disabled?: Json }) {
   const input = useRef<Json>(null);
   return (
     <>
@@ -87,7 +87,7 @@ function AttachButton({ onPick, notify, disabled }: { onPick?: Json; notify?: Js
 }
 
 /** The chosen picture, shown as a removable chip next to the message box. */
-function PickedImage({ file, onClear, disabled }: { file?: Json; onClear?: Json; disabled?: Json }) {
+export function PickedImage({ file, onClear, disabled }: { file?: Json; onClear?: Json; disabled?: Json }) {
   if (!file) return null;
   return (
     <div className="flex items-center gap-2 rounded-xl bg-surface2 px-3 py-2 text-xs">
@@ -109,7 +109,7 @@ function PickedImage({ file, onClear, disabled }: { file?: Json; onClear?: Json;
 }
 
 /** A ticket picture. It needs the login token, so it is fetched and shown from a blob instead of a plain <img src>. */
-function TicketImage({ coreFetch, path }: { coreFetch?: Json; path?: Json }) {
+export function TicketImage({ coreFetch, path }: { coreFetch?: Json; path?: Json }) {
   const [src, setSrc] = useState<Json>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {

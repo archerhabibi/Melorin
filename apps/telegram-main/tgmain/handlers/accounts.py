@@ -165,10 +165,13 @@ class AccountsMixin:
         action = []
         if link:
             action.append(("📷 QR کد", f"{pre}qr:{b64(account['id'])}"))
-        if account.get("can_renew"):  # Core decides (up to 10 days after expiry); the bot never re-implements the rule
+        if account.get("can_renew"):  # Core decides using the admin-configured grace window; the bot never re-implements the rule
             action.append(("🔄 تمدید", f"{'orn' if owner else 'rnw'}:{b64(account['id'])}"))
-        if not owner and not account.get("is_test"):  # مرجوعی: Core decides (volume only, 3 days, 5 % used, 3 per day)
-            action.append(("↩️ مرجوعی اکانت", f"rtn:{b64(account['id'])}"))
+        if not owner and not account.get("is_test"):
+            if account.get("can_return"):
+                action.append(("↩️ مرجوعی اکانت", f"rtn:{b64(account['id'])}"))
+            elif account.get("return_note"):
+                lines.append(f"↩️ {esc(account['return_note'])}")
         tools = [("🛠 ابزارها", f"{'otl' if owner else 'atl'}:{b64(account['id'])}")]
         rows = ([action] if action else []) + [
             tools,
@@ -201,38 +204,93 @@ class AccountsMixin:
             await self.send(ctx.chat_id, f"🔗 <code>{esc(link)}</code>", html=True)
 
     async def cb_return(self, ctx, token):
-        """مرجوعی, step 1: show Core's verdict and the rules; only an eligible account gets the confirm button."""
+        """Step 1: show Core's live estimate and collect a reason before final confirmation."""
         acc = unb64(token)
         account = await self._find_account(ctx, acc)
         if account is None:
             return await self.screen(ctx, "این اکانت دیگر در دسترس نیست.", [[("↩︎ بازگشت", "menu:accounts")]])
         back = [("↩︎ بازگشت به اکانت", f"account:{acc}")]
-        if not account.get("can_return"):
-            return await self.screen(ctx, f"⚠️ {esc(account.get('return_note') or 'این اکانت قابل مرجوع نیست.')}", [back])
         store = await self.store_info()
+        try:
+            preview = await self.api(
+                ctx, "GET", f"/api/v1/stores/{store['id']}/vpn-accounts/{acc}/return-preview"
+            )
+        except CoreError as exc:
+            return await self.screen(ctx, f"⚠️ {esc(exc.message)}", [back])
         rules = await self.api(ctx, "GET", f"/api/v1/stores/{store['id']}/vpn-accounts/return-rules")
+        currency = preview.get("currency", "IRT")
         text = (
-            f"↩️ <b>مرجوعی اکانت {esc(account['username'])}</b>\n\n"
-            "اکانت بلافاصله غیرفعال می‌شود و مبلغ پرداختی به کیف پول همین فروشگاه برمی‌گردد. این کار قابل بازگشت نیست.\n\n"
-            f"{esc(rules.get('text', ''))}"
+            f"↩️ <b>بررسی مرجوعی اکانت {esc(account['username'])}</b>\n\n"
+            f"💰 مبلغ تقریبی برگشت: <b>{esc(fmt(preview['estimated_refund'], currency))}</b>\n"
+            f"➖ کسر بابت مصرف: {esc(fmt(preview['estimated_deduction'], currency))}\n"
+            f"📊 مصرف فعلی: {preview['usage_bytes'] / (1024 ** 3):.2f} GB از {preview['limit_bytes'] / (1024 ** 3):.2f} GB\n\n"
+            f"{esc(rules.get('text', preview.get('notice', '')))}\n\n"
+            "دلیل درخواست مرجوعی را انتخاب کنید:"
         )
-        await self.screen(ctx, text, [[("✅ بله، مرجوع کن", f"rtc:{token}")], back])
+        rows = [
+            [("🔌 وصل نشد", f"rreason:{token}:not_connecting"), ("🐢 سرعت کم", f"rreason:{token}:slow_speed")],
+            [("🛒 اشتباه خرید", f"rreason:{token}:wrong_purchase"), ("سایر", f"rreason:{token}:other")],
+            back,
+        ]
+        await self.screen(ctx, text, rows)
 
-    async def cb_return_confirm(self, ctx, token):
-        """مرجوعی, step 2: Core re-checks every rule (usage is re-read from the panel) and refunds; refusals are shown as Core words."""
+    async def cb_return_reason(self, ctx, rest):
+        token, _, reason = rest.partition(":")
+        labels = {
+            "not_connecting": "وصل نشد",
+            "slow_speed": "سرعت کم",
+            "wrong_purchase": "اشتباه خرید",
+            "other": "سایر",
+        }
+        if reason not in labels:
+            raise CoreError(400, "دلیل مرجوعی معتبر نیست.")
+        acc = unb64(token)
+        account = await self._find_account(ctx, acc)
+        if account is None:
+            return await self.screen(ctx, "این اکانت دیگر در دسترس نیست.", [[("↩︎ اکانت‌های من", "acl:-:0")]])
+        store = await self.store_info()
+        preview = await self.api(ctx, "GET", f"/api/v1/stores/{store['id']}/vpn-accounts/{acc}/return-preview")
+        currency = preview.get("currency", "IRT")
+        text = (
+            f"↩️ <b>تأیید نهایی مرجوعی {esc(account['username'])}</b>\n\n"
+            f"دلیل: {labels[reason]}\n"
+            f"مبلغ تقریبی برگشت به کیف پول: <b>{esc(fmt(preview['estimated_refund'], currency))}</b>\n"
+            f"کسر بابت مصرف: {esc(fmt(preview['estimated_deduction'], currency))}\n\n"
+            "با تأیید، اکانت ابتدا در پنل غیرفعال می‌شود و مصرف نهایی دوباره بررسی خواهد شد. اگر بررسی یا عملیات فنی ناموفق باشد، "
+            "اکانت به وضعیت قبلی بازمی‌گردد و پولی جابه‌جا نمی‌شود. ادامه می‌دهید؟"
+        )
+        await self.screen(
+            ctx, text,
+            [[("✅ تأیید و ثبت درخواست", f"rtc:{token}:{reason}")], [("↩︎ بازگشت", f"rtn:{token}")]],
+        )
+
+    async def cb_return_confirm(self, ctx, rest):
+        """Step 3: Core locks, disables, re-reads usage and runs the one-time refund saga."""
+        token, _, reason = rest.partition(":")
+        if reason not in {"not_connecting", "slow_speed", "wrong_purchase", "other"}:
+            raise CoreError(400, "دلیل مرجوعی معتبر نیست.")
         acc = unb64(token)
         store = await self.store_info()
         try:
-            res = await self.api(ctx, "POST", f"/api/v1/stores/{store['id']}/vpn-accounts/{acc}/return")
+            res = await self.api(
+                ctx,
+                "POST",
+                f"/api/v1/stores/{store['id']}/vpn-accounts/{acc}/return",
+                json={"reason": reason, "confirm": True},
+            )
         except CoreError as exc:
-            if exc.status not in (404, 409):
+            if exc.status not in (404, 409, 503):
                 raise
-            return await self.screen(ctx, f"⚠️ {esc(str(exc))}", [[("↩︎ بازگشت به لیست", "acl:-:0")]])
-        await self.screen(
-            ctx,
-            f"✅ <b>{esc(res.get('message', 'اکانت مرجوع شد.'))}</b>",
-            [[("💰 کیف پول", "menu:wallet")], [("↩︎ اکانت‌های من", "acl:-:0")]],
-        )
+            return await self.screen(ctx, f"⚠️ {esc(exc.message)}", [[("↩︎ بازگشت به لیست", "acl:-:0")]])
+        status = res.get("status")
+        amount = fmt(res.get("refund_amount", 0), res.get("currency", "IRT"))
+        deduction = fmt(res.get("deducted_amount", 0), res.get("currency", "IRT"))
+        text = f"{esc(res.get('message', 'درخواست مرجوعی ثبت شد.'))}\n\nمبلغ برگشت: <b>{esc(amount)}</b>\nکسر بابت مصرف: {esc(deduction)}"
+        if status == "pending_admin":
+            rows = [[("💰 کیف پول", "menu:wallet")], [("↩︎ اکانت‌های من", "acl:-:0")]]
+        else:
+            rows = [[("💰 کیف پول", "menu:wallet")], [("↩︎ اکانت‌های من", "acl:-:0")]]
+        await self.screen(ctx, text, rows)
 
     async def cb_renew(self, ctx, token):
         """A renewal is the account's own package at its current price: Core says whether it may be renewed and with what."""

@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -197,3 +198,60 @@ async def test_a_missing_picture_does_not_hide_the_thread(runner):
     runner.api, runner.api_file, runner.screen = api, api_file, screen
     await runner.cb_ticket(ctx(), "t1")
     assert shown and runner.photos == []
+
+
+@pytest.mark.asyncio
+async def test_a_picture_telegram_refuses_as_a_photo_is_sent_as_a_file(runner):
+    async def api(c, method, path, **kw):
+        if path == "/api/v1/tickets/t1":
+            return {"id": "t1", "number": "T-1", "subject": "مشکل", "status": "open"}
+        return [{"id": "m2", "is_staff": True, "body": "&" * 600, "attachment_id": "a2"}]
+
+    async def api_file(c, path):
+        return JPEG, "image/jpeg"
+
+    async def screen(c, text, rows=None):
+        pass
+
+    async def refused(*args, **kw):
+        raise httpx.HTTPStatusError("too tall", request=None, response=None)
+
+    documents = []
+
+    async def send_document(chat_id, data, caption, rows=None, *, filename, mime):
+        documents.append((data, caption, mime))
+
+    runner.api, runner.api_file, runner.screen = api, api_file, screen
+    runner.send_photo, runner.send_document = refused, send_document
+    await runner.cb_ticket(ctx(), "t1")
+    data, caption, mime = documents[0]
+    assert (data, mime) == (JPEG, "image/jpeg")
+    assert len(caption) <= 1024 and caption.endswith("&amp;…")  # cut between entities, never inside one
+
+    async def broken(*args, **kw):
+        raise httpx.ConnectError("down")
+
+    runner.send_document = broken
+    await runner.cb_ticket(ctx(), "t1")  # neither way works: the thread stays and the reader is told
+    assert "بارگیری نشد" in runner.sent[-1]
+
+
+@pytest.mark.asyncio
+async def test_a_thread_full_of_links_stays_inside_one_telegram_message(runner):
+    """``&``, ``<`` and ``>`` grow when escaped; the screen must neither pass 4096 characters nor lose the newest message."""
+    messages = [{"id": f"m{i}", "is_staff": True, "body": "&" * 600} for i in range(4)]
+    messages.append({"id": "m4", "is_staff": True, "body": "آخرین پیام"})
+
+    async def api(c, method, path, **kw):
+        if path == "/api/v1/tickets/t1":
+            return {"id": "t1", "number": "T-1", "subject": "مشکل", "status": "open"}
+        return messages
+
+    shown = []
+
+    async def screen(c, text, rows=None):
+        shown.append(text)
+
+    runner.api, runner.screen = api, screen
+    await runner.cb_ticket(ctx(), "t1")
+    assert len(shown[0]) <= 4000 and shown[0].endswith("آخرین پیام")

@@ -1,4 +1,4 @@
-"""/reseller in the main bot: request first, domain + bot token only after the admin approved (Telegram and Core mocked)."""
+"""/reseller in the main bot: request first, bot token only after the admin approved (Telegram and Core mocked)."""
 
 import asyncio
 import importlib.util
@@ -130,15 +130,13 @@ def test_rejected_request_shows_reason_and_allows_a_new_one(bot):
     assert "دامنه نامعتبر" in last(fake) and r.state["9"] == {"rs": "name"}
 
 
-def test_after_approval_domain_then_token_creates_store_and_deletes_token_message(bot):
+def test_after_approval_the_token_alone_creates_the_store_and_is_deleted(bot):
     r, fake, tmp = bot
     fake.apps = [app("awaiting_details")]
     say(r, "/reseller")
-    assert "تأیید شده" in last(fake) and r.state["9"] == {"rs": "domain", "rs_app": "a1"}
-    say(r, "shop.example.com")
-    assert r.state["9"]["rs"] == "token" and "توکن" in last(fake)
+    assert "تأیید شده" in last(fake) and r.state["9"] == {"rs": "token", "rs_app": "a1"}
     say(r, TOKEN, mid=4242)
-    assert fake.posts[-1] == ("/api/v1/reseller/applications/a1/details", {"domain": "shop.example.com", "bot_token": TOKEN})
+    assert fake.posts[-1] == ("/api/v1/reseller/applications/a1/details", {"bot_token": TOKEN})  # no domain is asked
     assert fake.deleted == [{"chat_id": 9, "message_id": 4242}]  # the token never stays in the chat
     assert "ساخته شد" in last(fake) and "shopbot" in last(fake) and "9" not in r.state
     # the secret is neither echoed back nor persisted by the runner
@@ -146,18 +144,14 @@ def test_after_approval_domain_then_token_creates_store_and_deletes_token_messag
     assert all(TOKEN not in p.read_text() for p in tmp.iterdir() if p.is_file())
 
 
-def test_token_errors_keep_domain_and_domain_errors_restart_at_domain(bot):
+def test_a_rejected_token_is_asked_again(bot):
     r, fake, tmp = bot
     fake.apps = [app("awaiting_details")]
     say(r, "/reseller")
-    say(r, "shop.example.com")
     fake.details_reply = (422, {"error": {"code": "BOT_TOKEN_REJECTED", "message": "تلگرام این توکن را نپذیرفت"}})
     say(r, TOKEN, mid=11)
-    assert "نپذیرفت" in last(fake) and r.state["9"]["rs"] == "token" and r.state["9"]["rs_domain"] == "shop.example.com"
+    assert "نپذیرفت" in last(fake) and r.state["9"] == {"rs": "token", "rs_app": "a1"}
     assert fake.deleted[-1]["message_id"] == 11  # deleted even though the token was rejected
-    fake.details_reply = (409, {"error": {"code": "DOMAIN_TAKEN", "message": "این دامنه قبلاً ثبت شده"}})
-    say(r, TOKEN, mid=12)
-    assert r.state["9"] == {"rs": "domain", "rs_app": "a1"} and "دامنه را دوباره" in last(fake)
     assert TOKEN not in json.dumps(fake.sent) and all(TOKEN not in p.read_text() for p in tmp.iterdir() if p.is_file())
 
 
@@ -165,7 +159,6 @@ def test_unexpected_core_error_ends_the_flow(bot):
     r, fake, _ = bot
     fake.apps = [app("awaiting_details")]
     say(r, "/reseller")
-    say(r, "shop.example.com")
     fake.details_reply = (
         409,
         {"error": {"code": "APPLICATION_NOT_AWAITING_DETAILS", "message": "این درخواست در مرحلهٔ دریافت اطلاعات نیست."}},

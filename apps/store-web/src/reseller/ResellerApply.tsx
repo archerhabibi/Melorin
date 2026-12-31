@@ -20,38 +20,25 @@ import {
   Percent,
   Award,
   ServerCog,
+  Undo2,
+  LifeBuoy,
 } from 'lucide-react';
 import { Loading, StatusBadge, fd } from '../ui.tsx';
 import { J, card, btn, ghost, inp } from './ResellerData.tsx';
-import { errOf, DOMAIN_RE, TOKEN_RE, cleanDomain } from './ResellerSettings.tsx';
+import { errOf, TOKEN_RE } from './ResellerSettings.tsx';
 import type { Json } from '../types';
 
 function DetailsForm({ onSubmit, busy }: { onSubmit?: Json; busy?: Json }) {
-  const [f, setF] = useState({ domain: '', bot_token: '' });
+  const [f, setF] = useState({ bot_token: '' });
   const [show, setShow] = useState(false);
-  const domain = cleanDomain(f.domain);
   const token = f.bot_token.trim();
-  const bad = { domain: f.domain && !DOMAIN_RE.test(domain), token: f.bot_token && !TOKEN_RE.test(token) };
+  const bad = { token: f.bot_token && !TOKEN_RE.test(token) };
   return (
     <div className="mt-4 grid gap-4">
       <p className="rounded-xl bg-accent-soft p-3 text-sm leading-7">
-        درخواست شما تأیید شد. برای ساخت فروشگاه، دامنه و توکن ربات تلگرام را بفرستید (می‌توانید همین کار را در ربات
-        تلگرام با دستور /reseller هم انجام دهید).
+        درخواست شما تأیید شد. برای ساخت فروشگاه فقط توکن ربات تلگرام را بفرستید (می‌توانید همین کار را در ربات تلگرام با
+        دستور /reseller هم انجام دهید). دامنه لازم نیست.
       </p>
-      <label className="text-xs font-bold">
-        <span className="flex items-center gap-1.5">
-          <Globe size={14} />
-          دامنهٔ فروشگاه
-        </span>
-        <input
-          dir="ltr"
-          className={`${inp} latin mt-1.5 ${bad.domain ? '!border-danger' : ''}`}
-          placeholder="shop.example.com"
-          value={f.domain}
-          onChange={(e) => setF({ ...f, domain: e.target.value })}
-          aria-invalid={!!bad.domain}
-        />
-      </label>
       <label className="text-xs font-bold">
         <span className="flex items-center gap-1.5">
           <Bot size={14} />
@@ -79,11 +66,7 @@ function DetailsForm({ onSubmit, busy }: { onSubmit?: Json; busy?: Json }) {
           </button>
         </span>
       </label>
-      <button
-        className={btn}
-        disabled={busy || !DOMAIN_RE.test(domain) || !TOKEN_RE.test(token)}
-        onClick={() => onSubmit(domain, token)}
-      >
+      <button className={btn} disabled={busy || !TOKEN_RE.test(token)} onClick={() => onSubmit(token)}>
         {busy ? 'در حال ساخت…' : 'ساخت فروشگاه'}
       </button>
     </div>
@@ -113,12 +96,14 @@ function ApplicationCard({
         <StatusBadge status={a.status} />
       </div>
       <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-        <div className="flex items-center gap-2">
-          <Globe size={16} className="text-muted" />
-          <dd dir="ltr" className="latin font-bold">
-            {a.domain || '—'}
-          </dd>
-        </div>
+        {a.domain && (
+          <div className="flex items-center gap-2">
+            <Globe size={16} className="text-muted" />
+            <dd dir="ltr" className="latin font-bold">
+              {a.domain}
+            </dd>
+          </div>
+        )}
         <div className="flex items-center gap-2">
           <Bot size={16} className="text-muted" />
           <dd dir="ltr" className="latin font-bold">
@@ -147,7 +132,7 @@ function ApplicationCard({
           </ol>
         </div>
       )}
-      {awaiting && <DetailsForm onSubmit={(domain: Json, token: Json) => onDetails(a, domain, token)} busy={busy} />}
+      {awaiting && <DetailsForm onSubmit={(token: Json) => onDetails(a, token)} busy={busy} />}
       {a.status === 'rejected' && (
         <p className="mt-4 rounded-xl bg-danger-soft p-3 text-sm leading-7">
           <b>دلیل رد:</b> {a.review_reason || '—'}
@@ -167,7 +152,6 @@ export function Apply({ coreFetch, notify, stores }: { coreFetch?: Json; notify?
   const [f, setF] = useState({
     store_name: '',
     message: '',
-    domain: '',
     bot_token: '',
     target_store_id: choices.find((s: Json) => s.kind === 'main')?.id || '',
   });
@@ -184,12 +168,10 @@ export function Apply({ coreFetch, notify, stores }: { coreFetch?: Json; notify?
     loadApps();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- T-W08: reviewed, dependency list intentionally limited (adding the flagged value risks refetch loops); verify in a browser before changing
   }, []);
-  const domain = cleanDomain(f.domain);
   const token = f.bot_token.trim();
-  const bad = { domain: f.domain && !DOMAIN_RE.test(domain), token: f.bot_token && !TOKEN_RE.test(token) };
+  const bad = { token: f.bot_token && !TOKEN_RE.test(token) };
   const reasonOk = f.message.trim().length >= 20;
-  const ready =
-    f.store_name.trim().length >= 2 && f.target_store_id && DOMAIN_RE.test(domain) && TOKEN_RE.test(token) && reasonOk;
+  const ready = f.store_name.trim().length >= 2 && f.target_store_id && TOKEN_RE.test(token) && reasonOk;
   const send = async () => {
     setBusy(true);
     setErr('');
@@ -200,13 +182,12 @@ export function Apply({ coreFetch, notify, stores }: { coreFetch?: Json; notify?
         body: JSON.stringify({
           ...f,
           store_name: f.store_name.trim(),
-          domain,
           bot_token: token,
           message: f.message.trim(),
         }),
       });
       if (r.ok) {
-        setF({ ...f, store_name: '', message: '', domain: '', bot_token: '' });
+        setF({ ...f, store_name: '', message: '', bot_token: '' });
         notify('درخواست ثبت شد؛ منتظر بررسی بمانید');
         await loadApps();
       } else setErr(await errOf(r, 'ثبت درخواست ناموفق بود'));
@@ -224,14 +205,14 @@ export function Apply({ coreFetch, notify, stores }: { coreFetch?: Json; notify?
     notify(r.ok ? 'درخواست لغو شد' : 'لغو درخواست ناموفق بود');
     r.ok && loadApps();
   };
-  const details = async (a: Json, domain: Json, token: Json) => {
+  const details = async (a: Json, token: Json) => {
     setBusy(true);
     setErr('');
     try {
       const r = await coreFetch(`/api/v1/reseller/applications/${a.id}/details`, {
         method: 'POST',
         headers: J,
-        body: JSON.stringify({ domain, bot_token: token }),
+        body: JSON.stringify({ bot_token: token }),
       });
       if (r.ok) {
         notify('فروشگاه نمایندگی ساخته شد');
@@ -266,8 +247,8 @@ export function Apply({ coreFetch, notify, stores }: { coreFetch?: Json; notify?
         <div className={card}>
           <h3 className="text-xl font-extrabold">درخواست نمایندگی</h3>
           <p className="mt-2 text-sm leading-7 text-muted">
-            فروشگاه و ربات تلگرام اختصاصی خودت را داشته باش. فقط برای فروشگاهی درخواست بده که عضو فعال آن هستی؛ برای چند
-            فروشگاه می‌توانی جداگانه درخواست بدهی.
+            فروشگاه و ربات تلگرام اختصاصی خودت را داشته باش (دامنه لازم نیست). فقط برای فروشگاهی درخواست بده که عضو فعال
+            آن هستی؛ برای چند فروشگاه می‌توانی جداگانه درخواست بدهی.
           </p>
           <div className="mt-5 grid gap-4">
             {choices.length > 1 && (
@@ -294,23 +275,6 @@ export function Apply({ coreFetch, notify, stores }: { coreFetch?: Json; notify?
                 value={f.store_name}
                 onChange={(e) => setF({ ...f, store_name: e.target.value })}
               />
-            </label>
-            <label className="text-xs font-bold">
-              <span className="flex items-center gap-1.5">
-                <Globe size={14} />
-                دامنهٔ فروشگاه
-              </span>
-              <input
-                dir="ltr"
-                className={`${inp} latin mt-1.5 ${bad.domain ? '!border-danger' : ''}`}
-                placeholder="shop.example.com"
-                value={f.domain}
-                onChange={(e) => setF({ ...f, domain: e.target.value })}
-                aria-invalid={!!bad.domain}
-              />
-              <span className={`mt-1 block text-[11px] font-normal ${bad.domain ? 'text-danger' : 'text-muted'}`}>
-                {bad.domain ? 'نام دامنه معتبر نیست.' : 'بدون http و مسیر؛ هر دامنه فقط برای یک فروشگاه ثبت می‌شود.'}
-              </span>
             </label>
             <label className="text-xs font-bold">
               <span className="flex items-center gap-1.5">
@@ -382,11 +346,13 @@ export function Apply({ coreFetch, notify, stores }: { coreFetch?: Json; notify?
 
 export const tabs = [
   ['overview', 'نمای کلی', BarChart3],
+  ['sales', 'سفارش‌ها و مرجوعی', Undo2],
   ['pricing', 'قیمت‌گذاری', Tags],
   ['coupons', 'کدهای تخفیف', Percent],
   ['referral', 'برنامهٔ معرفی', Gift],
   ['loyalty', 'باشگاه مشتریان', Award],
   ['customers', 'مشتریان', Users],
+  ['tickets', 'تیکت مشتریان', LifeBuoy],
   ['accounts', 'اکانت‌های مشتریان', Gauge],
   ['usage', 'گزارش مصرف', Activity],
   ['broadcast', 'پیام همگانی', Megaphone],

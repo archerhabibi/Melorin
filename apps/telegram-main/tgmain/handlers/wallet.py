@@ -54,12 +54,16 @@ class WalletMixin:
 
     async def create_topup(self, ctx, amount):
         store = await self.store_info()
+        state = self.state.get(str(ctx.chat_id)) or {}
+        body = {"amount": amount, "provider": "manual_card"}
+        if isinstance(state.get("purchase_intent"), dict):
+            body["purchase_intent"] = state["purchase_intent"]
         p = await self.api(
             ctx,
             "POST",
             f"/api/v1/stores/{store['id']}/wallet/topups",
             headers={"Idempotency-Key": f"{ctx.idem}-topup"},
-            json={"amount": amount, "provider": "manual_card"},
+            json=body,
         )
         ins = p.get("instructions") or {}
         lines = [f"💳 <b>درخواست شارژ {esc(fmt(p['amount'], p['currency']))} ثبت شد</b>", ""]
@@ -74,7 +78,7 @@ class WalletMixin:
             lines.append(f"🌐 پرداخت آنلاین: {esc(ins['redirect_url'])}")
         else:
             lines += ["", "📸 پس از واریز، عکس رسید را همین‌جا بفرستید."]
-            self._set_state(ctx.chat_id, {"receipt_payment": p["id"]})
+            self._merge_state(ctx.chat_id, receipt_payment=p["id"])
         await self.send(ctx.chat_id, "\n".join(lines), html=True)
 
     async def cmd_topup(self, ctx, arg):

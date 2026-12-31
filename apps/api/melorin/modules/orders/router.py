@@ -6,7 +6,8 @@ from melorin.core.deps import Session, StoreCtx
 from melorin.core.scope import StoreScope
 from melorin.modules.orders import queries, service
 from melorin.kernel.models.orders import Order
-from melorin.modules.orders.schemas import CreateOrder, OrderOut
+from melorin.modules.orders.schemas import CreateOrder, OrderOut, ReturnOut, ReturnPreviewOut, ReturnRequestIn
+from melorin.kernel.models.vpn import AccountReturn
 from melorin.modules.orders.service import account_return
 
 router = APIRouter(tags=["orders"])
@@ -28,6 +29,8 @@ def out(o: Order) -> OrderOut:
         unit_price=o.unit_price,
         discount=o.discount,
         total=o.total,
+        refunded_total=o.refunded_total,
+        net_total=max(0, o.total - o.refunded_total),
         coupon_code=o.coupon_code,
         product_snapshot=o.product_snapshot,
         vpn_account_id=o.vpn_account_id,
@@ -84,9 +87,63 @@ async def get_order(order_id: uuid.UUID, ctx: StoreCtx, session: Session):
     return out(await StoreScope.of(ctx).get(session, Order, order_id, "سفارش"))
 
 
-@router.post("/stores/{store_id}/vpn-accounts/{account_id}/return", tags=["vpn-accounts"])
-async def return_vpn_account(account_id: uuid.UUID, ctx: StoreCtx, session: Session):
-    """مرجوعی: give this account back (volume accounts only, <= 3 days, <= 5 % used, 3 per day). The money goes to the
-    caller's wallet of THIS store. Core decides; the answer for a refused return is a 409 with the reason in Persian.
-    Lives in the orders layer because the return is an order refund (the rules are in ``vpn.returns``)."""
-    return await account_return.return_account(session, StoreScope.of(ctx), account_id)
+@router.get("/stores/{store_id}/vpn-accounts/{account_id}/return-preview", response_model=ReturnPreviewOut, tags=["vpn-accounts"])
+async def return_preview(account_id: uuid.UUID, ctx: StoreCtx, session: Session):
+    """Approximate refund before reason selection and explicit confirmation."""
+    return await account_return.preview_return(session, StoreScope.of(ctx), account_id)
+
+
+@router.post("/stores/{store_id}/vpn-accounts/{account_id}/return", response_model=ReturnOut, tags=["vpn-accounts"])
+async def return_vpn_account(account_id: uuid.UUID, body: ReturnRequestIn, ctx: StoreCtx, session: Session):
+    """Run the Core customer-return saga; the customer never triggers panel or wallet operations directly."""
+    row = await account_return.request_return(session, StoreScope.of(ctx), account_id, reason=body.reason, confirm=body.confirm)
+    order = await session.get(Order, row.order_id)
+    messages = {
+        "pending_admin": "درخواست شما در انتظار بررسی فروشگاه است؛ اکانت تا پایان بررسی غیرفعال می‌ماند.",
+        "refunding": "مبلغ به کیف پول برگشت داده شده و حذف نهایی اکانت در حال تکمیل است.",
+        "refunded": "مرجوعی اکانت تکمیل شده است.",
+        "failed": "مرجوعی انجام نشد و وضعیت قبلی اکانت بازیابی شد.",
+        "restore_failed": "بازیابی اکانت در حال پیگیری است؛ مبلغی جابه‌جا نشده است.",
+        "rejected": "درخواست مرجوعی رد شد و وضعیت قبلی اکانت بازیابی شد.",
+        "disabling": "درخواست در حال بررسی و غیرفعال‌سازی امن اکانت است.",
+    }
+    return ReturnOut(
+        id=row.id,
+        order_id=row.order_id,
+        status=row.status,
+        reason=row.reason,
+        refund_amount=int(row.amount or 0),
+        deducted_amount=int(row.deducted_amount or 0),
+        currency=order.currency if order else "IRT",
+        requested_at=row.requested_at,
+        completed_at=row.completed_at,
+        message=messages.get(row.status, "درخواست مرجوعی ثبت شد."),
+    )
+
+
+@router.get("/stores/{store_id}/account-returns/{return_id}", response_model=ReturnOut, tags=["vpn-accounts"])
+async def get_return(return_id: uuid.UUID, ctx: StoreCtx, session: Session):
+    """A customer can inspect only their own return in the current store."""
+    row = await StoreScope.of(ctx).get(session, AccountReturn, return_id, "درخواست مرجوعی")
+    order = await session.get(Order, row.order_id)
+    messages = {
+        "pending_admin": "درخواست شما در انتظار بررسی فروشگاه است.",
+        "refunding": "مبلغ برگشت داده شده و حذف اکانت در حال تکمیل است.",
+        "refunded": "مرجوعی تکمیل شد.",
+        "failed": "مرجوعی انجام نشد و اکانت به وضعیت قبلی برگشت.",
+        "restore_failed": "بازیابی وضعیت قبلی اکانت در حال پیگیری است.",
+        "rejected": "درخواست رد شد و وضعیت قبلی اکانت بازیابی شد.",
+        "disabling": "در حال بررسی نهایی درخواست هستیم.",
+    }
+    return ReturnOut(
+        id=row.id,
+        order_id=row.order_id,
+        status=row.status,
+        reason=row.reason,
+        refund_amount=int(row.amount or 0),
+        deducted_amount=int(row.deducted_amount or 0),
+        currency=order.currency if order else "IRT",
+        requested_at=row.requested_at,
+        completed_at=row.completed_at,
+        message=messages.get(row.status, "درخواست مرجوعی ثبت شد."),
+    )

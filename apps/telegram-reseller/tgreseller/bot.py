@@ -19,16 +19,21 @@ for _p in (_here, _here.parent / "telegram-main"):
 from tgmain import core as _module  # noqa: E402
 from tgmain.logsafe import TOKEN_RE, RedactTokens  # noqa: E402,F401
 
+from tgreseller.sales import OwnerSalesMixin  # noqa: E402
+from tgreseller.settings import SETTINGS_ROWS, OwnerSettingsMixin  # noqa: E402
+from tgreseller.tickets import TICKETS_BUTTON, OwnerTicketsMixin  # noqa: E402
+
 money, keyboard, esc = _module.money, _module.keyboard, _module.esc
 
 log = logging.getLogger("melorin.telegram.reseller")
 
 OWNER_BUTTON = "🏪 مدیریت فروشگاه"
-OWNER_HELP = "\n\nبخش نماینده:\n/manage مدیریت فروشگاه\n/report گزارش فروش\n/customers مشتریان\n/payments پرداخت‌های در انتظار تأیید\n/prices قیمت فروش محصولات\n/usage گزارش مصرف مشتریان\n/myreferral برنامه‌ی رفرال و کمیسیون فروشگاه"
+OWNER_HELP = "\n\nبخش نماینده:\n/manage مدیریت فروشگاه (کارت، متن‌ها، کیف پول مشتری، پیام همگانی)\n/report گزارش فروش\n/customers مشتریان\n/inbox تیکت‌های مشتریان\n/payments پرداخت‌های در انتظار تأیید\n/returns درخواست‌های مرجوعی\n/refunds استرداد سفارش\n/prices قیمت فروش محصولات\n/usage گزارش مصرف مشتریان\n/myreferral برنامه‌ی رفرال و کمیسیون فروشگاه"
 CUSTOMER_COMMANDS = [(c, d) for c, d in _module.BOT_COMMANDS if c != "reseller"]
-OWNER_COMMANDS = [("manage", OWNER_BUTTON), ("report", "📊 گزارش فروش"), ("customers", "👥 مشتریان"), ("payments", "💳 پرداخت‌های در انتظار"), ("prices", "💲 قیمت فروش"), ("allaccounts", "🗂 اکانت‌های من و مشتریان"), ("usage", "📈 گزارش مصرف"), ("myreferral", "🎁 رفرال و کمیسیون فروشگاه")]
+OWNER_COMMANDS = [("manage", OWNER_BUTTON), ("report", "📊 گزارش فروش"), ("customers", "👥 مشتریان"), ("inbox", TICKETS_BUTTON), ("payments", "💳 پرداخت‌های در انتظار"), ("returns", "↩️ مرجوعی‌ها"), ("refunds", "🧾 استرداد سفارش"), ("prices", "💲 قیمت فروش"), ("allaccounts", "🗂 اکانت‌های من و مشتریان"), ("usage", "📈 گزارش مصرف"), ("myreferral", "🎁 رفرال و کمیسیون فروشگاه")]
 DEBT_LABEL = {"ok": "🟢 عادی", "near": "🟠 نزدیک به سقف بدهی", "reached": "🔴 به سقف بدهی رسیده"}
-OWNER_CACHE_SECONDS = 600
+OWNER_CACHE_SECONDS = 60  # also how long the button may linger after the platform switches bot management off
+MANAGEMENT_OFF = "RESELLER_BOT_MANAGEMENT_OFF"  # Core's answer to the owner while the platform switch is off
 STORE_CACHE_SECONDS = 60  # welcome / support texts edited by the admin or the owner apply within a minute, no restart
 
 
@@ -99,7 +104,15 @@ class BotRevoked(Exception):
     """Telegram answered 401: the token was revoked or regenerated. Not retried; the admin must supply a new one."""
 
 
-class ResellerTelegramRunner(_module.TelegramRunner):
+def payer_line(p: dict) -> str:
+    """Who paid, as stored on the paying account; the owner decides on the receipt with this in front of him."""
+    who = p.get("payer") or {}
+    username, tg_id = who.get("telegram_username"), who.get("telegram_id")
+    parts = [who.get("name"), username and f"@{username}", tg_id and f"شناسهٔ تلگرام {tg_id}", who.get("email")]
+    return "👤 پرداخت‌کننده: " + (" · ".join(x for x in parts if x) or "ثبت نشده")
+
+
+class ResellerTelegramRunner(OwnerTicketsMixin, OwnerSalesMixin, OwnerSettingsMixin, _module.TelegramRunner):
     channel = "reseller"
     secret_env = "MELORIN_RESELLER_BOT_SECRET"
 
@@ -111,7 +124,8 @@ class ResellerTelegramRunner(_module.TelegramRunner):
         self.health, self.health_detail = "connecting", None  # what the supervisor reports to Core
         self._store_at = 0.0
         self._owners: dict[str, tuple[bool, float]] = {}
-        self.commands.update({"/manage": self.cmd_manage, "/report": self.cmd_report, "/customers": self.cmd_customers, "/payments": self.cmd_payments, "/prices": self.cmd_prices, "/allaccounts": self.cmd_owner_accounts, "/myreferral": self.cmd_owner_referral, "/usage": self.cmd_owner_usage})
+        self._management_off: dict[str, str] = {}  # owner chats refused by the platform switch -> Core's explanation
+        self.commands.update({"/manage": self.cmd_manage, "/report": self.cmd_report, "/customers": self.cmd_customers, "/payments": self.cmd_payments, "/prices": self.cmd_prices, "/allaccounts": self.cmd_owner_accounts, "/myreferral": self.cmd_owner_referral, "/usage": self.cmd_owner_usage, "/returns": self.cmd_owner_returns, "/refunds": self.cmd_owner_orders})
         # the store owner's account inquiry (every account sold in THIS store); Core answers 403 for anyone else
         self.callbacks.update({"oacl": self.cb_owner_acc_list, "oacs": self.cb_owner_acc_search, "oacq": self.cb_owner_acc_clear,
                                "oaccount": self.cb_owner_account, "oqr": self.cb_owner_qr,
@@ -121,7 +135,11 @@ class ResellerTelegramRunner(_module.TelegramRunner):
                                "odr": self.cb_tool_devices_ask_o, "odrc": self.cb_tool_devices_o,
                                "osp": self.cb_tool_suspend_ask, "ospc": self.cb_tool_suspend, "ors": self.cb_tool_resume})
         self.commands.pop("/reseller", None)  # reseller bots have no sub-resellers
-        self.callbacks.update({"rv": self.cb_review, "prc": self.cb_price_pick, "prs": self.cb_price_scope, "mg": self.cb_manage})
+        self.callbacks.update({"rv": self.cb_review, "prc": self.cb_price_pick, "prs": self.cb_price_scope, "mg": self.cb_manage, "own": self.cb_own})
+        self.commands["/inbox"] = self.cmd_inbox
+        self.callbacks.update({"ctl": self.cb_desk_list, "ctv": self.cb_desk_view, "ctr": self.cb_desk_reply,
+                               "ctc": self.cb_desk_close, "ctcy": self.cb_desk_close_confirm})
+        self.callbacks.update({"rt": self.cb_return_decide, "rf": self.cb_refund_ask, "rfy": self.cb_refund_do})
 
     # ---------- connection health ----------
     def _fail(self, status: int | None, exc: Exception) -> None:
@@ -180,7 +198,11 @@ class ResellerTelegramRunner(_module.TelegramRunner):
         except _module.CoreError as exc:
             if exc.status not in (401, 403, 404):
                 raise
+            if exc.code == MANAGEMENT_OFF:  # not cached: switching it on is seen at the next message
+                await self._management_switched_off(ctx, exc.message)
+                return False
             owner = False
+        self._management_off.pop(key, None)
         self._owners[key] = (owner, time.monotonic())
         if owner:  # the owner's Menu button also lists the management commands
             try:
@@ -189,6 +211,25 @@ class ResellerTelegramRunner(_module.TelegramRunner):
             except (httpx.HTTPError, RuntimeError, BotRevoked):
                 log.warning("owner command menu could not be set", exc_info=True)
         return owner
+
+    async def _management_switched_off(self, ctx, message: str) -> None:
+        key = str(ctx.chat_id)
+        self._owners.pop(key, None)
+        first = key not in self._management_off
+        self._management_off[key] = message
+        if not first:
+            return
+        try:  # an earlier run may have added the management commands to this chat's Menu button
+            await self.tg("deleteMyCommands", {"scope": {"type": "chat", "chat_id": ctx.chat_id}})
+        except (httpx.HTTPError, RuntimeError, BotRevoked):
+            log.warning("owner command menu could not be removed", exc_info=True)
+
+    async def refuse_owner(self, ctx, otherwise: str) -> None:
+        """Why this chat gets no management screen. The owner of a switched-off bot also gets the keyboard without the button."""
+        off = self._management_off.get(str(ctx.chat_id))
+        if off:
+            return await self.send(ctx.chat_id, f"⚠️ {off}", self.main_menu_rows(ctx.chat_id), reply=True)
+        await self.send(ctx.chat_id, otherwise)
 
     def main_menu_rows(self, chat_id) -> list:
         rows = [list(r) for r in _module.MAIN_MENU[:-1]]  # the last row asks for a reseller bot: not offered here
@@ -205,31 +246,52 @@ class ResellerTelegramRunner(_module.TelegramRunner):
             log.warning("bot menu setup failed", exc_info=True)
 
     # ---------- customer-facing texts ----------
+    @staticmethod
+    def default_welcome(store: dict) -> str:
+        """Without a welcome text of its own the bot introduces the store as its website's home page does (headline, introduction)."""
+        settings = store.get("branding") or {}
+        about = "\n".join(x for x in (settings.get("headline"), settings.get("intro")) if x)
+        hello = f"به {store.get('name', 'فروشگاه')} خوش آمدید 👋"
+        start = "از منوی زیر شروع کنید."
+        return f"{hello}\n\n{about}\n\n{start}" if about else f"{hello}\n{start}"
+
     async def cmd_start(self, ctx, arg):
         if arg.startswith(("link_", "wl_")):
             return await super().cmd_start(ctx, arg)
         store = await self.store_info()
         await self.is_owner(ctx)
-        welcome = await self.text_of("welcome") or f"به {store.get('name', 'فروشگاه')} خوش آمدید 👋\nاز منوی زیر شروع کنید."
-        await self.send_welcome(ctx.chat_id, welcome)
-        await self.cmd_home(ctx, "")
+        welcome = await self.text_of("welcome") or self.default_welcome(store)
+        # One message, as in the main bot (§9): the wallet and account summary is part of the welcome.
+        await self.send_welcome(ctx.chat_id, welcome + await self.welcome_summary(ctx, store))
 
     async def cmd_help(self, ctx, arg):
         await self.send(ctx.chat_id, _module.HELP.replace("\n/reseller درخواست نمایندگی", "") + (OWNER_HELP if await self.is_owner(ctx) else ""), _module.MENU)
 
     async def cmd_rules(self, ctx, arg):
-        await self.send(ctx.chat_id, "📜 " + (await self.text_of("rules") or "قوانین خرید:\n\n۱. پس از خرید امکان بازگشت وجه وجود ندارد مگر در صورت خرابی سرویس.\n۲. اکانت‌ها فقط برای استفاده‌ی شخصی هستند.\n۳. برای هرگونه مشکل با پشتیبانی در تماس باشید."))
+        own = await self.text_of("rules")
+        await self.send(ctx.chat_id, f"📜 {own}" if own else await self.default_rules(ctx))
 
     async def cmd_support(self, ctx, arg):
         self._set_state(ctx.chat_id, {"new_ticket_subject": "پشتیبانی تلگرام"})
         extra = await self.text_of("support")
-        await self.send(ctx.chat_id, (f"{extra}\n\n" if extra else "") + "🎧 پیام خود را برای پشتیبانی بنویسید:")
+        # the same public settings the store's website shows in its footer
+        settings = (await self.store_info()).get("branding") or {}
+        contact, link = settings.get("contact"), settings.get("support_url")
+        intro = [x for x in (extra, f"📞 راه تماس: {contact}" if contact else None) if x]
+        prompt = "🎧 پیام خود را برای پشتیبانی بنویسید:"
+        try:
+            await self.send(ctx.chat_id, "\n\n".join([*intro, prompt]), [[("🔗 ارتباط با پشتیبانی", link)]] if link else None)
+        except httpx.HTTPStatusError as exc:
+            if not link or exc.response.status_code != 400:
+                raise
+            # Telegram does not accept every address as a button: the customer still gets it, as text
+            await self.send(ctx.chat_id, "\n\n".join([*intro, f"🔗 {link}", prompt]))
 
     # ---------- owner management ----------
     async def cmd_manage(self, ctx, arg):
         s = await self.store_info()
         if not await self.is_owner(ctx):
-            return await self.send(ctx.chat_id, "این بخش فقط برای مالک فروشگاه است.")
+            return await self.refuse_owner(ctx, "این بخش فقط برای مالک فروشگاه است.")
         p = await self.api(ctx, "GET", f"/api/v1/stores/{s['id']}/reseller/profile")
         w = p.get("main_wallet") or {}
         lines = [f"🏪 <b>{esc(p.get('store_name') or s.get('name'))}</b>",
@@ -237,19 +299,36 @@ class ResellerTelegramRunner(_module.TelegramRunner):
                  f"📉 سقف بدهی: {esc(money(p.get('debt_limit')))} · وضعیت: {DEBT_LABEL.get(str(w.get('debt_state')), '—')}"]
         if not p.get("sales_enabled"):
             lines.append("⛔ فروش فروشگاه شما توسط مدیریت متوقف شده است.")
+        lines.append("💡 اعتبار نمایندگی را از ربات اصلی، بخش کیف پول، شارژ کنید.")
+        try:
+            destinations = await self.api(ctx, "GET", f"/api/v1/stores/{s['id']}/reseller/payment-config")
+            if not any(d.get("is_enabled") for d in destinations):
+                lines.append("⚠️ هنوز راه دریافت وجه روشن نیست؛ «💳 کارت دریافت وجه» را بزنید.")
+        except _module.CoreError:
+            pass
         try:
             pending = [x for x in await self.api(ctx, "GET", f"/api/v1/stores/{s['id']}/reseller/payments") if x["status"] not in ("succeeded", "failed") and x.get("has_receipt")]
         except _module.CoreError:
             pending = []
         pay_label = f"💳 پرداخت‌های در انتظار ({len(pending)})" if pending else "💳 پرداخت‌ها"
-        rows = [[("📊 گزارش فروش", "mg:report"), ("👥 مشتریان", "mg:customers")], [("🗂 اکانت‌های مشتریان", "mg:accounts")], [(pay_label, "mg:payments"), ("💲 قیمت فروش", "mg:prices")], [("📈 گزارش مصرف", "mg:usage"), ("🎁 رفرال و کمیسیون", "mg:referral")]]
+        try:
+            waiting = await self.api(ctx, "GET", f"/api/v1/stores/{s['id']}/reseller/account-returns?status=pending_admin")
+        except _module.CoreError:
+            waiting = []
+        return_label = f"↩️ مرجوعی‌های منتظر ({len(waiting)})" if waiting else "↩️ مرجوعی‌ها"
+        try:
+            open_tickets = (await self.api(ctx, "GET", f"/api/v1/stores/{s['id']}/reseller/tickets?status=open&limit=1"))["total"]
+        except _module.CoreError:
+            open_tickets = 0
+        ticket_label = f"{TICKETS_BUTTON} ({open_tickets} باز)" if open_tickets else TICKETS_BUTTON
+        rows = [[("📊 گزارش فروش", "mg:report"), ("👥 مشتریان", "mg:customers")], [("🗂 اکانت‌های مشتریان", "mg:accounts")], [(ticket_label, "ctl:open:0")], [(pay_label, "mg:payments"), ("💲 قیمت فروش", "mg:prices")], [(return_label, "mg:returns"), ("🧾 استرداد سفارش", "mg:sales")], [("📈 گزارش مصرف", "mg:usage"), ("🎁 رفرال و کمیسیون", "mg:referral")]] + SETTINGS_ROWS
         site = await self.account_url(ctx)
         if site:
             rows.append([("🌐 ورود به فروشگاه در وب", site)])
         await self.screen(ctx, "\n".join(lines), rows)
 
     async def cb_manage(self, ctx, which):
-        fn = {"report": self.cmd_report, "customers": self.cmd_customers, "accounts": self.cmd_owner_accounts, "payments": self.cmd_payments, "prices": self.cmd_prices, "referral": self.cmd_owner_referral, "usage": self.cmd_owner_usage}.get(which)
+        fn = {"report": self.cmd_report, "customers": self.cmd_customers, "accounts": self.cmd_owner_accounts, "payments": self.cmd_payments, "prices": self.cmd_prices, "referral": self.cmd_owner_referral, "usage": self.cmd_owner_usage, "returns": self.cmd_owner_returns, "sales": self.cmd_owner_orders}.get(which)
         if fn is None:
             return await self.send(ctx.chat_id, "گزینه نامعتبر است.")
         await fn(ctx, "")
@@ -257,7 +336,7 @@ class ResellerTelegramRunner(_module.TelegramRunner):
     async def cmd_owner_referral(self, ctx, arg):
         s = await self.store_info()
         if not await self.is_owner(ctx):
-            return await self.send(ctx.chat_id, "این بخش فقط برای مالک فروشگاه است.")
+            return await self.refuse_owner(ctx, "این بخش فقط برای مالک فروشگاه است.")
         rules = await self.api(ctx, "GET", f"/api/v1/stores/{s['id']}/referral-rules")
         summary = await self.api(ctx, "GET", f"/api/v1/stores/{s['id']}/referrals/summary")
         text = owner_referral_text(rules, summary, s.get("currency"))
@@ -289,13 +368,40 @@ class ResellerTelegramRunner(_module.TelegramRunner):
 
     async def cmd_payments(self, ctx, arg):
         s = await self.store_info()
-        ps = await self.api(ctx, "GET", f"/api/v1/stores/{s['id']}/reseller/payments")
+        base = f"/api/v1/stores/{s['id']}/reseller"
+        ps = await self.api(ctx, "GET", f"{base}/payments")
         todo = [p for p in ps if p["status"] not in ("succeeded", "failed") and p.get("has_receipt")][:10]
-        if not todo:
+        try:  # credits given while nobody looked: still the owner's decision (confirm or take back)
+            queue = await self.api(ctx, "GET", f"{base}/receipt-review")
+            provisional = [{**x, "id": x["payment_id"], "provisional": True} for x in (queue.get("provisional") or [])][:10]
+        except _module.CoreError:
+            provisional = []
+        if not todo and not provisional:
             return await self.send(ctx.chat_id, "پرداخت در انتظار تأییدی نیست.")
-        for p in todo:
-            await self.send(ctx.chat_id, f"پرداخت {money(p['amount'])} {p['currency']} · {p['provider']}",
-                            [[("✅ تأیید", f"rv:{p['id']}:1"), ("❌ رد", f"rv:{p['id']}:0")]])
+        for p in todo + provisional:
+            await self._send_payment(ctx, base, p)
+
+    async def _send_payment(self, ctx, base: str, p: dict) -> None:
+        """The receipt picture with the decision buttons under it. Without the picture there is no approve button."""
+        pid, temp = p["id"], p.get("provisional")
+        caption = esc(f"پرداخت {money(p['amount'])} {p.get('currency') or ''}".strip() + "\n" + payer_line(p))
+        if temp:
+            caption += "\n⏳ اعتبار موقت داده شده است؛ تأیید نهایی کنید یا پس بگیرید."
+        reject = ("↩️ لغو اعتبار" if temp else "❌ رد", f"rv:{pid}:0")
+        rows = [[("✅ تأیید نهایی" if temp else "✅ تأیید", f"rv:{pid}:1"), reject]]
+        try:
+            data, ctype = await self.api_file(ctx, f"{base}/payments/{pid}/receipt")
+            name = "receipt" + {"application/pdf": ".pdf", "image/png": ".png", "image/webp": ".webp"}.get(ctype, ".jpg")
+            if ctype.startswith("image/"):
+                try:
+                    return await self.send_photo(ctx.chat_id, data, caption, rows, filename=name, mime=ctype)
+                except httpx.HTTPStatusError:  # too tall or too large for a photo: Telegram still takes it as a file
+                    pass
+            await self.send_document(ctx.chat_id, data, caption, rows, filename=name, mime=ctype)
+        except (_module.CoreError, httpx.HTTPError):
+            log.warning("receipt picture could not be shown to the store owner", exc_info=True)
+            await self.send(ctx.chat_id, caption + "\n⚠️ تصویر رسید بارگیری نشد. بدون دیدن رسید تأیید نکنید.",
+                            [[("🔄 تلاش دوباره", "mg:payments"), reject]], html=True)
 
     # ---- retail prices: the reseller sets them for THIS store only; the core enforces the cost floor ----
     async def cmd_prices(self, ctx, arg):
@@ -352,7 +458,7 @@ class ResellerTelegramRunner(_module.TelegramRunner):
     async def _owner_only(self, ctx) -> bool:
         if await self.is_owner(ctx):
             return True
-        await self.send(ctx.chat_id, "شما به این بخش دسترسی ندارید.")
+        await self.refuse_owner(ctx, "شما به این بخش دسترسی ندارید.")
         return False
 
     async def cmd_owner_accounts(self, ctx, arg):

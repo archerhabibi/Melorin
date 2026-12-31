@@ -99,6 +99,7 @@ function mockFetch(extra = {}) {
     const path = String(url).replace(/^https?:\/\/[^/]+/, '');
     calls.push([o.method || 'GET', path, o.body]);
     if (extra[path.split('?')[0]]) return extra[path.split('?')[0]](path, o);
+    if (/^\/api\/v1\/admin\/users\/[^/]+\/wallet$/.test(path)) return json({ balance: 125000, currency: 'IRT' });
     if (path.startsWith('/api/v1/admin/users')) return json(USERS);
     if (path.startsWith('/api/v1/admin/stores')) return json(STORES);
     if (path.startsWith('/api/v1/admin/orders') && (o.method || 'GET') === 'GET') return json(ORDERS);
@@ -259,6 +260,55 @@ describe('users screen', () => {
     await userEvent.click(screen.getByText('sara@example.com'));
     const dlg = await screen.findByRole('dialog');
     expect(within(dlg).getByText('نماینده الف')).toBeInTheDocument();
+    expect(within(dlg).getByText('کیف پول فروشگاه اصلی')).toBeInTheDocument();
+    expect(within(dlg).getByText('موجودی فعلی')).toBeInTheDocument();
+  });
+
+  const openWallet = async (extra) => {
+    const calls = mockFetch(extra);
+    render(
+      <>
+        <UsersView api={api} canAdjust />
+        <DialogHost />
+      </>,
+    );
+    await userEvent.click(await screen.findByText('علی رضایی'));
+    await screen.findByText('موجودی فعلی');
+    return calls;
+  };
+
+  it('blocks a debit larger than the balance', async () => {
+    await openWallet();
+    await userEvent.click(screen.getByRole('radio', { name: 'کسر' }));
+    await userEvent.type(screen.getByLabelText(/^مبلغ/), '200000');
+    await userEvent.type(screen.getByLabelText(/^دلیل/), 'اصلاح خطا');
+    expect(screen.getByText('مبلغ کسر از موجودی بیشتر است.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'کسر موجودی' })).toBeDisabled();
+  });
+
+  it('reuses the idempotency key when the same adjustment is sent again', async () => {
+    let posts = 0;
+    const path = '/api/v1/admin/users/u1/wallet';
+    const calls = await openWallet({
+      [path]: async (_p, o) => {
+        if (o.method !== 'POST') return json({ balance: 125000, currency: 'IRT' });
+        posts += 1;
+        if (posts === 1) throw new TypeError('network');
+        return json({ balance: 126000, currency: 'IRT', created: false });
+      },
+    });
+    await userEvent.type(screen.getByLabelText(/^مبلغ/), '1000');
+    await userEvent.type(screen.getByLabelText(/^دلیل/), 'هدیه');
+    for (let i = 0; i < 2; i += 1) {
+      await userEvent.click(screen.getByRole('button', { name: 'شارژ کیف پول' }));
+      const confirm = await screen.findByRole('dialog', { name: 'تأیید عملیات مالی' });
+      await userEvent.click(within(confirm).getByRole('button', { name: 'شارژ کیف پول' }));
+      if (i === 0) await screen.findByRole('alert');
+    }
+    const bodies = calls.filter((c) => c[0] === 'POST').map((c) => JSON.parse(c[2]));
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toEqual(bodies[0]);
+    expect(bodies[0]).toMatchObject({ amount: 1000, reason: 'هدیه', reference: null });
   });
 });
 

@@ -96,6 +96,7 @@ class TelegramRunner(
             "loy": self.cb_loyalty,
             "plan": self.cb_plan,
             "buy": self.cb_buy,
+            "resume": self.cb_resume_purchase,
             "ticket": self.cb_ticket,
             "reply": self.cb_reply,
             "readall": self.cb_readall,
@@ -114,6 +115,7 @@ class TelegramRunner(
             "an": self.cb_autoname,
             "rtn": self.cb_return,
             "rtc": self.cb_return_confirm,
+            "rreason": self.cb_return_reason,
             "rnw": self.cb_renew,
             "rnq": self.cb_renew_quote,
             "rnb": self.cb_renew_buy,
@@ -278,7 +280,7 @@ class TelegramRunner(
             files={"file": ("receipt", dl.content, ctype)},
             data={"file_unique_id": unique_id} if unique_id else None,  # lets Core spot the same picture re-sent from another chat
         )
-        self._set_state(ctx.chat_id, None)
+        self._merge_state(ctx.chat_id, receipt_payment=None)
         await self.send(ctx.chat_id, "رسید دریافت شد ✅ پس از تأیید، کیف پول شما شارژ می‌شود.")
 
     # ---------- commands ----------
@@ -291,8 +293,25 @@ class TelegramRunner(
         welcome = f"به {store_display_name(store)} خوش آمدید 👋\nاز منوی زیر شروع کنید."
         if ctx.pair.get("admin_account"):  # recognition only: an admin is an ordinary customer here
             welcome += f"\n\n{ADMIN_ACCOUNT_NOTE}"
-        await self.send_welcome(ctx.chat_id, welcome)
-        await self.cmd_home(ctx, "")
+        # The welcome itself is the dashboard entry point: one Telegram message
+        # keeps the persistent reply keyboard attached and avoids a duplicate /start screen.
+        await self.send_welcome(ctx.chat_id, welcome + await self.welcome_summary(ctx, store))
+
+    async def welcome_summary(self, ctx, store: dict) -> str:
+        """Greeting, wallet balance and account count for the one /start message; empty when Core cannot answer."""
+        try:
+            wallet = await self.api(ctx, "GET", f"/api/v1/stores/{store['id']}/wallet")
+            accounts = await self.api(ctx, "GET", f"/api/v1/stores/{store['id']}/vpn-accounts")
+        except (CoreError, httpx.HTTPError):
+            return ""  # /start stays available when Core or the network is temporarily unavailable
+        active = sum(1 for account in accounts if account.get("status") == "active")
+        name = ctx.user.get("first_name") or "دوست عزیز"
+        # Plain text only: send_welcome escapes it for the picture caption, and its text fallback sends no parse_mode.
+        return (
+            f"\n\nسلام {name} 👋"
+            f"\n\n💰 موجودی کیف پول: {fmt(wallet['balance'], wallet['currency'])}"
+            f"\n🔑 اکانت‌های فعال: {active} از {len(accounts)}"
+        )
 
     async def cmd_home(self, ctx, arg):
         """Dashboard card: wallet balance + account count + quick actions (skipped silently on any Core error)."""
@@ -324,9 +343,18 @@ class TelegramRunner(
         return None
 
     async def cmd_rules(self, ctx, arg):
-        await self.send(
-            ctx.chat_id,
-            "📜 قوانین خرید:\n\n۱. پس از خرید امکان بازگشت وجه وجود ندارد مگر در صورت خرابی سرویس.\n۲. اکانت‌ها فقط برای استفاده‌ی شخصی هستند.\n۳. برای هرگونه مشکل با پشتیبانی در تماس باشید.",
+        await self.send(ctx.chat_id, await self.default_rules(ctx))
+
+    async def default_rules(self, ctx) -> str:
+        """Rules shown when a store has no text of its own. The return terms come from Core, so they follow the admin's settings."""
+        try:
+            store = await self.store_info()
+            terms = (await self.api(ctx, "GET", f"/api/v1/stores/{store['id']}/vpn-accounts/return-rules"))["text"]
+        except (CoreError, httpx.HTTPError):
+            terms = "شرایط مرجوعی هر اکانت را از بخش «اکانت‌های من» ببینید."
+        return (
+            f"📜 قوانین خرید:\n\n۱. {terms}\n۲. خارج از شرایط مرجوعی، بازگشت وجه فقط در صورت خرابی سرویس ممکن است."
+            "\n۳. اکانت‌ها فقط برای استفاده‌ی شخصی هستند.\n۴. برای هرگونه مشکل با پشتیبانی در تماس باشید."
         )
 
     async def cmd_support(self, ctx, arg):

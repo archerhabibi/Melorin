@@ -11,7 +11,7 @@ from melorin.domain.order_state import OrderStatus
 from melorin.kernel.models.identity import IdentityLinkReview
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.payments import Payment
-from melorin.kernel.models.stores import ResellerApplication
+from melorin.kernel.models.stores import ResellerApplication, Store
 from melorin.modules.tickets import queries as ticket_queries
 from melorin.kernel.models.vpn import BulkOperation, PanelEvent, PanelOrphan, ReconciliationIssue
 
@@ -44,7 +44,9 @@ async def attention(session: AsyncSession) -> dict:
         "panel_orphans": await _count(session, PanelOrphan.id, PanelOrphan.status == "open"),
         "failed_panel_events": await _count(session, PanelEvent.id, PanelEvent.status == "failed"),
         "failed_bulk_operations": await _count(session, BulkOperation.id, BulkOperation.status.in_(("failed", "partial"))),
-        "receipt_reviews": await _count(session, Payment.id, Payment.status == "awaiting_review"),
+        "receipt_reviews": await _count(  # the Main Store's only: a reseller's receipts wait for that reseller
+            session, Payment.id, Payment.status == "awaiting_review", Payment.store_id.in_(select(Store.id).where(Store.kind == "main"))
+        ),
         "refunds_pending": await _count(session, Order.id, Order.status == OrderStatus.REFUND_PENDING.value),
         "identity_conflicts": await _count(session, IdentityLinkReview.id, IdentityLinkReview.status == "open"),
         "reseller_applications": await _count(

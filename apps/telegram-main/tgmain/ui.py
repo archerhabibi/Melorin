@@ -57,12 +57,6 @@ def join_rows(channels) -> list:
 
 
 # Core error codes of the reseller details step that mean "send the domain again" / "send the token again".
-RESELLER_DOMAIN_ERRORS = {
-    "INVALID_DOMAIN",
-    "DOMAIN_RESERVED",
-    "DOMAIN_TAKEN",
-    "IDENTITY_TAKEN",
-}
 
 RESELLER_TOKEN_ERRORS = {
     "INVALID_BOT_TOKEN",
@@ -167,6 +161,14 @@ PRIORITY_LABEL = {"low": "کم", "normal": "عادی", "high": "🟠 مهم", "u
 
 def esc(v) -> str:
     return html.escape(str(v if v is not None else ""), quote=False)
+
+
+def clip(text: str, limit: int) -> str:
+    """Escaped text of at most ``limit`` characters. The raw text is cut, so an entity is never split."""
+    cut = text[:limit]
+    while len(esc(cut)) > limit:
+        cut = cut[: len(cut) - max(1, (len(esc(cut)) - limit) // 6)]
+    return esc(cut) + ("…" if len(cut) < len(text) else "")
 
 
 def money(n) -> str:
@@ -343,8 +345,8 @@ def strip_styling(markup):
 
 
 def _button(text, data):
-    """callback_data button, or a URL button when ``data`` is an absolute http(s) link (opens in the user's browser)."""
-    if str(data).startswith(("https://", "http://")):
+    """callback_data button, or a URL button when ``data`` is an absolute http(s) link (opens in the user's browser) or a tg:// link."""
+    if str(data).startswith(("https://", "http://", "tg://")):
         return {**styled_inline(text, URL_STYLE_KEY), "url": data}
     return {**styled_inline(text, data), "callback_data": data}
 

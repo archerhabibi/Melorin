@@ -36,8 +36,8 @@ class Store(IdMixin, TimestampMixin, Base):
     bot_messages: Mapped[dict | None] = mapped_column(JSON)  # customisable bot texts
     bot_token_enc: Mapped[str | None] = mapped_column(String(500))
     bot_username: Mapped[str | None] = mapped_column(String(100))
-    # Public hostname the store is served from (lower-case, no scheme/port). Reseller stores must have one;
-    # Main Store may leave it empty. Unique across all stores.
+    # Public hostname the store is served from (lower-case, no scheme/port). Optional: a reseller store starts with its bot
+    # only and the admin adds a domain later (which switches the website on); Main Store may leave it empty. Unique across stores.
     domain: Mapped[str | None] = mapped_column(String(255), unique=True)
     # Telegram bot runtime (reseller stores). ``bot_enabled`` lets the admin switch the bot off without suspending the
     # store; the reseller runner reports ``bot_status`` (connecting|running|error|stopped|disabled) and the last error
@@ -57,6 +57,11 @@ class Store(IdMixin, TimestampMixin, Base):
     # Version of this store's logo (``store_logos.version``), NULL while the store has none. Kept in step with the logo row in the same
     # transaction so every public store answer can carry the logo URLs without a second query.
     logo_version: Mapped[str | None] = mapped_column(String(16))
+
+    @property
+    def has_website(self) -> bool:
+        """A reseller store has a website only once the admin gave it a domain and left the site switch on; the main store always."""
+        return self.kind != "reseller" or bool(self.domain and self.site_enabled)
 
 
 class StoreLogo(IdMixin, TimestampMixin, Base):
@@ -146,9 +151,9 @@ class ResellerApplication(IdMixin, TimestampMixin, Base):
     bot_username: Mapped[str | None] = mapped_column(String(100))
     bot_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     review_reason: Mapped[str | None] = mapped_column(String(500))
-    # Two-step flow (Telegram): an application may be filed without domain/bot. When the admin approves such a
+    # Two-step flow (Telegram): an application may be filed without a bot. When the admin approves such a
     # request it moves to ``awaiting_details`` and keeps the approved debt limit here until the applicant
-    # supplies the domain and bot token; only then is the store created.
+    # supplies the bot token; only then is the store created.
     approved_debt_limit: Mapped[int | None] = mapped_column(BigInteger)
     # Automatic identity verification (docs/23): proof that the applicant controls the domain, retried by a worker job.
     domain_verified_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))

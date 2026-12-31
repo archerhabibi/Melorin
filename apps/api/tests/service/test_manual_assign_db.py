@@ -309,7 +309,7 @@ async def test_no_return_no_event_in_the_orders_topic(maker, monkeypatch):
     ids, r = await _assigned(maker, monkeypatch)
     async with maker() as s:
         order, acc = await s.get(Order, r.order.id), await s.get(VpnAccount, r.account.id)
-        verdict = returns.evaluate(acc, order, renewed=False, returns_last_day=0, used_bytes=0)
+        verdict = returns.evaluate(acc, order, renewed=False, used_bytes=0)
         assert verdict.ok is False
         assert await rules._order_rule(s, "x", {"order_id": str(order.id)}) is None
 

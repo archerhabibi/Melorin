@@ -15,7 +15,7 @@ import datetime as dt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from melorin.core import events
+from melorin.core import events, store_team
 from melorin.core.db import utcnow
 from melorin.kernel.models.stores import Store
 from melorin.kernel.models.system import OutboxEvent
@@ -88,10 +88,11 @@ async def run(session: AsyncSession, *, now: dt.datetime | None = None) -> int:
         if facts is None:
             continue
         title, body = render(store, facts)
-        key = f"notify:digest:{store.id}:{now.date().isoformat()}"
-        before = await session.scalar(select(OutboxEvent.id).where(OutboxEvent.dedup_key == key))
-        await events.emit_user_notice(
-            session, store.owner_user_id, store.id, "vpn_daily_digest", title, body, payload_dedup_key=key, dedup_key=key
-        )
-        queued += 0 if before else 1
+        for user_id in await store_team.reseller_user_ids(session, store):
+            key = f"notify:digest:{store.id}:{now.date().isoformat()}"
+            if user_id != store.owner_user_id:
+                key += f":{user_id}"
+            before = await session.scalar(select(OutboxEvent.id).where(OutboxEvent.dedup_key == key))
+            await events.emit_user_notice(session, user_id, store.id, "vpn_daily_digest", title, body, payload_dedup_key=key, dedup_key=key)
+            queued += 0 if before else 1
     return queued

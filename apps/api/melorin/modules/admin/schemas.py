@@ -146,6 +146,7 @@ class CreateDestination(BaseModel):
     capacity: int = Field(gt=0, le=100000)
     allow_test: bool = True
     target: dict | None = None  # destination on the panel (group/template/inbound set); null = inherit the panel config
+    capacity_source: str | None = Field(default=None, pattern="^(melorin|panel)$")  # PG-08; null = the default (panel)
 
 
 class UpdateDestination(BaseModel):
@@ -237,3 +238,11 @@ class StoreRename(BaseModel):
     """Rename the main store. The name is the brand customers see (website, e-mails, payment page), so it is the operator's choice."""
 
     name: str = Field(min_length=1, max_length=200)
+
+
+class ReturnPolicyUpdate(BaseModel):
+    max_days: int = Field(ge=1, le=3650)
+    max_usage_percent: int = Field(ge=1, le=100)
+    free_mb: int = Field(ge=0, le=100_000)
+    auto_limit: int = Field(ge=0, le=100)
+    window_days: int = Field(ge=1, le=3650)

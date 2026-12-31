@@ -15,7 +15,7 @@ from melorin.core.storage import get_storage, validate_upload
 from melorin.domain import ticket_state
 from melorin.kernel.models.system import FileObject
 from melorin.kernel.models.tickets import Ticket, TicketMessage
-from melorin.modules.tickets.schemas import AttachmentOut, TicketMessageOut, TicketOut
+from melorin.modules.tickets.schemas import AttachmentOut, Sender, TicketMessageOut, TicketOut
 
 # Tickets take pictures only (screenshots, photos of a receipt or an error); PDFs stay a payment-receipt thing.
 TICKET_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
@@ -38,12 +38,18 @@ def ticket_out(t: Ticket) -> TicketOut:
     )
 
 
+def sender_of(m: TicketMessage) -> Sender:
+    """Who wrote a message. Rows older than the ``author_kind`` column: a staff message could only come from the platform."""
+    return m.author_kind or ("platform" if m.is_staff else "customer")  # type: ignore[return-value]
+
+
 def message_out(m: TicketMessage) -> TicketMessageOut:
     return TicketMessageOut(
         id=m.id,
         author_id=m.author_id,
         is_staff=m.is_staff,
         is_internal=bool(m.is_internal),
+        sender=sender_of(m),
         body=m.body,
         created_at=m.created_at,
         edited_at=m.edited_at,
@@ -145,18 +151,21 @@ async def last_messages(session: AsyncSession, ticket_ids: list[uuid.UUID]) -> d
     return {m.ticket_id: m for m in rows.all()}
 
 
+def preview_of(text: str) -> str:
+    """One line of a message for a notification; a picture without text gets the image placeholder."""
+    preview = text.strip().replace("\n", " ") or IMAGE_PLACEHOLDER
+    return preview if len(preview) <= 280 else preview[:277] + "…"
+
+
 async def notify_customer(session: AsyncSession, t: Ticket, text: str) -> None:
     """Queue a Telegram/in-app notification for the ticket owner (delivered by the outbox worker)."""
-    preview = text.strip().replace("\n", " ") or IMAGE_PLACEHOLDER
-    if len(preview) > 280:
-        preview = preview[:277] + "…"
     await events.emit_user_notice(
         session,
         t.user_id,
         t.store_id,
         "ticket_reply",
         f"🎧 پاسخ جدید به تیکت #{t.number or str(t.id)[:6]}",
-        f"{t.subject}\n\n{preview}",
+        f"{t.subject}\n\n{preview_of(text)}",
         payload_dedup_key=f"ticket_reply:{t.id}:{uuid.uuid4().hex[:8]}",
     )
 
@@ -212,7 +221,7 @@ async def get_ticket_for_update(session: AsyncSession, ticket_id: uuid.UUID) -> 
     return t
 
 
-async def staff_update(session: AsyncSession, t: Ticket, *, actor_id: uuid.UUID, raw: dict) -> bool:
+async def staff_update(session: AsyncSession, t: Ticket, *, actor_id: uuid.UUID, raw: dict, actor_type: str = "admin") -> bool:
     """Apply a staff edit (status/priority/subject/department ...). Returns True when something changed. Commits."""
     changes = {k: v for k, v in raw.items() if v is not None or k == "department"}
     if "subject" in changes:
@@ -231,9 +240,9 @@ async def staff_update(session: AsyncSession, t: Ticket, *, actor_id: uuid.UUID,
     touch(t)
     audit.record(
         session,
-        "ticket.admin_updated",
+        f"ticket.{actor_type}_updated",
         actor_id=actor_id,
-        actor_type="admin",
+        actor_type=actor_type,
         entity_type="ticket",
         entity_id=t.id,
         store_id=t.store_id,
@@ -245,7 +254,15 @@ async def staff_update(session: AsyncSession, t: Ticket, *, actor_id: uuid.UUID,
 
 
 async def staff_reply(
-    session: AsyncSession, t: Ticket, *, actor_id: uuid.UUID, body: str, internal: bool, status: str | None, attachment_id: uuid.UUID | None
+    session: AsyncSession,
+    t: Ticket,
+    *,
+    actor_id: uuid.UUID,
+    body: str,
+    internal: bool,
+    status: str | None,
+    attachment_id: uuid.UUID | None,
+    actor_type: str = "admin",
 ) -> TicketMessage:
     """Staff reply or internal note. Replies notify the customer; internal notes never leave the admin panel. Commits."""
     text = body.strip()
@@ -256,7 +273,10 @@ async def staff_reply(
     if status and not ticket_state.can_transition(t.status, status):
         raise AppError("TICKET_CLOSED", TICKET_CLOSED_MESSAGE, 409)
     claimed = await claim_attachment(session, attachment_id, user_id=actor_id)
-    m = TicketMessage(ticket_id=t.id, author_id=actor_id, is_staff=True, is_internal=internal, body=text, attachment_id=claimed)
+    kind = "reseller" if actor_type == "reseller" else "platform"
+    m = TicketMessage(
+        ticket_id=t.id, author_id=actor_id, is_staff=True, author_kind=kind, is_internal=internal, body=text, attachment_id=claimed
+    )
     session.add(m)
     if not internal:
         set_status(t, status or ticket_state.ANSWERED)
@@ -268,7 +288,7 @@ async def staff_reply(
         session,
         "ticket.note_added" if internal else "ticket.replied",
         actor_id=actor_id,
-        actor_type="admin",
+        actor_type=actor_type,
         entity_type="ticket",
         entity_id=t.id,
         store_id=t.store_id,

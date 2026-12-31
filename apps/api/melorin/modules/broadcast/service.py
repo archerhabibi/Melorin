@@ -23,7 +23,7 @@ import uuid
 
 from sqlalchemy import func, select
 
-from melorin.core import audit, events
+from melorin.core import audit, events, store_team
 from melorin.core.db import utcnow
 from melorin.core.errors import AppError
 from melorin.kernel.models.identity import User
@@ -67,14 +67,17 @@ async def _customers_of(session, *store_ids: uuid.UUID) -> list[Recipient]:
 
 
 async def _reseller_owners(session, main: Store) -> list[Recipient]:
-    """Owners of the active reseller stores; the message reaches them through the Main Store's bot and inbox."""
-    rows = await session.scalars(
-        select(Store.owner_user_id)
-        .join(User, User.id == Store.owner_user_id)
-        .where(Store.kind == "reseller", Store.status == "active", Store.owner_user_id.is_not(None), *_live_user())
-        .distinct()
+    """Every reseller account of the active reseller stores; the message reaches them through the Main Store's bot and inbox."""
+    active = (Store.kind == "reseller", Store.status == "active")
+    primary = select(Store.owner_user_id).join(User, User.id == Store.owner_user_id).where(*active, *_live_user())
+    managers = (
+        select(StoreMembership.user_id)
+        .join(Store, Store.id == StoreMembership.store_id)
+        .join(User, User.id == StoreMembership.user_id)
+        .where(*active, StoreMembership.role == store_team.MANAGER, StoreMembership.status == "active", *_live_user())
     )
-    return [Recipient(u, main.id) for u in rows.all()]
+    ids = [*await session.scalars(primary), *await session.scalars(managers)]
+    return [Recipient(u, main.id) for u in dict.fromkeys(ids)]
 
 
 async def _active_reseller_store_ids(session) -> list[uuid.UUID]:

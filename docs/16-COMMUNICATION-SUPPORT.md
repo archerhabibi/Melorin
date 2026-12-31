@@ -16,6 +16,15 @@
 
 **In the panel:** the combined group "Notifications, Communication & Support" holds Broadcast, Event Center and Tickets; the Tickets backend domain stays independent. Event Center posts admin events to a Telegram group with automatic Topics and a nightly report. **Admin notice routing (2026-11-26, refined 2026-11-27; Telegram only for now):** the admin's bot DM is reserved for what is very important: something down or stuck (panel unhealthy, failing node, a destination that stopped selling or is full, an outbox event that keeps failing, a failed backup), a customer who paid and got nothing (provisioning failed, for a reseller store too, prefixed with the store name), and a customer's payment that needs the admin (receipt to review, automatic payment, provisional credit, an ambiguous bank SMS). Every other admin notice goes to a Topic of the supergroup, and DM kinds are mirrored in the group so it stays the complete journal. `domain/messaging_policy.py` is the single table (call sites state a notice `kind` via `events.emit_admin_notice`, never a channel; `events.emit_admin_dm` is the only place a DM is queued and refuses a non-DM kind); an undeclared kind is group-only, and the DM set is pinned by a test. A reseller store's events do not DM the platform admin, except a provisioning failure. Personal notices (customer, store owner, applicant) are unchanged. The coloured/premium Telegram buttons live in "System & Security" and are editable only with `system` access. Channel specifications (panel, web, bots, Reseller API) are in the merged material.
 
+## تیکت مشتریان فروشگاه نماینده / Reseller store tickets
+
+- **مالکیت:** تیکت متعلق به همان فروشگاهی است که در آن ثبت شده (`tickets.store_id`). مسئول آن همهٔ حساب‌های نماینده‌اند: حساب اصلی و حساب‌های اضافی (`core/store_team`). مدیر پلتفرم هم همان گفت‌وگو را می‌بیند و پاسخ می‌دهد.
+- **بیرون از دید نماینده:** تیکت فروشگاه دیگر، تیکتی که حساب یک مدیر پلتفرم ثبت کرده (نه در میز، نه در Event Center فروشگاه)، و یادداشت داخلی. هر چیز بیرون از محدوده مثل «یافت نشد» جواب می‌گیرد.
+- **مجوز:** حساب نماینده می‌خواند، پاسخ می‌دهد (متن و تصویر) و می‌بندد. نشست پنل مدیر برای هر مسیر تیکت مجوز `support` می‌خواهد.
+- **یک منطق برای وب و ربات:** مسیرهای `/stores/{store_id}/reseller/tickets` و `modules/tickets/store_desk.py`؛ در ربات فروشگاه `/inbox`.
+- **هویت فرستنده:** `ticket_messages.author_kind` = `customer` / `reseller` / `platform` (migration `0012`؛ ردیف‌های قدیمی: پیام staff = پلتفرم). نماینده نام مدیر را نمی‌بیند و مشتری هر دو پاسخ‌دهنده را «پشتیبانی» می‌بیند.
+- **اعلان:** هر پیام مشتری، یک DM به هر حساب نماینده (حتی بدون گروه Event Center)؛ هر پاسخ، یک اعلان به مشتری. بستن تیکت نهایی است.
+
 ## مواد ادغام‌شده / Merged source material
 
 > متن اصلی اسناد قبلی بدون حذف محتوا در این بخش حفظ شده است (هر متن به زبان اصلی خود). / Original text of the previous documents, preserved without dropping content (each in its original language).

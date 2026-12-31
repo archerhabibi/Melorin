@@ -12,6 +12,7 @@ from melorin.core.crypto import encrypt
 from melorin.core.db import utcnow
 from melorin.core.errors import AppError
 from melorin.kernel.models.notifications import TelegramEventDestination
+from melorin.kernel.models.orders import Order
 from melorin.kernel.models.payments import Payment
 from melorin.kernel.models.referral import CommissionRule, ReferralRelationship
 from melorin.kernel.models.stores import StoreMembership
@@ -230,7 +231,21 @@ async def test_nightly_report_of_the_admin_covers_the_whole_platform():
         await _busy_night(s)
         end = utcnow() + dt.timedelta(minutes=1)
         text = await report.build(s, None, end - dt.timedelta(hours=24), end, "2026-10-24")
-        assert "کل پلتفرم" in text and "2 سفارش — 3,500 IRT" in text and "معرف جدید" in text and "رسید 1" in text
+        assert "کل پلتفرم" in text and "معرف جدید" in text and "رسید 1" in text
+        assert "فروش فروشگاه اصلی: 1 سفارش — 1,000 IRT" in text
+
+
+async def test_nightly_admin_report_never_adds_a_reseller_customers_money():
+    async with open_session() as s:
+        main, reseller = await _busy_night(s)
+        sale = await s.scalar(select(Order).where(Order.store_id == reseller.id, Order.kind == "purchase"))
+        sale.reseller_cost = 1800
+        await s.commit()
+        end = utcnow() + dt.timedelta(minutes=1)
+        text = await report.build(s, None, end - dt.timedelta(hours=24), end, "2026-10-24")
+        assert "فروش نمایندگی‌ها (سهم پلتفرم): 1 سفارش — 1,800 IRT" in text  # the wholesale cost, not the customer's 2,500
+        assert "پرداخت موفق: 0" in text and "ناموفق: 0" in text  # the reseller store's 2,500 top-up and failure are his own
+        assert "2,500" not in text
 
 
 async def test_nightly_run_queues_one_report_per_enabled_group_and_only_once_per_night():

@@ -11,10 +11,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from melorin.core import audit, channel, integrations
+from melorin.core import audit, channel, integrations, settings_store, store_team
 from melorin.core.channel import BotService, SessionClaims
 from melorin.core.context import client_ip
 from melorin.core.db import get_session
+from melorin.core.config import get_settings
 from melorin.core.errors import AppError, Forbidden
 from melorin.core.security import decode_access_token
 from melorin.domain import admin_access
@@ -201,8 +202,15 @@ class StoreContext:
         return self.admin_session and self.user.is_super_admin
 
     @property
-    def is_owner(self) -> bool:
+    def is_primary(self) -> bool:
+        """The reseller account that holds the store and its balance."""
         return self.store.owner_user_id == self.user.id
+
+    @property
+    def is_owner(self) -> bool:
+        """One of the accounts that run the store: the primary one or an additional reseller account (``core/store_team``)."""
+        m = self.membership
+        return self.is_primary or bool(m and m.role == store_team.MANAGER and m.status == "active")
 
 
 async def main_store(session: AsyncSession) -> Store:
@@ -216,7 +224,11 @@ async def resolve_store_context(session: AsyncSession, store_id: uuid.UUID, user
     store = await session.get(Store, store_id)
     if not store:
         raise AppError("NOT_FOUND", "فروشگاه یافت نشد.", 404)
-    if store.status != "active" and not (admin_session and user.is_super_admin) and store.owner_user_id != user.id:
+    if (
+        store.status != "active"
+        and not (admin_session and user.is_super_admin)
+        and not await store_team.runs_store(session, store.id, user.id)
+    ):
         raise AppError("STORE_SUSPENDED", "این فروشگاه موقتاً غیرفعال است.", 403)
     m = await session.scalar(select(StoreMembership).where(StoreMembership.store_id == store.id, StoreMembership.user_id == user.id))
     if m is None:
@@ -251,7 +263,30 @@ async def owner_store_context(session: Session, auth: CurrentAuth, store_id: uui
     """Owner plane (reseller panel): the store's own sessions, or the main store as account hub for the store's real owner."""
     await channel.ensure_owner_store(session, auth.claims, auth.user.id, store_id)
     _refuse_unprivileged_admin(auth, request)
-    return await resolve_store_context(session, store_id, auth.user, admin_session=auth.is_admin_session)
+    ctx = await resolve_store_context(session, store_id, auth.user, admin_session=auth.is_admin_session)
+    await _ensure_bot_management(session, auth, ctx)
+    return ctx
+
+
+BOT_MANAGEMENT_SETTING = settings_store.BOT_MANAGEMENT
+
+
+async def _ensure_bot_management(session, auth: AuthSession, ctx: StoreContext) -> None:
+    """Managing a reseller store FROM ITS OWN BOT needs the platform switch. Checked here, on the server, for every owner-plane
+    request of such a session, so an old button, a typed command or a saved callback cannot get past it. The web panel (the
+    store's own website or the main store as account hub) and admin sessions are not affected."""
+    claims = auth.claims
+    if claims.channel != channel.BOT or claims.store_id != ctx.store.id or ctx.store.kind != "reseller" or not ctx.is_owner:
+        return
+    if await settings_store.bot_management_on(session):
+        return
+    site = get_settings().store_web_url.rstrip("/")
+    where = f"\n{site}/#/reseller" if site else ""
+    raise AppError(
+        "RESELLER_BOT_MANAGEMENT_OFF",
+        f"مدیریت فروشگاه در ربات غیرفعال است. فروشگاه خود را از «پنل نماینده» در وب‌سایت فروشگاه اصلی مدیریت کنید.{where}",
+        403,
+    )
 
 
 async def owned_store_context(ctx: Annotated[StoreContext, Depends(owner_store_context)]) -> StoreContext:
@@ -260,8 +295,65 @@ async def owned_store_context(ctx: Annotated[StoreContext, Depends(owner_store_c
     return ctx
 
 
+def store_money_owner_only() -> AppError:
+    """The money of a reseller store's customers - card-to-card, gateways, their wallets - is that reseller's business alone
+    (owner decision 2026-12-30). The platform admin reads the store's payment archive and nothing more."""
+    return AppError("STORE_MONEY_OWNER_ONLY", "پرداخت‌ها و کیف پول مشتریان فروشگاه نماینده فقط با خود نماینده است.", 403)
+
+
+async def store_money_context(ctx: Annotated[StoreContext, Depends(owned_store_context)]) -> StoreContext:
+    if not ctx.is_owner:
+        raise store_money_owner_only()
+    return ctx
+
+
+def primary_account_only() -> AppError:
+    return AppError("STORE_PRIMARY_ONLY", "این کار فقط با حساب اصلی نماینده انجام می‌شود.", 403)
+
+
+async def primary_store_context(ctx: Annotated[StoreContext, Depends(owned_store_context)]) -> StoreContext:
+    if not (ctx.is_primary or ctx.is_admin):
+        raise primary_account_only()
+    return ctx
+
+
+async def primary_money_context(ctx: Annotated[StoreContext, Depends(store_money_context)]) -> StoreContext:
+    if not ctx.is_primary:
+        raise primary_account_only()
+    return ctx
+
+
+def _require_support_grant(user: User, request: Request) -> None:
+    """The grant the admin ticket screens ask for (read for GET, write otherwise), for an admin-panel session that reaches
+    tickets through any other route."""
+    write = request.method.upper() not in {"GET", "HEAD", "OPTIONS"}
+    if not admin_access.allows(user.admin_roles, "support", write=write):
+        raise AppError("ADMIN_ROLE_FORBIDDEN", "نقش شما اجازه‌ی این کار را ندارد.", 403)
+
+
+async def ticket_auth(auth: CurrentAuth, request: Request) -> AuthSession:
+    """The shared ``/tickets/{id}`` routes: a customer session passes (the route checks ownership); an admin-panel session,
+    which reaches every store's tickets there, needs the ``support`` grant."""
+    if auth.is_admin_session:
+        _require_support_grant(auth.user, request)
+    return auth
+
+
+async def store_tickets_context(ctx: Annotated[StoreContext, Depends(owned_store_context)], request: Request) -> StoreContext:
+    """Customers' tickets inside a reseller panel. An admin-panel session also needs the ``support`` grant; the reseller and
+    catalog grants that open the panel itself do not include the conversations."""
+    if ctx.admin_session:
+        _require_support_grant(ctx.user, request)
+    return ctx
+
+
 StoreCtx = Annotated[StoreContext, Depends(store_context)]
 OwnerCtx = Annotated[StoreContext, Depends(owned_store_context)]
+TicketAuth = Annotated[AuthSession, Depends(ticket_auth)]
+StoreTicketsCtx = Annotated[StoreContext, Depends(store_tickets_context)]
+StoreMoneyCtx = Annotated[StoreContext, Depends(store_money_context)]
+PrimaryCtx = Annotated[StoreContext, Depends(primary_store_context)]
+PrimaryMoneyCtx = Annotated[StoreContext, Depends(primary_money_context)]
 
 
 def api_access(scope: str):

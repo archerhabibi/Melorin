@@ -6,6 +6,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Hourglass, Undo2 } from 'lucide-react';
 import { Loading, fa, fd } from './ui.tsx';
 import type { Json } from './types';
+import ReceiptImage from './reseller/ReceiptImage.tsx';
+import { payerText } from './reseller/payer.ts';
 
 const J = { 'Content-Type': 'application/json' };
 const CUR = { IRT: 'تومان', IRR: 'ریال' };
@@ -46,7 +48,19 @@ function Facts({ r }: { r?: Json }) {
   );
 }
 
-function Item({ item, now, minutes, children }: { item?: Json; now?: Json; minutes?: Json; children?: Json }) {
+function Item({
+  item,
+  now,
+  minutes,
+  children,
+  picture,
+}: {
+  item?: Json;
+  now?: Json;
+  minutes?: Json;
+  children?: Json;
+  picture?: Json;
+}) {
   const left = item.auto_approve_at ? (new Date(item.auto_approve_at).getTime() - now) / 1000 : null;
   const total = (minutes || 5) * 60;
   const pct = left == null ? 0 : Math.min(100, Math.max(0, ((total - left) / total) * 100));
@@ -57,6 +71,9 @@ function Item({ item, now, minutes, children }: { item?: Json; now?: Json; minut
           <b>
             {fa(item.amount)} {(CUR as Rec)[item.currency] || item.currency}
           </b>
+          <div className="text-xs">
+            پرداخت‌کننده: <bdi>{payerText(item.payer)}</bdi>
+          </div>
           {item.block_text && (
             <div className="flex items-center gap-1 text-xs text-danger">
               <AlertTriangle size={13} /> تأیید موقت نمی‌شود: {item.block_text}
@@ -66,6 +83,7 @@ function Item({ item, now, minutes, children }: { item?: Json; now?: Json; minut
           <div>
             <Facts r={item.receipt_read} />
           </div>
+          {picture}
         </div>
         <div className="flex flex-wrap gap-2">{children}</div>
       </div>
@@ -112,6 +130,9 @@ export default function ResellerReceiptReview({
   const [busy, setBusy] = useState('');
   const [now, setNow] = useState(() => Date.now());
   const skew = useRef(0);
+  const [seen, setSeen] = useState<string[]>([]);
+  const saw = useCallback((id: string) => setSeen((s) => (s.includes(id) ? s : [...s, id])), []);
+  const picture = (i: Json) => <ReceiptImage coreFetch={coreFetch} base={base} paymentId={i.payment_id} onSeen={saw} />;
 
   const load = useCallback(async () => {
     try {
@@ -268,8 +289,12 @@ export default function ResellerReceiptReview({
           ) : (
             <ul className="space-y-2">
               {data.provisional.map((i: Json) => (
-                <Item key={i.payment_id} item={i} now={now} minutes={c.minutes}>
-                  <button className="btn" disabled={busy === i.payment_id} onClick={() => decide(i, true, true)}>
+                <Item key={i.payment_id} item={i} now={now} minutes={c.minutes} picture={picture(i)}>
+                  <button
+                    className="btn"
+                    disabled={busy === i.payment_id || !seen.includes(i.payment_id)}
+                    onClick={() => decide(i, true, true)}
+                  >
                     <Check size={14} /> تأیید نهایی
                   </button>
                   <button className="btn-ghost" disabled={busy === i.payment_id} onClick={() => decide(i, false, true)}>
@@ -287,8 +312,12 @@ export default function ResellerReceiptReview({
           ) : (
             <ul className="space-y-2">
               {data.waiting.map((i: Json) => (
-                <Item key={i.payment_id} item={i} now={now} minutes={c.minutes}>
-                  <button className="btn" disabled={busy === i.payment_id} onClick={() => decide(i, true, false)}>
+                <Item key={i.payment_id} item={i} now={now} minutes={c.minutes} picture={picture(i)}>
+                  <button
+                    className="btn"
+                    disabled={busy === i.payment_id || !seen.includes(i.payment_id)}
+                    onClick={() => decide(i, true, false)}
+                  >
                     تأیید
                   </button>
                   <button

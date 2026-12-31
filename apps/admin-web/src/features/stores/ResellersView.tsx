@@ -4,6 +4,7 @@ import { useCall } from '../../api/api.ts';
 import { Empty, ErrorBar, KpiBar, Pills, SearchBox, Stat, num, useRows } from '../../shared/kit.tsx';
 import { Json, Toast } from '../../shared/types.ts';
 import { PROBLEM, FILTERS, BotCell, Loader } from './ResellerParts.tsx';
+import BotManagementSwitch from './BotManagementSwitch.tsx';
 
 // Effective bot state computed by Core (stores/bots.py): what the admin should believe about the bot right now.
 export default function ResellersView({ api, toast }: { api?: Json; toast: Toast }) {
@@ -70,6 +71,7 @@ export default function ResellersView({ api, toast }: { api?: Json; toast: Toast
           onClick={() => setFilter('suspended')}
         />
       </KpiBar>
+      <BotManagementSwitch call={call} toast={toast} />
       <section className="card rise overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ln)] px-5 py-4">
           <div>

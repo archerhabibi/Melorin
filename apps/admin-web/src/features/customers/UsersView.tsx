@@ -1,7 +1,7 @@
 // Users screen — KPI filters, search, sorting and a detail drawer (incl. the stores a user owns).
-// Data: GET /api/v1/admin/users (latest 500) and /stores for ownership. Read-only.
-import { useMemo, useState } from 'react';
-import { ShieldCheck, Store, UserCheck, UserX, Users } from 'lucide-react';
+// Data: GET /api/v1/admin/users and /stores; Main Store wallet adjustments are permission-gated.
+import { useEffect, useMemo, useState } from 'react';
+import { ShieldCheck, Store, UserCheck, UserX, Users, Wallet } from 'lucide-react';
 import {
   Drawer,
   Empty,
@@ -26,10 +26,13 @@ import {
   When,
   downloadCsv,
   matches,
+  money,
   pageOf,
   useCall,
 } from '../../shared/dataKit.tsx';
-import type { Json, Rec } from '../../shared/types.ts';
+import WalletAdjust from './WalletAdjust.tsx';
+import type { Json, Rec, Toast } from '../../shared/types.ts';
+import { can } from '../../app/adminAccess.ts';
 
 const CAP = 500;
 const FILTERS: Rec = {
@@ -56,7 +59,7 @@ const Role = ({ u }: { u?: Json }) =>
     <span className="badge b-mu">کاربر</span>
   );
 
-export default function UsersView({ api }: { api?: Json }) {
+export default function UsersView({ api, toast }: { api?: Json; toast?: Toast }) {
   const call = useCall(api);
   const users = useRows(call, '/api/v1/admin/users');
   const stores = useRows(call, '/api/v1/admin/stores');
@@ -241,12 +244,86 @@ export default function UsersView({ api }: { api?: Json }) {
           فقط {CAP.toLocaleString('fa-IR')} کاربر اخیر نمایش داده می‌شود.
         </p>
       )}
-      {sel && <UserDrawer u={sel} stores={owned[sel.id] || []} onClose={() => setSelId(null)} />}
+      {sel && (
+        <UserDrawer
+          u={sel}
+          stores={owned[sel.id] || []}
+          api={api}
+          toast={toast}
+          canAdjust={can(api?.perms as string[] | undefined, 'payments', true)}
+          onClose={() => setSelId(null)}
+        />
+      )}
     </div>
   );
 }
 
-function UserDrawer({ u, stores, onClose }: { u?: Json; stores?: Json; onClose?: Json }) {
+function UserDrawer({
+  u,
+  stores,
+  api,
+  toast,
+  canAdjust,
+  onClose,
+}: {
+  u?: Json;
+  stores?: Json;
+  api?: Json;
+  toast?: Toast;
+  canAdjust: boolean;
+  onClose?: Json;
+}) {
+  const call = useCall(api);
+  const notify = toast || (() => undefined);
+  const [wallet, setWallet] = useState<Json>(null);
+  const [walletState, setWalletState] = useState('loading');
+
+  // Silent: the form (and its idempotency key) must stay mounted after a failed attempt.
+  const refreshWallet = async () => {
+    try {
+      const r = await call(`/api/v1/admin/users/${u.id}/wallet`);
+      if (r.ok) setWallet(await r.json());
+    } catch {
+      /* the form already shows that the outcome is unknown */
+    }
+  };
+
+  const loadWallet = async () => {
+    setWalletState('loading');
+    try {
+      const r = await call(`/api/v1/admin/users/${u.id}/wallet`);
+      if (!r.ok) {
+        setWalletState(r.status === 404 ? 'not-member' : 'error');
+        return;
+      }
+      setWallet(await r.json());
+      setWalletState('ready');
+    } catch {
+      setWalletState('error');
+    }
+  };
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const r = await call(`/api/v1/admin/users/${u.id}/wallet`);
+        if (!alive) return;
+        if (!r.ok) {
+          setWalletState(r.status === 404 ? 'not-member' : 'error');
+          return;
+        }
+        setWallet(await r.json());
+        setWalletState('ready');
+      } catch {
+        if (alive) setWalletState('error');
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [call, u.id]);
+
   return (
     <Drawer
       help={{ slug: 'users', anchor: 'user-drawer' }}
@@ -267,6 +344,47 @@ function UserDrawer({ u, stores, onClose }: { u?: Json; stores?: Json; onClose?:
           { label: 'شناسه کاربر', value: u.id, ltr: true, copy: true },
         ]}
       />
+      <section className="card space-y-3 p-4">
+        <h3 className="flex items-center gap-2 text-[13px] font-extrabold">
+          <span className="tile h-8 w-8" style={tint('ok')}>
+            <Wallet size={15} />
+          </span>
+          کیف پول فروشگاه اصلی
+        </h3>
+        {walletState === 'loading' ? <p className="text-xs text-[var(--mu)]">در حال دریافت موجودی…</p> : null}
+        {walletState === 'not-member' ? (
+          <p className="text-xs text-[var(--mu)]">این کاربر مشتری فعال فروشگاه اصلی نیست.</p>
+        ) : null}
+        {walletState === 'error' ? (
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-[var(--mu)]">دریافت موجودی ناموفق بود.</span>
+            <button className="btn btn-g !py-1.5" onClick={loadWallet}>
+              تلاش دوباره
+            </button>
+          </div>
+        ) : null}
+        {walletState === 'ready' ? (
+          <>
+            <div className="rounded-xl bg-[var(--sf2)] px-3 py-3">
+              <span className="block text-[11px] text-[var(--mu)]">موجودی فعلی</span>
+              <strong className="num mt-1 block text-xl">{money(wallet?.balance, wallet?.currency)}</strong>
+            </div>
+            {canAdjust ? (
+              <WalletAdjust
+                path={`/api/v1/admin/users/${u.id}/wallet`}
+                call={call}
+                balance={wallet.balance}
+                currency={wallet.currency}
+                notify={notify}
+                onBalance={(balance, currency) => setWallet({ ...wallet, balance, currency })}
+                reload={refreshWallet}
+              />
+            ) : (
+              <p className="text-[11px] text-[var(--mu)]">برای تغییر موجودی، دسترسی نوشتن در بخش مالی لازم است.</p>
+            )}
+          </>
+        ) : null}
+      </section>
       <section className="card p-4">
         <h3 className="mb-3 flex items-center gap-2 text-[13px] font-extrabold">
           <span className="tile h-8 w-8" style={tint('in')}>

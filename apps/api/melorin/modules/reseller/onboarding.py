@@ -4,7 +4,7 @@
   every active super admin through the notification outbox (Telegram when the admin has a numeric Telegram ID).
 * ``applicant_steps`` is the list shown to the applicant after registering (site and bot), driven by the application status.
 
-Texts are Persian because both audiences are; the domain is interpolated so the admin can copy-paste.
+Texts are Persian because both audiences are; a domain (optional for a reseller) is interpolated so the admin can copy-paste.
 """
 
 from __future__ import annotations
@@ -95,6 +95,23 @@ async def ensure_admin_tasks(session, a: ResellerApplication) -> list[AdminTask]
     return created
 
 
+async def sync_domain_tasks(session, a: ResellerApplication, domain: str | None) -> None:
+    """The domain of a reseller store was set, changed or removed: the manual checklist follows it (no alert: the admin did it)."""
+    rows = (await session.scalars(select(AdminTask).where(AdminTask.application_id == a.id, AdminTask.kind.in_(DOMAIN_KINDS)))).all()
+    if not domain:
+        for t in rows:
+            if t.status == "open":  # nothing left to do for a domain that is gone; finished work stays as history
+                await session.delete(t)
+        return
+    by_kind = {t.kind: t for t in rows}
+    for kind, title, detail in _domain_tasks(domain):
+        t = by_kind.get(kind)
+        if t is None:
+            session.add(AdminTask(kind=kind, application_id=a.id, store_id=a.store_id, title=title, detail=detail))
+        elif t.title != title:
+            t.title, t.detail, t.status, t.done_by, t.done_at = title, detail, "open", None, None
+
+
 async def complete_review_task(session, a: ResellerApplication, admin_id) -> None:
     """The admin decided on the application: its «review» task is done by that very decision."""
     from melorin.core.db import utcnow
@@ -125,6 +142,19 @@ def applicant_steps(status: str, *, domain: str | None = None) -> list[dict]:
     """The checklist the new reseller sees. ``done`` is derived from the application status only."""
     approved = status in ("approved",)
     awaiting = status == "awaiting_details"
+    website = (
+        {
+            "title": "وب‌سایت فروشگاه",
+            "detail": f"مدیریت ورود با گوگل/تلگرام را برای دامنهٔ {domain} فعال می‌کند. تا آن زمان ممکن است دکمهٔ ورود روی سایت شما کار نکند.",
+            "done": False,
+        }
+        if domain
+        else {
+            "title": "وب‌سایت اختصاصی (اختیاری)",
+            "detail": "فروشگاه شما با ربات کامل کار می‌کند و دامنه لازم نیست. اگر سایت هم خواستید به مدیریت بگویید تا دامنهٔ شما را ثبت و سایت را روشن کند.",
+            "done": False,
+        }
+    )
     return [
         {
             "title": "منتظر تأیید مدیریت بمانید",
@@ -133,36 +163,25 @@ def applicant_steps(status: str, *, domain: str | None = None) -> list[dict]:
         },
         {
             "title": "ساخت ربات تلگرام فروشگاه",
-            "detail": "در @BotFather دستور /newbot را بزنید، نام و یوزرنیم ربات را انتخاب کنید و توکن را نگه دارید (آن را به کسی ندهید جز در همین فرم/ربات).",
+            "detail": "در @BotFather دستور /newbot را بزنید، نام و یوزرنیم ربات را انتخاب کنید و توکن را نگه دارید (آن را به کسی ندهید جز در همین فرم/ربات). این توکن را در هیچ برنامهٔ دیگری استفاده نکنید.",
             "done": approved,
         },
         {
-            "title": "آماده‌کردن دامنهٔ فروشگاه",
-            "detail": "یک دامنه یا زیردامنه تهیه کنید و رکورد A آن را به IP سرور اشاره دهید (IP را از مدیریت بپرسید).",
+            "title": "ارسال توکن ربات",
+            "detail": "پس از تأیید، در ربات دستور /reseller را بزنید (یا از فرم سایت) و توکن را بفرستید؛ فروشگاه شما همان لحظه ساخته می‌شود.",
             "done": approved,
         },
         {
-            "title": "ارسال دامنه و توکن ربات",
-            "detail": "پس از تأیید، در ربات دستور /reseller را بزنید (یا از فرم سایت) و دامنه و توکن را بفرستید؛ فروشگاه شما همان لحظه ساخته می‌شود.",
-            "done": approved,
-        },
-        {
-            "title": "تنظیم قیمت‌ها و خرید آزمایشی",
-            "detail": "از «پنل نماینده ← قیمت‌گذاری» قیمت فروش خود را بگذارید و یک خرید آزمایشی انجام دهید.",
+            "title": "تنظیم فروشگاه از داخل ربات خودتان",
+            "detail": "ربات خود را باز کنید، /start بزنید و «🏪 مدیریت فروشگاه» را انتخاب کنید: شمارهٔ کارت دریافت وجه و قیمت‌های فروش را تنظیم کنید و یک خرید آزمایشی انجام دهید.",
             "done": False,
         },
         {
-            "title": "منتظر تنظیمات دستی مدیریت بمانید",
-            "detail": (
-                f"مدیریت ورود با گوگل/تلگرام را برای دامنهٔ {domain or 'شما'} فعال می‌کند. تا آن زمان ممکن است دکمهٔ ورود روی سایت شما کار نکند."
-            ),
+            "title": "معرفی ربات به مشتریان",
+            "detail": "لینک ربات را برای مشتریان بفرستید؛ با «پیام همگانی» هم می‌توانید به آن‌ها خبر بدهید.",
             "done": False,
         },
-        {
-            "title": "معرفی ربات و سایت به مشتریان",
-            "detail": "لینک ربات و سایت را برای مشتریان بفرستید؛ با «پیام همگانی» هم می‌توانید به آن‌ها خبر بدهید.",
-            "done": False,
-        },
+        website,
     ]
 
 

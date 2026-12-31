@@ -162,6 +162,19 @@ export function Editor({
     setF(pick(d));
     onDone(false);
   };
+  // After a bot action: take the server's copy, but keep what the admin typed and has not saved yet (e.g. a new domain).
+  const adoptKeepingEdits = (d: Parameters<typeof pick>[0]) => {
+    const before = pick(r),
+      after = pick(d);
+    setF((now) => {
+      const next = { ...after };
+      for (const k of Object.keys(after) as (keyof typeof after)[])
+        if (JSON.stringify(now[k]) !== JSON.stringify(before[k])) Object.assign(next, { [k]: now[k] });
+      return next;
+    });
+    setR(d);
+    onDone(false);
+  };
   const base_ = `/api/v1/admin/resellers/${r.id}`;
 
   const save = async () => {
@@ -216,7 +229,7 @@ export function Editor({
     );
     if (d) {
       setToken('');
-      adopt(d);
+      adoptKeepingEdits(d);
     }
   };
   const disconnect = async () => {
@@ -233,11 +246,11 @@ export function Editor({
     )
       return;
     const d = await run(`${base_}/bot-token`, 'DELETE', null, 'ربات قطع شد');
-    if (d) adopt(d);
+    if (d) adoptKeepingEdits(d);
   };
   const verify = async () => {
     const d = await run(`${base_}/verify-bot`, 'POST', null, 'توکن توسط تلگرام تأیید شد');
-    if (d) adopt(d);
+    if (d) adoptKeepingEdits(d);
   };
   const refresh = async () => {
     const x = await call(base_);
@@ -289,7 +302,7 @@ export function Editor({
         </Field>
         <Field
           label="دامنه"
-          hint="مثال: shop.example.com — بدون http و پورت. DNS باید به این سرور اشاره کند؛ گواهی TLS در اولین بازدید صادر می‌شود."
+          hint="اختیاری. مثال: shop.example.com — DNS باید به این سرور اشاره کند؛ ثبت دامنه سایت را روشن نمی‌کند؛ کلید «وب‌سایت فروشگاه» جداست. خالی‌کردن دامنه سایت را خاموش می‌کند."
         >
           <div className="flex items-center gap-2">
             <input dir="ltr" className="inp latin" value={f.domain} onChange={(e) => set('domain')(e.target.value)} />
@@ -397,7 +410,7 @@ export function Editor({
           checked={f.siteOn}
           onChange={set('siteOn')}
           label="وب‌سایت فروشگاه روشن باشد"
-          hint="به‌طور پیش‌فرض برای نماینده‌ها خاموش است؛ مشتریان از راه ربات خرید می‌کنند. با روشن‌کردن، دامنهٔ نماینده به مشتریان پاسخ می‌دهد."
+          hint="پیش‌فرض خاموش؛ فقط مدیر اصلی آن را عوض می‌کند و روشن‌کردنش دامنه می‌خواهد. خاموش: مشتریان از راه ربات خرید می‌کنند."
         />
         <Field
           label={bot.has_token ? 'جایگزینی توکن ربات' : 'توکن ربات'}

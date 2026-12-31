@@ -79,14 +79,26 @@ class TransportMixin:
     """Offset/state persistence, Telegram Bot API calls, Core HTTP calls and in-place screens."""
 
     # ---------- persistence ----------
+    @property
+    def bot_id(self) -> str:
+        return self.token.split(":", 1)[0]  # the public half of the token; the secret half is never written
+
     def _load_offset(self) -> int | None:
+        """Update and message ids belong to ONE bot. After the admin moves a store to another bot, the old counter would
+        make Telegram discard the new bot's messages as already read; a counter of unknown origin is ignored too."""
+        self._other_bot = False
         try:
-            return int(json.loads(self.offset_file.read_text())["offset"])
-        except (FileNotFoundError, KeyError, ValueError, json.JSONDecodeError):
+            data = json.loads(self.offset_file.read_text())
+            offset = int(data["offset"])
+        except (FileNotFoundError, KeyError, TypeError, ValueError, json.JSONDecodeError):
             return None
+        if data.get("bot") != self.bot_id:
+            self._other_bot = data.get("bot") is not None
+            return None
+        return offset
 
     def _save_offset(self, offset: int) -> None:
-        atomic_write_json(self.offset_file, {"offset": offset})
+        atomic_write_json(self.offset_file, {"offset": offset, "bot": self.bot_id})
         self.offset = offset
 
     # Per-chat flow state expires (T29/T60): an abandoned "waiting for receipt" must not hang forever or grow the file without bound.
@@ -97,6 +109,9 @@ class TransportMixin:
     def _load_state(self) -> dict:
         """Read the flat ``{chat_id: state}`` file; ``__at__`` carries per-chat write times and is absent in older files."""
         self.state_at = {}
+        if getattr(self, "_other_bot", False):  # half-finished steps point at the previous bot's messages
+            self.state_file.unlink(missing_ok=True)
+            return {}
         try:
             data = json.loads(self.state_file.read_text())
         except (FileNotFoundError, json.JSONDecodeError):
@@ -291,6 +306,15 @@ class TransportMixin:
             log.warning("telegram refused styled buttons on sendPhoto; retrying without style/icon")
             data["reply_markup"] = json.dumps(strip_styling(markup))
             r = await self.client.post(url, data=data, files={"photo": (filename, png, mime)})
+        r.raise_for_status()
+
+    async def send_document(self, chat_id, data: bytes, caption: str, rows=None, *, filename: str, mime: str) -> None:
+        """Send a file with an HTML caption (a PDF, or a picture Telegram refuses as a photo)."""
+        form = {"chat_id": str(chat_id), "caption": caption[:1024], "parse_mode": "HTML"}
+        if rows:
+            form["reply_markup"] = json.dumps(strip_styling(keyboard(rows)))
+        url = f"https://api.telegram.org/bot{self.token}/sendDocument"
+        r = await self.client.post(url, data=form, files={"document": (filename, data, mime)})
         r.raise_for_status()
 
     def main_menu_rows(self, chat_id) -> list:

@@ -29,7 +29,8 @@ insert into alembic_version values ('0001_initial_baseline');
 -- backup is upgraded to head, and migration 0002 needs backup_runs, migration 0003 needs tickets, migration 0004 needs stores,
 -- migration 0005 needs orders, migration 0006 needs servers and the two columns (with their keys and indexes) that point at it,
 -- migration 0007 reads panels.kind and each slot's target, migration 0008 moves bundle_members and orders.selected_panel_id,
--- migration 0009 reads orders.kind, status and bundle_id
+-- migration 0009 reads orders.kind, status and bundle_id, migration 0011 extends account_returns (keys to users.id and ledger_transactions.id)
+-- and backfills orders from total and reseller_cost, migration 0012 adds a column to ticket_messages
 create table backup_runs (
   status varchar(20) not null, location varchar(300), size bigint, details text,
   target varchar(12) not null default 'melorin', id uuid primary key, created_at timestamptz not null default now()
@@ -39,7 +40,14 @@ create table tickets (
   priority varchar(10) not null default 'normal', department varchar(50), id uuid primary key,
   updated_at timestamptz not null default now(), created_at timestamptz not null default now()
 );
+create table ticket_messages (
+  ticket_id uuid not null constraint fk_ticket_messages_ticket_id_tickets references tickets (id), author_id uuid not null,
+  is_staff boolean not null, is_internal boolean not null default false, body text not null, edited_at timestamptz,
+  attachment_id uuid, id uuid constraint pk_ticket_messages primary key, created_at timestamptz not null default now()
+);
+create index ix_ticket_messages_ticket_id on ticket_messages (ticket_id);
 create table stores (id uuid primary key);
+create table ledger_transactions (id uuid primary key);
 create table panels (id uuid constraint pk_panels primary key, kind varchar(20) not null);
 create table servers (
   id uuid constraint pk_servers primary key,
@@ -59,6 +67,8 @@ create table orders (
   id uuid primary key,
   kind varchar(20) not null,
   status varchar(30) not null,
+  total bigint not null,
+  reseller_cost bigint,
   bundle_id uuid constraint fk_orders_bundle_id_bundles references bundles (id),
   selected_panel_id uuid constraint fk_orders_selected_panel_id_panels references panels (id),
   allocated_server_id uuid constraint fk_orders_allocated_server_id_servers references servers (id)
@@ -68,8 +78,20 @@ create table vpn_accounts (
   server_id uuid constraint fk_vpn_accounts_server_id_servers references servers (id)
 );
 create index ix_vpn_accounts_server_id on vpn_accounts (server_id);
-create table users (id serial primary key, email text not null);
+create table users (id uuid primary key default gen_random_uuid(), email text not null);
 insert into users (email) select 'u' || g || '@example.test' from generate_series(1, 7) g;
+create table account_returns (
+  user_id uuid not null constraint fk_account_returns_user_id_users references users (id),
+  store_id uuid not null constraint fk_account_returns_store_id_stores references stores (id),
+  order_id uuid not null constraint fk_account_returns_order_id_orders references orders (id),
+  vpn_account_id uuid not null constraint fk_account_returns_vpn_account_id_vpn_accounts references vpn_accounts (id),
+  used_bytes bigint not null, limit_bytes bigint not null, amount bigint not null,
+  id uuid constraint pk_account_returns primary key, created_at timestamptz not null default now(),
+  constraint uq_account_returns_order_id unique (order_id)
+);
+create index ix_account_returns_store_id on account_returns (store_id);
+create index ix_account_returns_user_id on account_returns (user_id);
+create index ix_account_returns_vpn_account_id on account_returns (vpn_account_id);
 create table receipts (id serial primary key, storage_key text not null, secret text);
 insert into receipts (storage_key, secret) values ('aa/one', 'enc-1'), ('bb/two', 'enc-2'), ('cc/three', 'enc-3');
 """

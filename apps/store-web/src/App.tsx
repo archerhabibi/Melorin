@@ -25,6 +25,12 @@ import { SiteFooter } from './SiteFooter.tsx';
 import { MobileNav } from './MobileNav.tsx';
 import { AccountDialog, CheckoutDialog, CodeDialog, GoogleLinkDialog, LoginDialog } from './StoreDialogs.tsx';
 import { googleLinkedNotice } from './googleLink.ts';
+import {
+  forgetPendingPurchase,
+  openWalletOnDashboard,
+  readPendingPurchase,
+  savePendingPurchase,
+} from './pendingPurchase.ts';
 import type { Json } from './types';
 
 // Account and reseller consoles are only needed after navigating away from the landing page.
@@ -48,6 +54,7 @@ export default function App() {
   const [orders, setOrders] = useState<Json>([]);
   const [tgCfg, setTgCfg] = useState<Json>(null); // which Telegram login buttons the admin enabled (null = unknown -> legacy behaviour)
   const [selectedQuote, setSelectedQuote] = useState<Json>(null);
+  const [pendingPurchase, setPendingPurchase] = useState<Json>(readPendingPurchase);
   const [hash, setHash] = useState(window.location.hash);
   const [menu, setMenu] = useState(false);
   const [askGoogle, setAskGoogle] = useState(false);
@@ -65,7 +72,12 @@ export default function App() {
     setNotice(m);
     setTimeout(() => setNotice(''), ms);
   }, []);
+  const clearPendingPurchase = () => {
+    setPendingPurchase(null);
+    forgetPendingPurchase();
+  };
   const logout = () => {
+    clearPendingPurchase();
     googleSignOut();
     clearTokens();
     setAccessToken('');
@@ -88,11 +100,17 @@ export default function App() {
     hasBot,
     storeName,
     storeLogo,
+    storeSettings,
   } = useStoreCatalog(coreFetch, reloadKey);
   // ADR-R3: the store's own name is the brand; the platform's name is never assumed. Neutral until the store is known.
   const brand = useMemo(
-    () => ({ name: storeName || NEUTRAL_STORE_NAME, loading: catalogLoading && !storeName, logo: storeLogo }),
-    [storeName, catalogLoading, storeLogo],
+    () => ({
+      name: storeName || NEUTRAL_STORE_NAME,
+      loading: catalogLoading && !storeName,
+      logo: storeLogo,
+      settings: storeSettings,
+    }),
+    [storeName, catalogLoading, storeLogo, storeSettings],
   );
   useDocumentBrand(brand);
   const tgBot = hasBot && (tgCfg ? tgCfg.bot_login : true);
@@ -207,6 +225,7 @@ export default function App() {
         kind: 'purchase',
         ...bundleBody(),
         ...(customName && accountName.trim() ? { account_name: accountName.trim() } : {}),
+        ...(selectedQuote?.coupon_code ? { coupon_code: selectedQuote.coupon_code } : {}),
       },
     });
     if (!response.ok) {
@@ -215,6 +234,7 @@ export default function App() {
     }
     if (!order) throw Error('نتیجه سفارش مشخص نیست.');
     setPurchasedOrder(order.id);
+    clearPendingPurchase();
     setModal('delivery');
     loadAccount();
   }
@@ -340,6 +360,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- T-W08: reviewed, dependency list intentionally limited (adding the flagged value risks refetch loops); verify in a browser before changing
   }, []);
   const pickBundle = (id: Json) => {
+    clearPendingPurchase();
     setBundleId(id);
     setDestinationId('');
     setSelectedQuote(null);
@@ -354,6 +375,7 @@ export default function App() {
     setReloadKey((k: number) => k + 1);
   };
   const choose = async (product: Json) => {
+    clearPendingPurchase();
     const name = product.name || product.title || product.code;
     setActive(name);
     if (!accessToken) {
@@ -388,6 +410,74 @@ export default function App() {
     }
   };
   const goAccount = () => (accessToken ? (window.location.hash = '#/dashboard') : setModal('login'));
+  const goWalletFromCheckout = () => {
+    const intent = {
+      kind: 'purchase',
+      product_id: selectedQuote?.product_id || selectedQuote?.id,
+      bundle_id: bundleId || null,
+      selected_destination_id: manual ? destinationId || null : null,
+      account_name: customName ? accountName.trim() || null : null,
+      coupon_code: selectedQuote?.coupon_code || null,
+    };
+    if (!intent.product_id || !account?.id || !storeId) {
+      notify('اطلاعات سفارش برای ادامه خرید کامل نیست؛ لطفاً دوباره سرویس را انتخاب کنید.');
+      return;
+    }
+    const envelope = { account_id: account.id, store_id: storeId, intent };
+    if (!savePendingPurchase(envelope)) {
+      notify('ذخیره موقت سفارش در مرورگر ممکن نیست؛ لطفاً صفحه را نبندید.');
+      return;
+    }
+    openWalletOnDashboard();
+    setPendingPurchase(envelope);
+    setModal('');
+    window.location.hash = '#/dashboard';
+  };
+  const resumePurchase = async (intent: Json) => {
+    if (!intent?.product_id || !account?.id || !storeId) {
+      notify('اطلاعات خرید قبلی در دسترس نیست؛ لطفاً خرید تازه‌ای آغاز کنید.');
+      return;
+    }
+    const product = catalog.find((item: Json) => String(item.product_id || item.id) === String(intent.product_id));
+    if (!product) {
+      notify('سرویس انتخاب‌شده دیگر در فروشگاه موجود نیست؛ لطفاً سرویس دیگری انتخاب کنید.');
+      return;
+    }
+    if (intent.bundle_id && !bundles.some((item: Json) => String(item.id) === String(intent.bundle_id))) {
+      notify('بسته انتخاب‌شده دیگر قابل فروش نیست؛ لطفاً بسته دیگری انتخاب کنید.');
+      return;
+    }
+    setBundleId(intent.bundle_id || '');
+    setDestinationId(intent.selected_destination_id || '');
+    setAccountName(intent.account_name || '');
+    setActive(product.name || product.title || product.code || 'سرویس');
+    const approvedEnvelope = { account_id: account.id, store_id: storeId, intent, approved: true };
+    setPendingPurchase(approvedEnvelope);
+    savePendingPurchase(approvedEnvelope); // on refusal the approved payment still keeps its server-side intent
+    try {
+      const quoteBody = {
+        product_id: intent.product_id,
+        ...(intent.bundle_id ? { bundle_id: intent.bundle_id } : {}),
+        ...(intent.selected_destination_id ? { selected_destination_id: intent.selected_destination_id } : {}),
+        ...(intent.coupon_code ? { coupon_code: intent.coupon_code } : {}),
+      };
+      const r = await coreFetch(`/api/v1/stores/${storeId}/checkout/quote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(quoteBody),
+      });
+      if (!r.ok) {
+        notify(await errOf(r, 'امکان ادامه خرید قبلی وجود ندارد؛ لطفاً انتخاب خود را بررسی کنید.'));
+        return;
+      }
+      const quote = await r.json();
+      setSelectedQuote({ product_id: intent.product_id, coupon_code: intent.coupon_code || null, ...quote });
+      setModal('checkout');
+      window.location.hash = '';
+    } catch {
+      notify('دریافت پیش‌فاکتور جدید ناموفق بود؛ موجودی شارژشده در کیف پول شما باقی است.');
+    }
+  };
   const validEmail = /^\S+@\S+\.\S+$/.test(email.trim());
   const inApp = onDash || onReseller;
 
@@ -437,6 +527,13 @@ export default function App() {
               notify={notify}
               onLogout={logout}
               onGoogleRelogin={onGoogleRelogin}
+              purchaseIntent={
+                pendingPurchase?.account_id === account?.id && pendingPurchase?.store_id === storeId
+                  ? pendingPurchase.intent
+                  : null
+              }
+              purchaseIntentApproved={pendingPurchase?.approved === true}
+              onResumePurchase={resumePurchase}
             />
           </Suspense>
         ) : (
@@ -566,7 +663,7 @@ export default function App() {
               busy={busy}
               run={run}
               buySelected={buySelected}
-              setModal={setModal}
+              goWallet={goWalletFromCheckout}
             />
           )}
           {modal === 'account' && <AccountDialog wallet={wallet} orders={orders} />}

@@ -2,6 +2,7 @@
 
 import uuid
 from collections.abc import Sequence
+from decimal import Decimal, ROUND_HALF_UP
 from dataclasses import dataclass
 
 from sqlalchemy import func, select
@@ -100,6 +101,11 @@ def acc_store_topup(store_id, provider: str) -> str:
 def acc_reseller_cash(store_id) -> str:
     """Cash a reseller collected directly from its customers (manual top-ups by the reseller)."""
     return f"store:{store_id}:reseller_cash"
+
+
+def acc_manual_adjustment(store_id) -> str:
+    """Platform-controlled balancing account for Main Store manual wallet corrections."""
+    return f"store:{store_id}:manual_wallet_adjustment"
 
 
 async def find_tx(session: AsyncSession, key: str) -> LedgerTransaction | None:
@@ -244,6 +250,99 @@ async def _lock_reversal_wallets(session: AsyncSession, entries: Sequence[Ledger
     raise AppError("WALLET_ROUTE_CHANGED", "مسیر کیف پول تغییر کرده است؛ دوباره تلاش کنید.", 409)
 
 
+async def partial_reverse(
+    session: AsyncSession,
+    tx: LedgerTransaction,
+    *,
+    key: str,
+    numerator: int,
+    denominator: int,
+    kind: str,
+    actor_id=None,
+    memo=None,
+) -> tuple[LedgerTransaction, int]:
+    """Reverse an exact fraction of a balanced transaction, once, preserving its original account routing.
+
+    ``numerator / denominator`` is the refund ratio (for example, customer refund / original paid amount). Integer rounding
+    is half-up and a one-unit remainder is allocated deterministically so the new transaction still balances exactly.
+    The DB's unique ``reverses_id`` constraint prevents a full or second partial reversal of the same source transaction.
+    Returns (reversal, amount reversed from the positive side of the source transaction).
+    """
+    if denominator <= 0 or numerator <= 0 or numerator > denominator:
+        raise AppError("BAD_REVERSAL_RATIO", "نسبت استرداد نامعتبر است.", 400)
+    entries = (await session.scalars(select(LedgerEntry).where(LedgerEntry.transaction_id == tx.id))).all()
+    if not entries:
+        raise AppError("EMPTY_LEDGER_TRANSACTION", "تراکنش مالی برای استرداد یافت نشد.", 409)
+
+    scaled: list[int] = []
+    for entry in entries:
+        value = (Decimal(abs(entry.amount)) * Decimal(numerator) / Decimal(denominator)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+        amount = min(abs(entry.amount), max(0, int(value)))
+        scaled.append(amount if entry.amount > 0 else -amount)
+
+    # The source sums to zero, but per-line rounding can leave a one-unit remainder. Fix it on the largest line
+    # of the side that can absorb it without changing sign or exceeding the source amount.
+    remainder = sum(scaled)
+    if remainder:
+        sign = 1 if remainder > 0 else -1
+        candidates = [i for i, amount in enumerate(scaled) if amount * sign > 0]
+        if not candidates:
+            raise AppError("PARTIAL_REVERSAL_UNBALANCED", "تراکنش جزئی قابل تراز نیست.", 409)
+        index = max(candidates, key=lambda i: abs(scaled[i]))
+        scaled[index] -= remainder
+    if sum(scaled) != 0 or any(
+        amount and (amount * entry.amount <= 0 or abs(amount) > abs(entry.amount)) for entry, amount in zip(entries, scaled, strict=True)
+    ):
+        raise AppError("PARTIAL_REVERSAL_UNBALANCED", "تراکنش جزئی قابل تراز نیست.", 409)
+
+    reversed_amount = sum(amount for amount in scaled if amount > 0)
+    final_memo = f"{memo or ''} [ratio={numerator}/{denominator}]"
+
+    existing = await find_tx(session, key)
+    if existing:
+        if existing.reverses_id != tx.id or existing.kind != kind or existing.memo != final_memo:
+            raise AppError("IDEMPOTENCY_KEY_REUSE", "درخواست استرداد با همان کلید تغییر کرده است.", 409)
+        actual_amount = await session.scalar(
+            select(func.coalesce(func.sum(-LedgerEntry.amount), 0)).where(LedgerEntry.transaction_id == existing.id, LedgerEntry.amount < 0)
+        )
+        return existing, int(actual_amount or 0)
+    already = await find_reversal(session, tx)
+    if already:
+        raise AppError("LEDGER_ALREADY_REVERSED", "این تراکنش قبلاً مسترد شده است.", 409)
+
+    routed = await _lock_reversal_wallets(session, entries)
+    postings = [
+        Posting(
+            -amount,
+            wallet=routed[entry.wallet_id] if entry.wallet_id is not None else None,
+            account=None if entry.wallet_id is not None else entry.account,
+            min_balance=None,
+        )
+        for entry, amount in zip(entries, scaled, strict=True)
+        if amount
+    ]
+    try:
+        reversal, _ = await post(
+            session,
+            kind=kind,
+            key=key,
+            currency=tx.currency,
+            postings=postings,
+            store_id=tx.store_id,
+            order_id=tx.order_id,
+            payment_id=tx.payment_id,
+            actor_id=actor_id,
+            memo=final_memo,
+            reverses_id=tx.id,
+        )
+    except IntegrityError as exc:
+        done = await find_reversal(session, tx)
+        if done is None or done.idempotency_key != key:
+            raise AppError("LEDGER_ALREADY_REVERSED", "این تراکنش هم‌زمان توسط درخواست دیگری مسترد شده است.", 409) from exc
+        return done, reversed_amount
+    return reversal, reversed_amount
+
+
 async def reverse(
     session: AsyncSession, tx: LedgerTransaction, *, key: str, kind: str = "reversal", actor_id=None, memo=None
 ) -> LedgerTransaction:
@@ -252,9 +351,14 @@ async def reverse(
     A transaction is reversed at most once (DB-003): a second call under another key returns the first reversal instead of
     debiting the books twice, and ``uq_ledger_transactions_reverses_id`` keeps that true when two callers race.
     """
-    existing = await find_tx(session, key) or await find_reversal(session, tx)
+    existing = await find_tx(session, key)
     if existing:
         return existing
+    existing_reversal = await find_reversal(session, tx)
+    if existing_reversal:
+        if existing_reversal.kind in {"account_return_refund", "account_return_reseller_cost"}:
+            raise AppError("LEDGER_PARTIALLY_REVERSED", "این تراکنش قبلاً به‌صورت جزئی مسترد شده است.", 409)
+        return existing_reversal
     entries = (await session.scalars(select(LedgerEntry).where(LedgerEntry.transaction_id == tx.id))).all()
     routed = await _lock_reversal_wallets(session, entries)
     postings = []
@@ -341,8 +445,15 @@ async def ledger_audit(session: AsyncSession, *, limit: int = 100, offset: int =
             )
             return {(a, w): s for a, w, s in rows.all()}
 
+        reversal_tx = await session.get(LedgerTransaction, rev_id)
         orig, rev = await per_wallet(orig_id), await per_wallet(rev_id)
-        if rev != {k: -v for k, v in orig.items()}:
+        if reversal_tx and reversal_tx.kind in {"account_return_refund", "account_return_reseller_cost"}:
+            valid = sum(rev.values()) == 0 and all(
+                key in orig and amount * orig[key] < 0 and abs(amount) <= abs(orig[key]) for key, amount in rev.items()
+            )
+            if not valid:
+                mismatch.append(rev_id)
+        elif rev != {k: -v for k, v in orig.items()}:
             mismatch.append(rev_id)
     out = {
         "unbalanced_transactions": [(str(tx), int(total)) for tx, total in unbalanced],

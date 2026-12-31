@@ -253,11 +253,14 @@ def test_edit_not_modified_is_silent_and_other_400_falls_back_to_new_message(bot
     assert len(fake.sent) == 1 and fake.sent[0]["parse_mode"] == "HTML"
 
 
-def test_start_shows_main_menu_then_dashboard(bot):
+def test_start_shows_one_welcome_dashboard_with_persistent_main_menu(bot):
     _, r, fake = bot
     run(r, msg("/start"))
-    assert "keyboard" in fake.sent[0]["reply_markup"]
-    assert "250,000" in fake.sent[1]["text"] and "Ali" in fake.sent[1]["text"]
+    assert len(fake.sent) == 1
+    welcome = fake.sent[0]
+    assert "keyboard" in welcome["reply_markup"]
+    assert "خوش آمدید" in welcome["text"]
+    assert "250,000" in welcome["text"] and "Ali" in welcome["text"]
 
 
 def test_coupon_flow_quotes_with_code_and_buy_carries_it(bot):

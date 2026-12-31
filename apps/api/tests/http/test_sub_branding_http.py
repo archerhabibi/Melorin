@@ -41,9 +41,9 @@ async def test_generic_branding_patch_cannot_set_or_wipe_the_subscription_block(
         owner, reseller, *_ = await _world(maker)
         h = _owner_headers(owner, reseller)
         await c.put(_url(reseller), json={"display_name": "Keep me"}, headers=h)
-        r = await c.patch(_url(reseller, "branding"), json={"branding": {"colors": {"a": "b"}, "sub": {"display_name": "<x>"}}}, headers=h)
-        assert r.status_code == 200, r.text
+        r = await c.patch(_url(reseller, "branding"), json={"branding": {"sub": {"display_name": "<x>"}}}, headers=h)
+        assert r.status_code == 422, r.text  # the generic patch knows only the public settings
         assert (await c.get(_url(reseller), headers=h)).json()["fields"] == {"display_name": "Keep me"}
-        r2 = await c.patch(_url(reseller, "branding"), json={"branding": {}}, headers=h)  # replaces the rest, keeps the block
-        assert r2.status_code == 200
+        r2 = await c.patch(_url(reseller, "branding"), json={"branding": {"contact": "0912"}}, headers=h)
+        assert r2.status_code == 200, r2.text
         assert (await c.get(_url(reseller), headers=h)).json()["fields"] == {"display_name": "Keep me"}

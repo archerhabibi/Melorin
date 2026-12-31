@@ -71,6 +71,8 @@ async def api_orders(session: Session, ctx: StoreContext = Depends(api_access("o
             "product_id": o.product_id,
             "status": o.status,
             "total": o.total,
+            "refunded_total": o.refunded_total,
+            "net_total": max(0, o.total - o.refunded_total),
             "currency": o.currency,
             "created_at": o.created_at,
         }
@@ -92,7 +94,7 @@ async def api_customer_wallet(
 async def api_reports(session: Session, ctx: StoreContext = Depends(api_access("reports:read"))):
     rows = (
         await session.execute(
-            select(Order.status, func.count(), func.coalesce(func.sum(Order.total), 0))
+            select(Order.status, func.count(), func.coalesce(func.sum(Order.total - Order.refunded_total), 0))
             .where(Order.store_id == ctx.store.id, not_manual(Order.kind))
             .group_by(Order.status)
         )

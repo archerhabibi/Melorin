@@ -35,7 +35,7 @@ async def _db_names(env: Env) -> set[str]:
 
 async def _damage(env: Env) -> None:
     """Make the live system differ from the backup: rows gone/added, a file deleted, a file added."""
-    await _q(env.cfg.database_url, "delete from users where id <= 5")
+    await _q(env.cfg.database_url, "delete from users where email in (select email from users order by email limit 5)")
     await _q(env.cfg.database_url, "insert into receipts (storage_key, secret) values ('zz/new', 'x')")
     (env.cfg.storage_dir / "aa" / "one").unlink()
     (env.cfg.storage_dir / "zz").mkdir()

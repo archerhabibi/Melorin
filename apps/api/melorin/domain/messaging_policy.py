@@ -70,6 +70,8 @@ _ROUTES: dict[str, Route] = {
     "vpn_near_expiry": Route(COMMERCIAL, INFO, CUSTOMER, (DM,)),
     "vpn_expired": Route(COMMERCIAL, WARNING, CUSTOMER, (DM,)),
     "store_volume_": Route(COMMERCIAL, WARNING, STORE_OWNER, (DM, EVENT_CENTER)),
+    "store_ticket": Route(COMMERCIAL, INFO, STORE_OWNER, (DM,)),  # a customer wrote in a reseller store's ticket
+    "reseller_debt": Route(COMMERCIAL, WARNING, STORE_OWNER, (DM,)),  # the group gets its own notice from the debt event
 }
 _DEFAULT = Route(COMMERCIAL, INFO, CUSTOMER, (DM,))
 _ADMIN_DEFAULT = Route(COMMERCIAL, INFO, ADMINS, (EVENT_CENTER,), "admin")

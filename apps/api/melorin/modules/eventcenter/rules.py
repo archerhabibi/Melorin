@@ -13,9 +13,10 @@ from collections.abc import Awaitable, Callable
 from sqlalchemy import func, select
 
 from melorin.core.fmt import format_amount
-from melorin.core import events
+from melorin.core import events, settings_store, store_team
 from melorin.domain import messaging_policy
 from melorin.domain.order_state import OrderStatus
+from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.payments import Payment
 from melorin.kernel.models.stores import Store
@@ -135,9 +136,11 @@ async def _ticket(session, e, p):
     ticket = await session.get(Ticket, message.ticket_id)
     if ticket is None:
         return None
+    # A platform administrator's ticket in a reseller store is the platform's: the reseller's group must not hear of it.
+    by_platform = await session.scalar(store_team.platform_user_ids().where(User.id == ticket.user_id))
     count = await session.scalar(select(func.count()).select_from(TicketMessage).where(TicketMessage.ticket_id == ticket.id)) or 0
     head = "🎫 تیکت جدید" if count <= 1 else "💬 پاسخ جدید مشتری در تیکت"
-    return ticket.store_id, topics.TICKETS, f"{head}\nتیکت: {ticket.number}\nموضوع: {ticket.subject[:120]}"
+    return None if by_platform else ticket.store_id, topics.TICKETS, f"{head}\nتیکت: {ticket.number}\nموضوع: {ticket.subject[:120]}"
 
 
 async def _manual(session, e, p):
@@ -174,6 +177,40 @@ async def _dm_text(session, kind: str, store_id: uuid.UUID | None, text: str) ->
     return f"[{store.name}] {text}" if messaging_policy.admin_route(kind).all_stores else None
 
 
+# Notices that wait for a decision: the owner's message carries the button that opens the waiting payments in the store bot.
+_OWNER_MUST_DECIDE = ("payment_receipt_review", "payment_grace_credited", "payment_sms_ambiguous")
+
+
+async def _tell_store_owner(session, e: OutboxEvent, kind: str, store_id: uuid.UUID | None, text: str) -> None:
+    """A customer's payment in a reseller store is that reseller's business alone. The DM the admin gets for the Main Store goes
+    to the store's owner, through the store's own bot."""
+    if messaging_policy.admin_route(kind).topic != topics.PAYMENTS:
+        return
+    store = await session.get(Store, store_id) if store_id else None
+    if store is None or store.kind != "reseller" or not store.owner_user_id:
+        return
+    title, _, body = text.partition("\n")
+    button = None
+    if kind in _OWNER_MUST_DECIDE:
+        if not await settings_store.bot_management_on(session):  # the store bot would refuse the button
+            body = f"{body}\n\n{settings_store.WEB_PANEL_HINT}"
+        elif store.bot_token_enc:  # without its own bot the callback would reach a bot that lacks it
+            button = {"inline_keyboard": [[{"text": "💳 دیدن رسید و تصمیم", "callback_data": "mg:payments"}]]}
+    for user_id in await store_team.reseller_user_ids(session, store):  # every reseller account of the store may decide
+        suffix = "" if user_id == store.owner_user_id else f":{user_id}"
+        await events.emit_user_notice(
+            session,
+            user_id,
+            store.id,
+            "payment",
+            title[:200],
+            body,
+            payload_dedup_key=f"owner-payment:{e.id}{suffix}",
+            dedup_key=f"own:{e.id}{suffix}",
+            reply_markup=button,
+        )
+
+
 async def tap(session, e: OutboxEvent) -> int:
     """Queue the Telegram deliveries for one processed outbox event. Never raises; returns how many group deliveries were queued.
 
@@ -195,6 +232,7 @@ async def tap(session, e: OutboxEvent) -> int:
                 dm = await _dm_text(session, kind, store_id, text)
                 if dm is not None:
                     await events.emit_admin_dm(session, kind, dm, store_id=store_id, dedup_key=f"adm:{e.id}")
+                await _tell_store_owner(session, e, kind, store_id, text)
             return queued
     except Exception:
         log.exception("event-center rule failed topic=%s event=%s", e.topic, e.id)

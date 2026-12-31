@@ -7,7 +7,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from melorin.core import audit, events, flags
+from melorin.core import audit, events, flags, store_team
 from melorin.core.db import utcnow
 from melorin.core.errors import AppError
 from melorin.core.invariants import require
@@ -138,7 +138,11 @@ async def _run_create(session: AsyncSession, p: Payment, adapter, *, callback_ur
         res = await adapter.create_payment_intent(p, callback_url=callback_url, settings=settings)
     except Exception as exc:
         log.warning("payment create failed payment=%s provider=%s", p.id, p.provider, exc_info=True)
-        base = {"create_started_at": (p.meta or {}).get("create_started_at")}
+        base = {
+            k: v
+            for k, v in (p.meta or {}).items()
+            if k in {"create_started_at", "purchase_intent", "purchase_intent_created_at", "purchase_intent_expires_at"}
+        }
         if _is_definitive_rejection(exc) or not _has_external_side_effect(adapter):
             # Provider refused, or the call is local: nothing can exist remotely, so the same key may safely retry.
             p.meta = {**base, "external_operation": "create_failed", "reconciliation_required": False, "error_type": type(exc).__name__}
@@ -155,7 +159,12 @@ async def _run_create(session: AsyncSession, p: Payment, adapter, *, callback_ur
             503,
         ) from exc
     p.external_ref = res.external_ref
-    p.meta = {"external_operation": "created", "instructions": res.instructions, "reconciliation_required": False}
+    p.meta = {
+        **{k: v for k, v in (p.meta or {}).items() if k.startswith("purchase_intent")},
+        "external_operation": "created",
+        "instructions": res.instructions,
+        "reconciliation_required": False,
+    }
     session.add(PaymentAttempt(payment_id=p.id, action="create", result="ok", data={"external_ref": res.external_ref}))
     await session.commit()
     return p, res.instructions
@@ -187,7 +196,11 @@ async def _replay_existing(
         cm = claimed.meta or {}
         if cm.get("external_operation") not in (operation,) or claimed.external_ref:
             raise AppError("PAYMENT_INTENT_IN_PROGRESS", "درخواست پرداخت با همین کلید در حال پردازش است.", 409)
-        claimed.meta = {"external_operation": "creating", "create_started_at": utcnow().isoformat()}
+        claimed.meta = {
+            **{k: v for k, v in cm.items() if k.startswith("purchase_intent")},
+            "external_operation": "creating",
+            "create_started_at": utcnow().isoformat(),
+        }
         await session.commit()
         return await _run_create(session, claimed, adapter, callback_url=callback_url, settings=await settings_loader())
     # creating (lease expired) / create_unknown / legacy: fail closed and flag for reconciliation.
@@ -207,6 +220,7 @@ async def create_intent(
     idempotency_key: str,
     callback_base: str = "",
     purpose: str = "wallet_topup",
+    purchase_intent: dict | None = None,
 ) -> tuple[Payment, dict]:
     """Wallet top-up of THIS store only. Money goes to this store's own destination; never to another store.
 
@@ -217,7 +231,12 @@ async def create_intent(
         select(Payment).where(Payment.user_id == user.id, Payment.store_id == store.id, Payment.idempotency_key == idempotency_key)
     )
     if existing:
-        if existing.amount != amount or existing.provider != provider or existing.purpose != purpose:
+        if (
+            existing.amount != amount
+            or existing.provider != provider
+            or existing.purpose != purpose
+            or (existing.meta or {}).get("purchase_intent") != purchase_intent
+        ):
             raise AppError("IDEMPOTENCY_KEY_REUSE", "کلید idempotency با درخواست دیگری استفاده شده است.", 409)
         adapter = get_adapter(existing.provider)
 
@@ -248,7 +267,19 @@ async def create_intent(
         currency=store.currency,
         status=P.PENDING,
         idempotency_key=idempotency_key,
-        meta={"external_operation": "creating", "create_started_at": utcnow().isoformat()},
+        meta={
+            "external_operation": "creating",
+            "create_started_at": utcnow().isoformat(),
+            **(
+                {
+                    "purchase_intent": purchase_intent,
+                    "purchase_intent_created_at": utcnow().isoformat(),
+                    "purchase_intent_expires_at": (utcnow() + dt.timedelta(days=7)).isoformat(),
+                }
+                if purchase_intent
+                else {}
+            ),
+        },
     )
     session.add(p)
     try:
@@ -261,7 +292,12 @@ async def create_intent(
         )
         if winner is None:
             raise
-        if winner.amount != amount or winner.provider != provider or winner.purpose != purpose:
+        if (
+            winner.amount != amount
+            or winner.provider != provider
+            or winner.purpose != purpose
+            or (winner.meta or {}).get("purchase_intent") != purchase_intent
+        ):
             raise AppError("IDEMPOTENCY_KEY_REUSE", "کلید idempotency با درخواست دیگری استفاده شده است.", 409) from None
 
         async def _settings_again() -> dict:
@@ -369,14 +405,26 @@ async def mark_succeeded(session: AsyncSession, payment_id: uuid.UUID, *, actor_
         data={"amount": p.amount, "note": note},
     )
     await events.emit(session, events.PAYMENT_SUCCEEDED, {"payment_id": p.id, "store_id": p.store_id})
+    purchase_intent = (p.meta or {}).get("purchase_intent") if p.purpose == "wallet_topup" else None
     await events.emit_user_notice(
-        session, p.user_id, p.store_id, "payment", "پرداخت تأیید شد", f"پرداخت {p.amount:,} تأیید شد.", dedup_key=f"notify:payment:{p.id}"
+        session,
+        p.user_id,
+        p.store_id,
+        "payment",
+        "پرداخت تأیید شد",
+        (
+            f"پرداخت {p.amount:,} تأیید شد و کیف پول شارژ شد. برای ادامه خرید قبلی، دکمه زیر را بزنید."
+            if purchase_intent
+            else f"پرداخت {p.amount:,} تأیید شد."
+        ),
+        dedup_key=f"notify:payment:{p.id}",
+        reply_markup=({"inline_keyboard": [[{"text": "ادامه خرید", "callback_data": f"resume:{p.id}"}]]} if purchase_intent else None),
     )
     await session.commit()
     return p
 
 
-async def mark_failed(session: AsyncSession, payment_id: uuid.UUID, *, actor_id=None, reason=None) -> Payment:
+async def mark_failed(session: AsyncSession, payment_id: uuid.UUID, *, actor_id=None, actor_type=None, reason=None) -> Payment:
     p = await session.get(Payment, payment_id, with_for_update=True, populate_existing=True)
     if p is None:
         raise AppError("PAYMENT_NOT_FOUND", "پرداخت یافت نشد.", 404)
@@ -391,9 +439,10 @@ async def mark_failed(session: AsyncSession, payment_id: uuid.UUID, *, actor_id=
         session,
         "payment.failed",
         actor_id=actor_id,
-        actor_type="admin" if actor_id else "system",
+        actor_type=actor_type or ("admin" if actor_id else "system"),
         entity_type="payment",
         entity_id=p.id,
+        store_id=p.store_id,
         data={"reason": reason},
     )
     await events.emit(session, events.PAYMENT_FAILED, {"payment_id": p.id, "store_id": p.store_id})
@@ -516,7 +565,13 @@ async def _record_refund_failure(session: AsyncSession, payment_id: uuid.UUID, l
 
 
 async def finalize_refund(
-    session: AsyncSession, payment_id: uuid.UUID, *, actor_id=None, reason: str | None = None, raw: dict | None = None
+    session: AsyncSession,
+    payment_id: uuid.UUID,
+    *,
+    actor_id=None,
+    actor_type: str = "admin",
+    reason: str | None = None,
+    raw: dict | None = None,
 ) -> Payment:
     """Phase 3 (short transaction): the gateway outcome is recorded on the operation, so reverse the ledger exactly once
     (idempotency key), mark the payment REFUNDED and close the operation. Safe to call again after a crash."""
@@ -537,7 +592,7 @@ async def finalize_refund(
                 session,
                 "payment.refund_needs_review",
                 actor_id=actor_id or op.requested_by,
-                actor_type="admin",
+                actor_type=actor_type,
                 entity_type="payment",
                 entity_id=p.id,
                 store_id=p.store_id,
@@ -559,7 +614,7 @@ async def finalize_refund(
             session,
             "payment.refunded",
             actor_id=actor_id or op.requested_by,
-            actor_type="admin",
+            actor_type=actor_type,
             entity_type="payment",
             entity_id=p.id,
             store_id=p.store_id,
@@ -572,7 +627,9 @@ async def finalize_refund(
     return p
 
 
-async def refund_payment(session: AsyncSession, payment_id: uuid.UUID, *, actor_id, reason: str | None = None) -> Payment:
+async def refund_payment(
+    session: AsyncSession, payment_id: uuid.UUID, *, actor_id, actor_type: str = "admin", reason: str | None = None
+) -> Payment:
     """Refund the external payment, then reverse its wallet credit once (durable, three short transactions).
 
     1. claim: lock the payment, create/reclaim the RefundOperation with a lease, commit;
@@ -607,7 +664,7 @@ async def refund_payment(session: AsyncSession, payment_id: uuid.UUID, *, actor_
         raw = result.raw
     else:
         raw = None
-    return await finalize_refund(session, payment_id, actor_id=actor_id, reason=reason, raw=raw)
+    return await finalize_refund(session, payment_id, actor_id=actor_id, actor_type=actor_type, reason=reason, raw=raw)
 
 
 async def recover_refunds(session: AsyncSession, *, limit: int = 50) -> dict:
@@ -825,6 +882,7 @@ async def reconcile_unknown_create(
     *,
     action: str,
     actor_id: uuid.UUID,
+    actor_type: str = "admin",
     external_ref: str | None = None,
     reason: str | None = None,
 ) -> Payment:
@@ -867,7 +925,7 @@ async def reconcile_unknown_create(
         session,
         "payment.create_reconciled",
         actor_id=actor_id,
-        actor_type="admin",
+        actor_type=actor_type,
         entity_type="payment",
         entity_id=p.id,
         store_id=p.store_id,
@@ -875,7 +933,9 @@ async def reconcile_unknown_create(
     )
     await session.commit()
     if action == "abandon":
-        return await mark_failed(session, p.id, actor_id=actor_id, reason=reason or "ایجاد پرداخت در درگاه تأیید نشد.")
+        return await mark_failed(
+            session, p.id, actor_id=actor_id, actor_type=actor_type, reason=reason or "ایجاد پرداخت در درگاه تأیید نشد."
+        )
     return p
 
 
@@ -990,7 +1050,7 @@ async def _flag_paid_but_not_credited(session: AsyncSession, payment_id: uuid.UU
         session,
         "payment_paid_not_credited",
         f"⚠️ پرداخت در درگاه تأیید شد اما در سیستم «{'ناموفق' if p.status == P.FAILED else 'لغوشده'}» ثبت شده و اعتباری داده نشد.\n"
-        f"مبلغ: {p.amount:,}\nشناسه: {p.id}\nبررسی دستی لازم است (تأیید ادمین یا استرداد).",
+        f"مبلغ: {p.amount:,}\nشناسه: {p.id}\nبررسی دستی لازم است.",
         store_id=p.store_id,
         dedup_key=f"payment-paid-not-credited:{p.id}",
     )
@@ -999,8 +1059,8 @@ async def _flag_paid_but_not_credited(session: AsyncSession, payment_id: uuid.UU
 
 
 async def can_review(session: AsyncSession, user: User, payment: Payment) -> bool:
-    """Admin, or the owner of the (reseller) store whose destination received the money."""
+    """Admin, or a reseller account of the store whose destination received the money."""
     if user.is_super_admin:
         return True
     store = await session.get(Store, payment.store_id)
-    return bool(store and store.kind == "reseller" and store.owner_user_id == user.id)
+    return bool(store and store.kind == "reseller" and await store_team.runs_store(session, store.id, user.id))

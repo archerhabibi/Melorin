@@ -15,6 +15,7 @@ class OrderStatus(StrEnum):
     MANUAL_REVIEW = "manual_review"
     CANCELLED = "cancelled"
     REFUND_PENDING = "refund_pending"
+    PARTIALLY_REFUNDED = "partially_refunded"
     REFUNDED = "refunded"
 
 
@@ -29,7 +30,8 @@ TRANSITIONS: dict[OrderStatus, set[OrderStatus]] = {
     S.PROVISIONING_FAILED: {S.PROCESSING, S.MANUAL_REVIEW, S.REFUND_PENDING, S.COMPLETED},
     S.MANUAL_REVIEW: {S.PROCESSING, S.REFUND_PENDING, S.COMPLETED},
     S.COMPLETED: {S.REFUND_PENDING},
-    S.REFUND_PENDING: {S.REFUNDED, S.MANUAL_REVIEW},
+    S.REFUND_PENDING: {S.PARTIALLY_REFUNDED, S.REFUNDED, S.MANUAL_REVIEW},
+    S.PARTIALLY_REFUNDED: set(),
     S.CANCELLED: set(),
     S.REFUNDED: set(),
 }
@@ -82,8 +84,8 @@ VPN_TRANSITIONS: dict[VpnStatus, set[VpnStatus]] = {
     V.PENDING: {V.PROVISIONING, V.ACTIVE, V.REVOKED, V.ARCHIVED},
     V.PROVISIONING: {V.ACTIVE, V.PENDING, V.REVOKED, V.ARCHIVED},
     V.ACTIVE: {V.SUSPENDED, V.EXPIRED, V.LIMITED, V.REVOKED, V.ARCHIVED},
-    V.SUSPENDED: {V.ACTIVE, V.EXPIRED, V.REVOKED, V.ARCHIVED},
-    V.EXPIRED: {V.ACTIVE, V.REVOKED, V.ARCHIVED},  # renewal brings it back
+    V.SUSPENDED: {V.ACTIVE, V.EXPIRED, V.LIMITED, V.REVOKED, V.ARCHIVED},
+    V.EXPIRED: {V.ACTIVE, V.SUSPENDED, V.REVOKED, V.ARCHIVED},  # renewal or return suspend/restore
     V.LIMITED: {V.ACTIVE, V.EXPIRED, V.SUSPENDED, V.REVOKED, V.ARCHIVED},  # quota reset / renewal
     V.REVOKED: {V.ARCHIVED},
     V.ARCHIVED: set(),
@@ -118,7 +120,7 @@ SOURCE_TARGETS: dict[VpnSource, frozenset[VpnStatus]] = {
     VpnSource.BULK: frozenset({V.ACTIVE, V.SUSPENDED}),
     VpnSource.ACCOUNT_TOOLS: frozenset({V.ACTIVE, V.SUSPENDED}),
     VpnSource.EXPIRY_JOB: frozenset({V.EXPIRED}),
-    VpnSource.RETURN: frozenset({V.REVOKED}),
+    VpnSource.RETURN: frozenset({V.SUSPENDED, V.ACTIVE, V.EXPIRED, V.LIMITED, V.REVOKED}),
 }
 
 

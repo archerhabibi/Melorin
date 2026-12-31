@@ -279,3 +279,21 @@ def test_every_distribution_method_the_core_knows_is_accepted_by_the_admin_api()
         assert CreateBundle(name="bundle", balancing=mode).balancing == UpdateBundle(balancing=mode).balancing == mode
     with pytest.raises(ValidationError):
         UpdateBundle(balancing="weighted")
+
+
+async def test_a_new_destination_is_filled_by_the_panel_count_unless_melorins_is_chosen(session, no_panel_listing):
+    p = await _panel(session)
+    for name, group, source in (("DE-1", 1, None), ("DE-2", 2, "melorin")):
+        body = CreateDestination(name=name, panel_id=p.id, capacity=50, target={"group_ids": [group]}, capacity_source=source)
+        await admin_panels.create_destination(body, ADMIN, session)
+    rows = (await session.scalars(select(Destination).order_by(Destination.name))).all()
+    assert [s.capacity_source for s in rows] == ["panel", "melorin"]
+
+
+async def test_the_panel_count_is_refused_for_a_destination_that_is_not_one_group(session, no_panel_listing):
+    p = await _panel(session)
+    body = CreateDestination(name="T", panel_id=p.id, capacity=50, target={"user_template_id": 2}, capacity_source="panel")
+    with pytest.raises(AppError) as exc:
+        await admin_panels.create_destination(body, ADMIN, session)
+    assert (exc.value.status, exc.value.code) == (422, "CAPACITY_SOURCE_UNAVAILABLE")
+    assert (await session.scalars(select(Destination))).all() == []

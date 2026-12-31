@@ -2,8 +2,8 @@
 import { useEffect, useState } from 'react';
 import { publicGet } from './coreApi.ts';
 import type { Json } from './types';
-import { cleanStoreLogo, cleanStoreName } from './storeBrand.tsx';
-import type { StoreLogo } from './storeBrand.tsx';
+import { cleanStoreLogo, cleanStoreName, cleanStoreSettings } from './storeBrand.tsx';
+import type { StoreLogo, StoreSettings } from './storeBrand.tsx';
 
 export function useStoreCatalog(coreFetch: Json, reloadKey: Json) {
   const [catalog, setCatalog] = useState<Json>([]);
@@ -16,6 +16,7 @@ export function useStoreCatalog(coreFetch: Json, reloadKey: Json) {
   const [hasBot, setHasBot] = useState(false);
   const [storeName, setStoreName] = useState('');
   const [storeLogo, setStoreLogo] = useState<StoreLogo | null>(null);
+  const [storeSettings, setStoreSettings] = useState<StoreSettings>({});
   useEffect(() => {
     setCatalogLoading(true);
     // A reseller's own domain shows that reseller's store; any other host (main domain, localhost) shows the main store.
@@ -29,6 +30,7 @@ export function useStoreCatalog(coreFetch: Json, reloadKey: Json) {
         setHasBot(Boolean(store.bot_username));
         setStoreName(cleanStoreName(store.name));
         setStoreLogo(cleanStoreLogo(store.logo));
+        setStoreSettings(cleanStoreSettings(store.branding, store.bot_messages));
         return publicGet(`/api/v1/stores/${store.id}/bundles`);
       })
       .then((data: Json) => {
@@ -68,5 +70,6 @@ export function useStoreCatalog(coreFetch: Json, reloadKey: Json) {
     hasBot,
     storeName,
     storeLogo,
+    storeSettings,
   };
 }

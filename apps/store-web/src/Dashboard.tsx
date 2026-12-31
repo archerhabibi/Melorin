@@ -9,6 +9,7 @@ import { PendingPurchases } from './dashboard/PendingPurchases.tsx';
 import { Tickets, msgOf } from './dashboard/DashboardTickets.tsx';
 import { LINKING_TAB_KEY } from './linkingTab.ts';
 import type { Json } from './types';
+import { readPendingPurchase, takeDashboardTab } from './pendingPurchase.ts';
 
 // Rarely opened tab: keep it (and its Google/e-mail forms) out of the first-load chunk (bundle budget).
 const LinkedAccounts = lazy(() => import('./dashboard/DashboardLinking.tsx'));
@@ -316,6 +317,9 @@ export default function Dashboard({
   notify,
   onLogout,
   onGoogleRelogin,
+  purchaseIntent,
+  purchaseIntentApproved,
+  onResumePurchase,
 }: {
   coreFetch?: Json;
   storeId?: Json;
@@ -326,11 +330,18 @@ export default function Dashboard({
   notify?: Json;
   onLogout?: Json;
   onGoogleRelogin: (idToken: string) => void;
+  purchaseIntent?: Json;
+  purchaseIntentApproved?: boolean;
+  onResumePurchase?: (intent: Json) => void;
 }) {
   const [tab, setTab] = useState(() => {
     try {
+      const dashboardTab = takeDashboardTab();
+      const pending = readPendingPurchase();
+      const hasPendingPurchase = pending?.account_id === account?.id && pending?.store_id === storeId;
       const want = sessionStorage.getItem(LINKING_TAB_KEY); // set by the landing page entry point, used once
       sessionStorage.removeItem(LINKING_TAB_KEY);
+      if (dashboardTab === 'wallet' || hasPendingPurchase) return 'wallet';
       return want === 'linking' ? 'linking' : 'orders';
     } catch {
       return 'orders';
@@ -437,6 +448,9 @@ export default function Dashboard({
               wallet={wallet}
               reload={reload}
               notify={notify}
+              purchaseIntent={purchaseIntent}
+              purchaseIntentApproved={purchaseIntentApproved}
+              onResumePurchase={onResumePurchase}
             />
           )}
           {tab === 'profile' && (

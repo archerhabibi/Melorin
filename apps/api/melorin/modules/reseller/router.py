@@ -16,7 +16,10 @@ from melorin.modules.reseller.routes import (
     panel_profile,
     pricing,
     store_payments,
+    store_sales,
     store_profile,
+    team,
+    tickets,
     usage,
     webhook_endpoints,
 )
@@ -28,15 +31,18 @@ router = APIRouter(tags=["reseller"])
 for _family in (
     applications,
     store_profile,
+    team,
     panel_profile,
     pricing,
     customers,
     broadcasts,
     accounts,
     store_payments,
+    store_sales,
     credentials,
     usage,
     webhook_endpoints,
+    tickets,
 ):
     router.routes.extend(_family.router.routes)
 
@@ -47,15 +53,18 @@ __all__ = ["router", "api_router"]
 _FAMILIES = (
     "applications",
     "store_profile",
+    "team",
     "panel_profile",
     "pricing",
     "customers",
     "broadcasts",
     "accounts",
     "store_payments",
+    "store_sales",
     "credentials",
     "usage",
     "webhook_endpoints",
+    "tickets",
     "public_api",
 )
 

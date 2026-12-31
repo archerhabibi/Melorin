@@ -176,6 +176,10 @@ async def test_set_policy_stores_and_clears_the_retention_days(maker, monkeypatc
         panel.kind = "pasarguard"
         await s.commit()
         assert sd.effective_days(panel) == sd.GRACE_DAYS
+        assert sd.effective_days(panel, grace_days=60) == 60
+        from types import SimpleNamespace
+
+        assert sd.effective_days(SimpleNamespace(expected_retention_days=90), grace_days=60) == 90
         with pytest.raises(AppError):
             await sd.set_policy(s, panel_id, "aligned", actor_id=None, reason="test", retention_days=0)
         assert (await s.get(Panel, panel_id)).expected_retention_days is None  # a rejected number changes nothing

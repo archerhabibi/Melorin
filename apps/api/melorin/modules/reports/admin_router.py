@@ -105,9 +105,21 @@ async def export_orders(_: AdminUser, session: Session, status: str | None = Que
     rows = (await session.scalars(q)).all()
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["id", "number", "store_id", "status", "total", "currency", "created_at"])
+    writer.writerow(["id", "number", "store_id", "status", "gross_total", "refunded_total", "net_total", "currency", "created_at"])
     for o in rows:
-        writer.writerow([o.id, o.number, o.store_id, o.status, o.total, o.currency, o.created_at.isoformat()])
+        writer.writerow(
+            [
+                o.id,
+                o.number,
+                o.store_id,
+                o.status,
+                o.total,
+                o.refunded_total,
+                max(0, o.total - o.refunded_total),
+                o.currency,
+                o.created_at.isoformat(),
+            ]
+        )
     return StreamingResponse(
         iter([buf.getvalue().encode("utf-8-sig")]),
         media_type="text/csv",

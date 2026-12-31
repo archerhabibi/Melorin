@@ -28,6 +28,7 @@ class TicketMessage(IdMixin, CreatedMixin, Base):
     ticket_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("tickets.id"), index=True)
     author_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"))
     is_staff: Mapped[bool] = mapped_column(Boolean, default=False)
+    author_kind: Mapped[str | None] = mapped_column(String(10))  # customer|reseller|platform; NULL on rows older than 0012
     is_internal: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false"
     )  # staff-only note, never shown to the customer

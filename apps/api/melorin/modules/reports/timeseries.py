@@ -24,6 +24,7 @@ from melorin.domain.order_kinds import not_manual
 from melorin.domain.order_state import OrderStatus
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.payments import Payment
+from melorin.modules.reports.platform import platform_payments
 
 MIN_DAYS, MAX_DAYS = 7, 90
 
@@ -33,6 +34,7 @@ SOLD_STATUSES = (
     OrderStatus.PROCESSING,
     OrderStatus.PROVISIONING,
     OrderStatus.COMPLETED,
+    OrderStatus.PARTIALLY_REFUNDED,
     OrderStatus.PROVISIONING_FAILED,
     OrderStatus.MANUAL_REVIEW,
 )
@@ -100,7 +102,7 @@ async def build_timeseries(session: AsyncSession, days: int = 30, now: dt.dateti
         pay_rows = (
             await session.execute(
                 select(Payment.currency, sale_day, func.count(Payment.id), func.sum(Payment.amount))
-                .where(Payment.status == "succeeded", sale_at >= since)
+                .where(Payment.status == "succeeded", sale_at >= since, platform_payments())
                 .group_by(Payment.currency, sale_day)
             )
         ).all()
@@ -121,7 +123,11 @@ async def build_timeseries(session: AsyncSession, days: int = 30, now: dt.dateti
         # SQLite (dev/tests) has no zone database in SQL: bucket in Python, DST-correct.
         buckets: dict[tuple[str, str], list[int]] = {}
         for currency, at, amount in (
-            await session.execute(select(Payment.currency, sale_at, Payment.amount).where(Payment.status == "succeeded", sale_at >= since))
+            await session.execute(
+                select(Payment.currency, sale_at, Payment.amount).where(
+                    Payment.status == "succeeded", sale_at >= since, platform_payments()
+                )
+            )
         ).all():
             cell = buckets.setdefault((currency, _local_date(at, zone)), [0, 0])
             cell[0] += 1

@@ -2,14 +2,14 @@
 
 PasarGuard keeps settings Melorin silently depends on: where it pushes events, the subscription address, and above all the
 ``cleanup`` block that can DELETE expired users on a schedule. Melorin sees a deleted user as ``missing_on_panel`` and a customer inside the
-renewal grace period (``renewal.GRACE_DAYS``) loses the account they were allowed to renew. This module reads ``GET /api/settings``,
+renewal grace period (30 days by default, admin-configurable) loses the account they were allowed to renew. This module reads ``GET /api/settings``,
 compares it with what Melorin needs, stores a secret-free verdict on the panel row and raises an alert. It NEVER writes a setting: the
 only panel setting Melorin ever writes is the webhook, through the existing "connect events" action (PG-03), with an admin's confirmation.
 
 Per-panel lifecycle policy (``panels.expired_cleanup_policy``):
 
 * ``keep``     (default) the panel must NOT auto-delete expired users: retention off (0 / empty).
-* ``aligned``  the panel MAY auto-delete, but only after at least ``GRACE_DAYS`` so a renewal is never lost.
+* ``aligned``  the panel MAY auto-delete, but only after at least the configured grace period so a renewal is never lost.
 
 Findings are ``ok | drift | info | unknown``; only ``drift`` counts and alerts. Panel notification settings are reported by flag only: no
 token, chat id or URL from the panel is ever stored or returned."""
@@ -22,14 +22,14 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from melorin.core import audit
+from melorin.core import audit, settings_store
 from melorin.core.db import utcnow
 from melorin.core.errors import AppError, NotFound
 from melorin.kernel.models.vpn import Panel
 from melorin.modules.panel_integrations import capabilities as panel_caps
 from melorin.modules.panel_integrations.adapters.base import PanelError, supports
 from melorin.modules.panel_integrations.adapters.pasarguard.events import describe_webhook
-from melorin.domain.renewal_policy import GRACE_DAYS
+from melorin.domain.renewal_policy import GRACE_DAYS, is_valid_grace_days
 from melorin.modules.panelops.subscription_check import _origin
 
 log = logging.getLogger("melorin.vpn.settings_drift")
@@ -37,17 +37,22 @@ log = logging.getLogger("melorin.vpn.settings_drift")
 POLICIES = ("keep", "aligned")
 POLICY_LABELS = {
     "keep": "حذف خودکار کاربران منقضی در پنل خاموش بماند",
-    "aligned": f"حذف خودکار مجاز است، ولی نه زودتر از مهلت تمدید ({GRACE_DAYS} روز)",
+    "aligned": "حذف خودکار مجاز است، ولی نه زودتر از مهلت تمدید",
 }
 
 
 MAX_RETENTION_DAYS = 365
 
 
-def effective_days(panel: Panel) -> int:
-    """The least days Melorin expects the panel to keep an expired user: the admin's number, else the renewal grace."""
+def effective_days(panel: Panel, grace_days: int = GRACE_DAYS) -> int:
+    """The least days Melorin expects the panel to keep an expired user: the admin's number, else the configured grace."""
     days = getattr(panel, "expected_retention_days", None)
-    return int(days) if isinstance(days, int) and days > 0 else GRACE_DAYS
+    return max(int(days), grace_days) if isinstance(days, int) and days > 0 else grace_days
+
+
+async def configured_grace_days(session: AsyncSession) -> int:
+    value = await settings_store.get(session, "renewal.grace_days")
+    return value if is_valid_grace_days(value) else GRACE_DAYS
 
 
 def finding(key: str, state: str, message: str, **extra) -> dict:
@@ -195,7 +200,7 @@ def _public_webhook_url(panel: Panel) -> str | None:
         return None
 
 
-async def check_panel(panel: Panel, adapter, *, now=None) -> dict:
+async def check_panel(panel: Panel, adapter, *, now=None, grace_days: int = GRACE_DAYS) -> dict:
     """Read ``panel``'s settings and store the verdict (the caller commits). A failed read keeps the previous findings and only notes the
     error, so a panel outage can never look like "drift fixed" or invent drift. Returns the stored verdict."""
     now = now or utcnow()
@@ -223,7 +228,7 @@ async def check_panel(panel: Panel, adapter, *, now=None) -> dict:
         connected=panel.webhook_connected_at is not None,
         webhook_url=_public_webhook_url(panel),
         sub_base_url=cfg.get("sub_base_url"),
-        grace_days=effective_days(panel),
+        grace_days=effective_days(panel, grace_days),
     )
     out = verdict(findings, policy=panel.expired_cleanup_policy, now=now)
     panel.settings_drift, panel.settings_drift_at = out, now
@@ -236,13 +241,14 @@ async def run_all(session: AsyncSession, *, close_adapter) -> int:
     from melorin.modules.panel_integrations.adapters.registry import build_adapter
 
     done = 0
+    grace_days = await configured_grace_days(session)
     panels = (await session.scalars(select(Panel).where(Panel.is_enabled.is_(True), Panel.kind == "pasarguard"))).all()
     for panel in panels:
         before = int((panel.settings_drift or {}).get("drifting") or 0)
         adapter = None
         try:
             adapter = build_adapter(panel)
-            after = (await check_panel(panel, adapter))["drifting"]
+            after = (await check_panel(panel, adapter, grace_days=grace_days))["drifting"]
             done += 1
             await panel_notices.notify_settings_drift(session, panel, before, after)
         except Exception:
@@ -290,9 +296,10 @@ async def recheck(session: AsyncSession, panel_id: uuid.UUID, *, actor_id: uuid.
     if panel.kind != "pasarguard":
         raise AppError("NOT_PASARGUARD", "کنترل رانش تنظیمات فقط برای پنل پاسارگارد است.", 409)
     adapter = None
+    grace_days = await configured_grace_days(session)
     try:
         adapter = build_adapter(panel)
-        await check_panel(panel, adapter)
+        await check_panel(panel, adapter, grace_days=grace_days)
     except Exception as exc:
         log.warning("settings drift check failed panel=%s", panel.id, exc_info=True)
         previous = panel.settings_drift if isinstance(panel.settings_drift, dict) else {"findings": [], "drifting": 0}
@@ -309,17 +316,20 @@ async def recheck(session: AsyncSession, panel_id: uuid.UUID, *, actor_id: uuid.
             data={"drifting": (panel.settings_drift or {}).get("drifting", 0)},
         )  # fmt: skip
     await session.commit()
-    return describe(panel)
+    return describe(panel, grace_days=grace_days)
 
 
-def describe(panel: Panel) -> dict:
+def describe(panel: Panel, *, grace_days: int = GRACE_DAYS) -> dict:
     """What the admin API returns: the policy, its meaning and the last verdict."""
     drift = panel.settings_drift if isinstance(panel.settings_drift, dict) else None
     return {
         "panel_id": panel.id,
         "policy": panel.expired_cleanup_policy,
-        "policies": [{"value": p, "label": POLICY_LABELS[p]} for p in POLICIES],
-        "grace_days": effective_days(panel),
+        "policies": [
+            {"value": "keep", "label": POLICY_LABELS["keep"]},
+            {"value": "aligned", "label": f"حذف خودکار مجاز است، ولی نه زودتر از مهلت تمدید ({grace_days} روز)"},
+        ],
+        "grace_days": effective_days(panel, grace_days),
         "default_grace_days": GRACE_DAYS,
         "expected_retention_days": getattr(panel, "expected_retention_days", None),
         "checked_at": panel.settings_drift_at,

@@ -24,7 +24,8 @@ async def _with_returns(session, scope, accounts):
     readings = await live.page_readings(session, accounts)  # ONE live read of the page: usage for the return rule AND the overlay
     used: dict[uuid.UUID, int | None] = {aid: r.traffic_used_bytes for aid, r in readings.items() if r is not None}
     elig = await returns.eligibility_for(session, scope, accounts, used=used)
-    outs = [returns.account_view(a, elig.get(a.id)) for a in accounts]
+    grace_days = await live.renewal.configured_grace_days(session)
+    outs = [returns.account_view(a, elig.get(a.id), grace_days=grace_days) for a in accounts]
     return await live.overlay_page(session, outs, accounts, readings)  # the panel's numbers, never an old copy
 
 
@@ -51,13 +52,20 @@ async def summary(ctx: StoreCtx, session: Session):
 
 
 @router.get("/return-rules")
-async def return_rules(ctx: StoreCtx):
-    """The rules as text and numbers, so every channel shows the same words."""
+async def return_rules(ctx: StoreCtx, session: Session):
+    """Current admin-configured policy; no customer-visible return counter is included."""
+    policy = await returns.configured_policy(session)
     return {
-        "text": returns.RULES_TEXT,
-        "max_days": returns.RETURN_MAX_DAYS,
-        "max_usage_percent": returns.RETURN_MAX_USAGE_PERCENT,
-        "daily_limit": returns.RETURN_DAILY_LIMIT,
+        "text": (
+            f"مرجوعی فقط تا {policy.max_days} روز پس از خرید و با مصرف حداکثر {policy.max_usage_percent}٪ حجم پلن ممکن است. "
+            f"{policy.free_mb} مگابایت مصرف اولیه رایگان است؛ {policy.auto_limit} مرجوعی در هر {policy.window_days} روز خودکار انجام می‌شود "
+            "و درخواست‌های بیشتر برای بررسی مدیر ثبت می‌شوند. مبلغ به کیف پول همین فروشگاه برمی‌گردد."
+        ),
+        "max_days": policy.max_days,
+        "max_usage_percent": policy.max_usage_percent,
+        "free_mb": policy.free_mb,
+        "auto_limit": policy.auto_limit,
+        "window_days": policy.window_days,
     }
 
 

@@ -18,6 +18,7 @@ from melorin.worker.jobs import (
     bank_sms_reconcile_job,
     receipt_grace_job,
     refund_recovery_job,
+    account_return_recovery_job,
     payment_inquiry_reconcile_job,
     ledger_audit_job,
     daily_report_job,
@@ -126,6 +127,7 @@ class WorkerSettings:
         bank_sms_reconcile_job,
         receipt_grace_job,
         refund_recovery_job,
+        account_return_recovery_job,
         payment_inquiry_reconcile_job,
         ledger_audit_job,
         identity_auto_link_job,
@@ -158,6 +160,7 @@ class WorkerSettings:
         cron(bank_sms_reconcile_job, second={30}, unique=True),
         cron(receipt_grace_job, second={10}, unique=True),
         cron(refund_recovery_job, minute={2, 12, 22, 32, 42, 52}, second={20}, unique=True),
+        cron(account_return_recovery_job, minute={6, 16, 26, 36, 46, 56}, second={40}, unique=True),
         cron(payment_inquiry_reconcile_job, minute={4, 19, 34, 49}, second={30}, unique=True),
     ]
     on_startup = startup

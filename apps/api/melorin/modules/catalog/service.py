@@ -49,7 +49,11 @@ async def enabled_for_store(session: AsyncSession, store: Store) -> list[tuple[P
     return [(p, sp) for p, sp in (await session.execute(q)).all()]
 
 
-async def get_sellable(session: AsyncSession, store: Store, product_id, *, allow_test: bool = False) -> tuple[Product, StoreProduct | None]:
+async def get_sellable(
+    session: AsyncSession, store: Store, product_id, *, allow_test: bool = False, new_sale: bool = False
+) -> tuple[Product, StoreProduct | None]:
+    """``new_sale`` = a first purchase (or its quote): a package hidden from the storefront is refused too, whatever the client
+    names. Renewals leave it False: the holder of an account keeps renewing it after the package left the shop window."""
     product = await session.get(Product, product_id)
     if not product or not product.is_active or product.archived_at is not None:
         raise AppError("PRODUCT_UNAVAILABLE", "این محصول در دسترس نیست.", 404)
@@ -60,7 +64,7 @@ async def get_sellable(session: AsyncSession, store: Store, product_id, *, allow
     if store.kind == "reseller" and not product.reseller_enabled:
         raise AppError("PRODUCT_UNAVAILABLE", "این محصول در دسترس نیست.", 404)
     sp = await session.scalar(select(StoreProduct).where(StoreProduct.store_id == store.id, StoreProduct.product_id == product.id))
-    if not sp or not sp.is_enabled:
+    if not sp or not sp.is_enabled or (new_sale and not sp.is_listed):
         raise AppError("PRODUCT_NOT_IN_STORE", "این محصول در این فروشگاه قابل فروش نیست.", 404)
     return product, sp
 

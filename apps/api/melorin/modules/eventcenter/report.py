@@ -22,6 +22,7 @@ from melorin.kernel.models.notifications import TelegramEventDestination
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.payments import Payment
 from melorin.kernel.models.referral import Commission, ReferralRelationship
+from melorin.kernel.models.stores import Store
 from melorin.kernel.models.tickets import Ticket
 from melorin.modules.eventcenter import service, topics
 
@@ -53,19 +54,42 @@ async def _count(session, col, *where) -> int:
 async def build(session, store_id: uuid.UUID | None, start: dt.datetime, end: dt.datetime, label: str) -> str:
     """The report text for one scope: a reseller store, or (``store_id`` None) the whole platform."""
 
+    admin = store_id is None
+    main_stores = select(Store.id).where(Store.kind == "main")
+
     def scope(col):
-        return [] if store_id is None else [col == store_id]
+        return [] if admin else [col == store_id]
+
+    def money_scope(col):
+        """A reseller store's customer money is the reseller's alone: the platform's totals hold Main Store money only."""
+        return [col.in_(main_stores)] if admin else [col == store_id]
 
     sales_n, sales = await _by_currency(
         session,
         Order.id,
-        Order.total,
+        (Order.total - Order.refunded_total).label("net_total"),
         Order.currency,
-        Order.status == OrderStatus.COMPLETED.value,
+        Order.status.in_((OrderStatus.COMPLETED.value, OrderStatus.PARTIALLY_REFUNDED.value)),
         revenue_only(Order.kind),
         Order.completed_at >= start,
         Order.completed_at < end,
-        *scope(Order.store_id),
+        *money_scope(Order.store_id),
+    )
+    # What reseller stores sold, at what the platform earned from it: the wholesale cost, never the customer's price.
+    wholesale_n, wholesale = (
+        await _by_currency(
+            session,
+            Order.id,
+            func.coalesce(Order.reseller_cost, 0) - func.coalesce(Order.reseller_cost_refunded, 0),
+            Order.currency,
+            Order.status.in_((OrderStatus.COMPLETED.value, OrderStatus.PARTIALLY_REFUNDED.value)),
+            revenue_only(Order.kind),
+            Order.completed_at >= start,
+            Order.completed_at < end,
+            Order.store_id.not_in(main_stores),
+        )
+        if admin
+        else (0, [])
     )
     tests_n = await _count(
         session, Order.id, Order.kind == "test", Order.completed_at >= start, Order.completed_at < end, *scope(Order.store_id)
@@ -78,7 +102,7 @@ async def build(session, store_id: uuid.UUID | None, start: dt.datetime, end: dt
         Payment.status == PaymentStatus.SUCCEEDED.value,
         Payment.updated_at >= start,
         Payment.updated_at < end,
-        *scope(Payment.store_id),
+        *money_scope(Payment.store_id),
     )
     failed_n = await _count(
         session,
@@ -86,7 +110,7 @@ async def build(session, store_id: uuid.UUID | None, start: dt.datetime, end: dt
         Payment.status == PaymentStatus.FAILED.value,
         Payment.updated_at >= start,
         Payment.updated_at < end,
-        *scope(Payment.store_id),
+        *money_scope(Payment.store_id),
     )
     tickets_n = await _count(session, Ticket.id, Ticket.created_at >= start, Ticket.created_at < end, *scope(Ticket.store_id))
     refs_n = await _count(
@@ -106,16 +130,16 @@ async def build(session, store_id: uuid.UUID | None, start: dt.datetime, end: dt
         *scope(Commission.store_id),
     )
     # What still waits for a person right now (not limited to the last 24 hours).
-    receipts = await _count(session, Payment.id, Payment.status == PaymentStatus.AWAITING_REVIEW.value, *scope(Payment.store_id))
+    receipts = await _count(session, Payment.id, Payment.status == PaymentStatus.AWAITING_REVIEW.value, *money_scope(Payment.store_id))
     open_tickets = await _count(session, Ticket.id, Ticket.status == "open", *scope(Ticket.store_id))
     review = await _count(session, Order.id, Order.needs_review.is_(True), *scope(Order.store_id))
 
-    admin = store_id is None
     lines = [
         f"📊 گزارش شبانه — {label}",
         f"{'کل پلتفرم' if admin else 'فروشگاه شما'} · ۲۴ ساعت گذشته",
         "",
-        f"🛒 فروش: {sales_n:,} سفارش — {format_totals(sales)}",
+        f"🛒 {'فروش فروشگاه اصلی' if admin else 'فروش'}: {sales_n:,} سفارش — {format_totals(sales)}",
+        *([f"🤝 فروش نمایندگی‌ها (سهم پلتفرم): {wholesale_n:,} سفارش — {format_totals(wholesale)}"] if admin else []),
         f"💳 پرداخت موفق: {paid_n:,} — {format_totals(paid)}  |  ناموفق: {failed_n:,}",
         f"🧪 اکانت تست: {tests_n:,}",
         f"🎫 تیکت جدید: {tickets_n:,}",

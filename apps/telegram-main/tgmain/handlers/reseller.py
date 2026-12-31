@@ -1,9 +1,8 @@
-"""Two-step reseller application (store name, then domain + bot token)."""
+"""Two-step reseller application (store name and reason, then the bot token). A domain is added later by the admin."""
 
 import logging
 
 from tgmain.ui import (
-    RESELLER_DOMAIN_ERRORS,
     RESELLER_TOKEN_ERRORS,
     esc,
 )
@@ -13,9 +12,9 @@ log = logging.getLogger("melorin.telegram.main")
 
 
 class ResellerMixin:
-    """Two-step reseller application (store name, then domain + bot token)."""
+    """Two-step reseller application (store name and reason, then the bot token). A domain is added later by the admin."""
 
-    # ----- reseller request (two steps: request -> admin approval -> domain + bot token) -----
+    # ----- reseller request (two steps: request -> admin approval -> bot token) -----
     async def cmd_reseller(self, ctx, arg):
         if self.channel != "main":  # reseller bots have no sub-resellers: keep the support-ticket request
             self._set_state(ctx.chat_id, {"new_ticket_subject": "🤖 درخواست ربات نماینده و همکاری"})
@@ -25,11 +24,12 @@ class ResellerMixin:
         last = apps[0] if apps else None  # newest first
         self._set_state(ctx.chat_id, None)
         if last and last["status"] == "awaiting_details":
-            self._set_state(ctx.chat_id, {"rs": "domain", "rs_app": last["id"]})
+            self._set_state(ctx.chat_id, {"rs": "token", "rs_app": last["id"]})
             return await self.send(
                 ctx.chat_id,
                 f"✅ درخواست نمایندگی «{esc(last['store_name'])}» تأیید شده است.\n\n"
-                "برای ساخت فروشگاه دو اطلاعات لازم است.\n<b>مرحلهٔ ۱ از ۲:</b> دامنهٔ فروشگاه را بفرستید (مثال: <code>shop.example.com</code>)\n\n"
+                "فقط توکن رباتِ فروشگاه را بفرستید (از @BotFather با /newbot بسازید؛ شکل آن <code>123456789:AA…</code> است). دامنه لازم نیست.\n"
+                "این ربات نباید هم‌زمان در برنامه یا سرور دیگری روشن باشد. توکن رمزنگاری ذخیره می‌شود و پیام شما از چت پاک می‌شود.\n\n"
                 "برای انصراف: /cancel",
                 html=True,
             )
@@ -41,12 +41,12 @@ class ResellerMixin:
                 html=True,
             )
         if last and last["status"] == "approved":
-            return await self.send(ctx.chat_id, "✅ فروشگاه نمایندگی شما فعال است. تنظیمات آن را از «پنل نماینده» در وب‌سایت ادامه دهید.")
+            return await self.send(ctx.chat_id, "✅ فروشگاه نمایندگی شما فعال است. ربات فروشگاه خود را باز کنید، /start بزنید و «🏪 مدیریت فروشگاه» را انتخاب کنید.")
         note = f"❌ درخواست قبلی شما رد شد: {esc(last.get('review_reason') or '—')}\n\n" if last and last["status"] == "rejected" else ""
         self._set_state(ctx.chat_id, {"rs": "name"})
         await self.send(
             ctx.chat_id,
-            f"{note}🤖 <b>درخواست نمایندگی</b>\nابتدا درخواست شما برای مدیریت ثبت می‌شود؛ پس از تأیید، دامنه و توکن ربات فروشگاه را از شما می‌گیریم.\n\n"
+            f"{note}🤖 <b>درخواست نمایندگی</b>\nابتدا درخواست شما برای مدیریت ثبت می‌شود؛ پس از تأیید، فقط توکن ربات فروشگاه را از شما می‌گیریم.\n\n"
             "<b>مرحلهٔ ۱ از ۲:</b> نام فروشگاه نمایندگی خود را بفرستید:\nبرای انصراف: /cancel",
             html=True,
         )
@@ -87,20 +87,12 @@ class ResellerMixin:
             self._set_state(ctx.chat_id, None)
             await self.send(
                 ctx.chat_id,
-                "✅ درخواست نمایندگی شما ثبت شد و در صف بررسی مدیریت است.\nپس از تأیید همین‌جا به شما اطلاع می‌دهیم و دامنه و توکن ربات را می‌گیریم.\n\n"
+                "✅ درخواست نمایندگی شما ثبت شد و در صف بررسی مدیریت است.\nپس از تأیید همین‌جا به شما اطلاع می‌دهیم و توکن ربات را می‌گیریم.\n\n"
                 "<b>کارهایی که از حالا باید انجام دهید:</b>\n"
                 "۱. در @BotFather با /newbot یک ربات برای فروشگاه بسازید و توکن را نگه دارید.\n"
-                "۲. یک دامنه یا زیردامنه تهیه کنید و رکورد A آن را به IP سرور اشاره دهید (IP را از مدیریت بپرسید).\n"
-                "۳. منتظر تأیید بمانید؛ بعد با /reseller دامنه و توکن را بفرستید تا فروشگاه ساخته شود.\n"
-                "۴. سپس در «پنل نماینده» قیمت‌ها را تنظیم کنید؛ مدیریت ورود گوگل/تلگرام دامنهٔ شما را هم دستی فعال می‌کند.",
-                html=True,
-            )
-        elif step == "domain":
-            self._set_state(ctx.chat_id, {"rs": "token", "rs_app": st["rs_app"], "rs_domain": text[:255]})
-            await self.send(
-                ctx.chat_id,
-                "<b>مرحلهٔ ۲ از ۲:</b> توکن رباتِ فروشگاه را بفرستید (از @BotFather با /newbot بسازید؛ شکل آن <code>123456789:AA…</code> است).\n"
-                "توکن رمزنگاری ذخیره می‌شود و پیام شما بعد از دریافت از چت پاک می‌شود.\nبرای انصراف: /cancel",
+                "۲. منتظر تأیید بمانید؛ بعد با /reseller توکن را بفرستید تا فروشگاه ساخته شود.\n"
+                "۳. سپس در ربات خودتان «🏪 مدیریت فروشگاه» کارت دریافت وجه و قیمت‌ها را تنظیم کنید.\n\n"
+                "دامنه لازم نیست؛ اگر بعداً سایت اختصاصی خواستید، مدیریت دامنهٔ شما را ثبت می‌کند.",
                 html=True,
             )
         elif step == "token":
@@ -109,13 +101,10 @@ class ResellerMixin:
                     ctx,
                     "POST",
                     f"/api/v1/reseller/applications/{st['rs_app']}/details",
-                    json={"domain": st["rs_domain"], "bot_token": text},
+                    json={"bot_token": text},
                 )
             except CoreError as exc:
                 await self.forget_message(ctx)
-                if exc.code in RESELLER_DOMAIN_ERRORS:
-                    self._set_state(ctx.chat_id, {"rs": "domain", "rs_app": st["rs_app"]})
-                    return await self.send(ctx.chat_id, f"⚠️ {exc.message}\nدامنه را دوباره بفرستید:")
                 if exc.code in RESELLER_TOKEN_ERRORS:
                     return await self.send(ctx.chat_id, f"⚠️ {exc.message}\nتوکن را دوباره بفرستید:")
                 self._set_state(ctx.chat_id, None)
@@ -124,7 +113,7 @@ class ResellerMixin:
             self._set_state(ctx.chat_id, None)
             await self.send(
                 ctx.chat_id,
-                f"🎉 فروشگاه «{esc(out['store_name'])}» ساخته شد.\nدامنه: <code>{esc(out['domain'])}</code>\nربات: @{esc(out['bot_username'] or '—')}\n\n"
-                "تنظیمات و قیمت‌ها را از «پنل نماینده» در وب‌سایت ادامه دهید.",
+                f"🎉 فروشگاه «{esc(out['store_name'])}» ساخته شد.\nربات: @{esc(out['bot_username'] or '—')}\n\n"
+                "ربات خودتان را باز کنید، /start بزنید و از «🏪 مدیریت فروشگاه» کارت دریافت وجه و قیمت‌ها را تنظیم کنید.",
                 html=True,
             )

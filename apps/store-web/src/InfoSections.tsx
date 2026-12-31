@@ -56,6 +56,7 @@ export function WhySection() {
 }
 
 export function Faq() {
+  const rules = useStoreBrand().settings?.rules; // the store's own terms, the same text its bot shows
   const items = [
     [
       'چطور سرویس را فعال کنم؟',
@@ -68,7 +69,8 @@ export function Faq() {
     ['تمدید یا استرداد چطور است؟', 'برای تمدید یا مشکل در سفارش، از بخش تیکت‌ها با پشتیبانی در تماس باشید.'],
     [
       'قوانین استفاده',
-      'استفاده غیرقانونی یا فروش مجدد بدون همکاری رسمی مجاز نیست؛ سرویس تست محدود به یک‌بار برای هر کاربر است.',
+      rules ??
+        'استفاده غیرقانونی یا فروش مجدد بدون همکاری رسمی مجاز نیست؛ سرویس تست محدود به یک‌بار برای هر کاربر است.',
     ],
   ];
   return (
@@ -82,7 +84,7 @@ export function Faq() {
               {q}
               <ChevronDown size={20} className="chev shrink-0 text-muted transition-transform" />
             </summary>
-            <p className="px-5 pb-5 leading-8 text-muted">{a}</p>
+            <p className="whitespace-pre-line break-words px-5 pb-5 leading-8 text-muted">{a}</p>
           </details>
         ))}
       </div>

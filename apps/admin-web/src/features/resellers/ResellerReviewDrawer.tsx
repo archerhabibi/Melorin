@@ -45,13 +45,13 @@ export function ReviewDrawer({
   onDone?: Json;
 }) {
   const pending = a.status === 'pending';
-  const awaiting = a.status === 'awaiting_details'; // approved as a request; the applicant still has to send domain + bot token
+  const awaiting = a.status === 'awaiting_details'; // approved as a request; the applicant still has to send the bot token
   const [debt, setDebt] = useState('0');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [bot, setBot] = useState(a);
-  const twoStep = pending && !(a.domain && a.has_bot_token); // filed from Telegram: details are collected after approval
+  const twoStep = pending && !a.has_bot_token; // filed from Telegram: the bot token is collected after approval
 
   const run = async (path: string, body: Json, okMsg: Json) => {
     setBusy(true);
@@ -75,8 +75,8 @@ export function ReviewDrawer({
     const who = a.user_name || a.user_email || 'متقاضی';
     const warn = twoStep || bot.bot_verified ? '' : '\n\n⚠ ربات هنوز توسط تلگرام تأیید نشده است.';
     const msg = twoStep
-      ? `درخواست «${a.store_name}» تأیید می‌شود. ${who} در ربات تلگرام دامنه و توکن ربات را می‌فرستد و فروشگاه با همان اطلاعات ساخته می‌شود. سقف بدهی: ${num(debt)}.`
-      : `فروشگاه «${a.store_name}» روی دامنهٔ ${a.domain} ساخته می‌شود و ${who} مالک آن خواهد بود. سقف بدهی: ${num(debt)}.${warn}`;
+      ? `درخواست «${a.store_name}» تأیید می‌شود. ${who} در ربات تلگرام توکن ربات را می‌فرستد و فروشگاه با همان ربات ساخته می‌شود. سقف بدهی: ${num(debt)}.`
+      : `فروشگاه «${a.store_name}» ${a.domain ? `روی دامنهٔ ${a.domain} ` : ''}ساخته می‌شود و ${who} مالک آن خواهد بود. سقف بدهی: ${num(debt)}.${warn}`;
     if (
       !(await confirmDialog(msg, {
         help: { slug: 'reseller-applications', anchor: 'approve-application' },
@@ -88,7 +88,7 @@ export function ReviewDrawer({
     const d = await run(
       `/api/v1/admin/reseller-applications/${a.id}/review`,
       { approve: true, debt_limit: Number(debt || 0), reason: reason.trim() || null },
-      twoStep ? 'درخواست تأیید شد؛ منتظر دامنه و توکن از متقاضی' : 'نمایندگی تأیید شد و فروشگاه ساخته شد',
+      twoStep ? 'درخواست تأیید شد؛ منتظر توکن ربات از متقاضی' : 'نمایندگی تأیید شد و فروشگاه ساخته شد',
     );
     if (d) onDone();
   };
@@ -186,7 +186,7 @@ export function ReviewDrawer({
               {a.domain}
             </a>
           ) : (
-            <span className="text-[var(--mu)]">هنوز ارسال نشده</span>
+            <span className="text-[var(--mu)]">ندارد (بعداً در «نمایندگان» ثبت می‌شود)</span>
           ),
         )}
         {row(
@@ -213,14 +213,14 @@ export function ReviewDrawer({
       {twoStep && (
         <p className="flex items-start gap-2 rounded-xl bg-[var(--inb)] p-3 text-xs leading-6 text-[var(--in)]">
           <AlertTriangle size={15} className="mt-0.5 shrink-0" />
-          این درخواست بدون دامنه و ربات ثبت شده (از ربات تلگرام). با تأیید، متقاضی در تلگرام دامنه و توکن را می‌فرستد و
-          فروشگاه همان لحظه ساخته می‌شود.
+          این درخواست بدون توکن ربات ثبت شده (از ربات تلگرام). با تأیید، متقاضی در تلگرام توکن را می‌فرستد و فروشگاه
+          همان لحظه ساخته می‌شود. دامنه لازم نیست.
         </p>
       )}
       {awaiting && (
         <p className="flex items-start gap-2 rounded-xl bg-[var(--inb)] p-3 text-xs leading-6 text-[var(--in)]">
           <Clock size={15} className="mt-0.5 shrink-0" />
-          تأیید شده؛ منتظر دامنه و توکن ربات از متقاضی هستیم. سقف بدهی تأییدشده: {num(a.approved_debt_limit ?? 0)}. برای
+          تأیید شده؛ منتظر توکن ربات از متقاضی هستیم. سقف بدهی تأییدشده: {num(a.approved_debt_limit ?? 0)}. برای
           منصرف‌شدن، دلیل را بنویسید و «لغو تأیید و رد» را بزنید.
         </p>
       )}

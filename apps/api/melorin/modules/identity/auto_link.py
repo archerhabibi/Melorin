@@ -13,7 +13,7 @@ import uuid
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from melorin.core import audit
+from melorin.core import audit, store_team
 from melorin.core.config import get_settings
 from melorin.core.db import utcnow
 from melorin.domain.identity_auto_link import Account, Outcome, Resolution, resolve
@@ -123,6 +123,12 @@ async def merge(session: AsyncSession, keeper: User, shell: User, *, reason: str
         if m.store_id not in held:
             m.user_id = keeper.id
             held.add(m.store_id)
+        elif m.role == store_team.MANAGER and m.status == "active":  # a reseller account stays one after the merge
+            kept = await session.scalar(
+                select(StoreMembership).where(StoreMembership.store_id == m.store_id, StoreMembership.user_id == keeper.id)
+            )
+            if kept is not None and kept.role == "customer":
+                kept.role, m.role = store_team.MANAGER, "customer"
     await session.execute(
         update(RefreshToken).where(RefreshToken.user_id == shell.id, RefreshToken.revoked_at.is_(None)).values(revoked_at=now)
     )

@@ -39,7 +39,7 @@ class CommissionRuleIn(StoreRuleIn):
 def _links(store: Store, code: str) -> dict:
     """Share links of THIS store: its own website and its own bot (never another store's)."""
     return {
-        "web": f"https://{store.domain}/?ref={code}" if store.domain else None,
+        "web": f"https://{store.domain}/?ref={code}" if store.domain and store.has_website else None,
         "telegram": f"https://t.me/{store.bot_username}?start=ref_{code}" if store.bot_username else None,
     }
 

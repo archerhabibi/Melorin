@@ -50,7 +50,8 @@ async def drift_last(panel_id: uuid.UUID, admin: AdminUser, session: Session):
     panel = await session.get(Panel, panel_id)
     if not panel:
         raise NotFound("پنل")
-    return settings_drift.describe(panel)
+    grace_days = await settings_drift.configured_grace_days(session)
+    return settings_drift.describe(panel, grace_days=grace_days)
 
 
 @router.post("/panels/{panel_id}/settings-drift/check")
