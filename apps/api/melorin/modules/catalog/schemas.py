@@ -2,8 +2,9 @@ import datetime as dt
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from melorin.core.limits import MAX_COUNT, MAX_MONEY
+from melorin.domain.store_branding import LIMITS
 
 
 ImageFit = Literal["cover", "contain"]  # cover = fill the card box and crop | contain = show the whole picture
@@ -161,13 +162,37 @@ class StoreLogoState(BaseModel):
     logo: StoreLogoManageOut | None  # None = the store has no logo (the monogram is shown)
 
 
+class PublicBranding(BaseModel):
+    """A store's public settings, the same for its website and its bots (``domain.store_branding``). Unset = the default."""
+
+    primary_color: str | None = Field(default=None, description="#rrggbb")
+    support_url: str | None = Field(default=None, description="https:// or tg:// link to the store's support")
+    contact: str | None = Field(default=None, description="phone, e-mail or opening hours, as plain text")
+    headline: str | None = Field(default=None, description="heading of the store's home page")
+    intro: str | None = Field(default=None, description="introduction on the store's home page")
+
+
+class BrandingChanges(BaseModel):
+    """Change some branding settings: a field that is not sent is kept, ``""`` or ``null`` removes it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    primary_color: str | None = Field(default=None, max_length=LIMITS["primary_color"])
+    support_url: str | None = Field(
+        default=None, max_length=LIMITS["support_url"], description="https:// or tg:// link, or a Telegram @username"
+    )
+    contact: str | None = Field(default=None, max_length=LIMITS["contact"])
+    headline: str | None = Field(default=None, max_length=LIMITS["headline"])
+    intro: str | None = Field(default=None, max_length=LIMITS["intro"])
+
+
 class StoreOut(BaseModel):
     id: uuid.UUID
     kind: str
     name: str
     slug: str
     currency: str
-    branding: dict | None
+    branding: PublicBranding | None
     bot_username: str | None
     domain: str | None = None  # public hostname of the store website (used by the bots' account button)
     bot_messages: dict | None = None  # public bot texts (welcome / support / rules) a reseller store customises

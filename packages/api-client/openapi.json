@@ -2296,6 +2296,75 @@
         "title": "BotTokenIn",
         "type": "object"
       },
+      "BrandingChanges": {
+        "additionalProperties": false,
+        "description": "Change some branding settings: a field that is not sent is kept, ``\"\"`` or ``null`` removes it.",
+        "properties": {
+          "contact": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact"
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headline"
+          },
+          "intro": {
+            "anyOf": [
+              {
+                "maxLength": 600,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intro"
+          },
+          "primary_color": {
+            "anyOf": [
+              {
+                "maxLength": 7,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Color"
+          },
+          "support_url": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "https:// or tg:// link, or a Telegram @username",
+            "title": "Support Url"
+          }
+        },
+        "title": "BrandingChanges",
+        "type": "object"
+      },
       "BulkConfirmIn": {
         "properties": {
           "count": {
@@ -8336,6 +8405,73 @@
         "title": "ProgramIn",
         "type": "object"
       },
+      "PublicBranding": {
+        "description": "A store's public settings, the same for its website and its bots (``domain.store_branding``). Unset = the default.",
+        "properties": {
+          "contact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "phone, e-mail or opening hours, as plain text",
+            "title": "Contact"
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "heading of the store's home page",
+            "title": "Headline"
+          },
+          "intro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "introduction on the store's home page",
+            "title": "Intro"
+          },
+          "primary_color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "#rrggbb",
+            "title": "Primary Color"
+          },
+          "support_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "https:// or tg:// link to the store's support",
+            "title": "Support Url"
+          }
+        },
+        "title": "PublicBranding",
+        "type": "object"
+      },
       "PurchaseIntentIn": {
         "additionalProperties": false,
         "description": "The customer's selected purchase, not a price/order authorization. Core re-quotes before any wallet debit.",
@@ -10151,6 +10287,7 @@
         "type": "object"
       },
       "StoreBrandingUpdate": {
+        "description": "Only what is sent changes: single branding settings and single bot texts.",
         "properties": {
           "bot_messages": {
             "anyOf": [
@@ -10166,13 +10303,12 @@
           "branding": {
             "anyOf": [
               {
-                "type": "object"
+                "$ref": "#/components/schemas/BrandingChanges"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Branding"
+            ]
           }
         },
         "title": "StoreBrandingUpdate",
@@ -10337,13 +10473,12 @@
           "branding": {
             "anyOf": [
               {
-                "type": "object"
+                "$ref": "#/components/schemas/PublicBranding"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Branding"
+            ]
           },
           "currency": {
             "title": "Currency",

@@ -295,14 +295,16 @@ async def test_branding_update_is_stored_on_this_store_only_and_audited():
     async with api_client() as (c, maker, main):
         w = await _world(c, maker, main)
         r = await c.patch(
-            _panel(w.a, "/branding"), headers=w.h["a"], json={"branding": {"title": "Shop A"}, "bot_messages": {"welcome": "hi"}}
+            _panel(w.a, "/branding"),
+            headers=w.h["a"],
+            json={"branding": {"contact": "09120000000"}, "bot_messages": {"welcome": "hi"}},
         )
         assert r.json() == {"ok": True}
         from melorin.kernel.models.stores import Store
 
         async with maker() as s:
             a, b = await s.get(Store, w.a.id), await s.get(Store, w.b.id)
-            assert a.branding == {"title": "Shop A"} and a.bot_messages == {"welcome": "hi"} and not b.branding
+            assert a.branding == {"contact": "09120000000"} and a.bot_messages == {"welcome": "hi"} and not b.branding
             assert await s.scalar(select(func.count()).select_from(AuditEvent).where(AuditEvent.action == "reseller.branding_updated")) == 1
 
 
@@ -814,4 +816,40 @@ async def test_the_public_store_answers_never_carry_the_internal_branding_record
         for url in (f"/api/v1/stores/{w.a.id}", f"/api/v1/stores/by-slug/{slug}", "/api/v1/stores/by-domain/shop-a.test"):
             r = await c.get(url, headers=w.h["a"])
             assert r.status_code == 200, (url, r.text)
-            assert r.json()["branding"] == {"primary_color": "#112233"}, url
+            shown = r.json()["branding"]
+            assert {k: v for k, v in shown.items() if v} == {"primary_color": "#112233"}, url
+            assert set(shown) == {"primary_color", "support_url", "contact", "headline", "intro"}, url
+
+
+async def test_branding_settings_are_validated_merged_and_keep_the_internal_records():
+    async with api_client() as (c, maker, main):
+        w = await _world(c, maker, main)
+        url = _panel(w.a, "/branding")
+        from melorin.kernel.models.stores import Store
+
+        async with maker() as s:
+            a = await s.get(Store, w.a.id)
+            a.branding = {"title": "old form", "primary_color": "red", "sub": {"display_name": "A"}}  # written before validation
+            await s.commit()
+        first = {"support_url": "@shop_support", "contact": "  09120000000 \n ", "intro": "line one\r\nline two"}
+        assert (await c.patch(url, headers=w.h["a"], json={"branding": first})).status_code == 200
+        second = {"primary_color": "#AABBCC", "contact": ""}
+        assert (await c.patch(url, headers=w.h["a"], json={"branding": second})).status_code == 200
+        want = {"primary_color": "#aabbcc", "support_url": "https://t.me/shop_support", "intro": "line one\nline two"}
+        async with maker() as s:
+            assert (await s.get(Store, w.a.id)).branding == {**want, "sub": {"display_name": "A"}}
+
+        for bad in (
+            {"primary_color": "blue"},
+            {"support_url": "http://plain.example"},
+            {"support_url": "javascript:alert(1)"},
+            {"support_url": "https://user:pw@evil.example"},
+            {"headline": "a\u0000b"},
+        ):
+            r = await c.patch(url, headers=w.h["a"], json={"branding": bad})
+            assert (r.status_code, _err(r)) == (422, "INVALID_BRANDING"), bad
+        for unknown in ({"title": "x"}, {"sub": {"display_name": "B"}}, {"sub_applied": {}}):
+            assert (await c.patch(url, headers=w.h["a"], json={"branding": unknown})).status_code == 422, unknown
+        async with maker() as s:
+            assert (await s.get(Store, w.a.id)).branding == {**want, "sub": {"display_name": "A"}}
+            assert not (await s.get(Store, w.b.id)).branding

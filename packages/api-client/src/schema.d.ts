@@ -8967,6 +8967,25 @@ export interface components {
             /** Token */
             token: string;
         };
+        /**
+         * BrandingChanges
+         * @description Change some branding settings: a field that is not sent is kept, ``""`` or ``null`` removes it.
+         */
+        BrandingChanges: {
+            /** Contact */
+            contact?: string | null;
+            /** Headline */
+            headline?: string | null;
+            /** Intro */
+            intro?: string | null;
+            /** Primary Color */
+            primary_color?: string | null;
+            /**
+             * Support Url
+             * @description https:// or tg:// link, or a Telegram @username
+             */
+            support_url?: string | null;
+        };
         /** BulkConfirmIn */
         BulkConfirmIn: {
             /** Count */
@@ -11151,6 +11170,37 @@ export interface components {
             referral_bonus: number;
         };
         /**
+         * PublicBranding
+         * @description A store's public settings, the same for its website and its bots (``domain.store_branding``). Unset = the default.
+         */
+        PublicBranding: {
+            /**
+             * Contact
+             * @description phone, e-mail or opening hours, as plain text
+             */
+            contact?: string | null;
+            /**
+             * Headline
+             * @description heading of the store's home page
+             */
+            headline?: string | null;
+            /**
+             * Intro
+             * @description introduction on the store's home page
+             */
+            intro?: string | null;
+            /**
+             * Primary Color
+             * @description #rrggbb
+             */
+            primary_color?: string | null;
+            /**
+             * Support Url
+             * @description https:// or tg:// link to the store's support
+             */
+            support_url?: string | null;
+        };
+        /**
          * PurchaseIntentIn
          * @description The customer's selected purchase, not a price/order authorization. Core re-quotes before any wallet debit.
          */
@@ -11785,12 +11835,14 @@ export interface components {
             /** Value */
             value: unknown;
         };
-        /** StoreBrandingUpdate */
+        /**
+         * StoreBrandingUpdate
+         * @description Only what is sent changes: single branding settings and single bot texts.
+         */
         StoreBrandingUpdate: {
             /** Bot Messages */
             bot_messages?: Record<string, never> | null;
-            /** Branding */
-            branding?: Record<string, never> | null;
+            branding?: components["schemas"]["BrandingChanges"] | null;
         };
         /**
          * StoreLogoManageOut
@@ -11856,8 +11908,7 @@ export interface components {
             bot_messages?: Record<string, never> | null;
             /** Bot Username */
             bot_username: string | null;
-            /** Branding */
-            branding: Record<string, never> | null;
+            branding: components["schemas"]["PublicBranding"] | null;
             /** Currency */
             currency: string;
             /** Domain */

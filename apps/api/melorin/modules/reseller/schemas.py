@@ -6,7 +6,7 @@ from typing import Annotated
 from pydantic import BaseModel, Field, HttpUrl, StringConstraints, field_validator, model_validator
 
 from melorin.core.brand import normalize_store_name
-from melorin.modules.catalog.schemas import RenewalOut
+from melorin.modules.catalog.schemas import BrandingChanges, RenewalOut
 from melorin.core.limits import MAX_MONEY
 
 
@@ -56,7 +56,9 @@ class ApplicationDetailsIn(BaseModel):
 
 
 class StoreBrandingUpdate(BaseModel):
-    branding: dict | None = None
+    """Only what is sent changes: single branding settings and single bot texts."""
+
+    branding: BrandingChanges | None = None
     bot_messages: dict | None = None
 
 

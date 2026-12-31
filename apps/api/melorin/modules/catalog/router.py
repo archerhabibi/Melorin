@@ -21,6 +21,7 @@ from melorin.modules.catalog.schemas import (
     CouponValidateIn,
     BundleOut,
     BundleChoiceOut,
+    PublicBranding,
     QuoteRequest,
     QuoteWalletOut,
     QueueAfter,
@@ -39,13 +40,14 @@ public = APIRouter(tags=["catalog"])
 
 
 def _store_out(s: Store) -> StoreOut:
+    branding = public_branding(s.branding)
     return StoreOut(
         id=s.id,
         kind=s.kind,
         name=s.name,
         slug=s.slug,
         currency=s.currency,
-        branding=public_branding(s.branding),
+        branding=PublicBranding.model_validate(branding) if branding else None,
         bot_username=s.bot_username,
         domain=s.domain,
         bot_messages=s.bot_messages,

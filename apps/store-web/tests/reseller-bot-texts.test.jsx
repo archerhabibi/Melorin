@@ -5,7 +5,10 @@ import userEvent from '@testing-library/user-event';
 import { Branding } from '../src/reseller/ResellerSettings.tsx';
 
 const res = (body, status = 200) => new Response(JSON.stringify(body), { status });
-const STORE = { branding: { title: 'Shop' }, bot_messages: { welcome: 'hi', rules: 'no spam' } };
+const STORE = {
+  branding: { primary_color: null, support_url: 'https://t.me/shop', contact: '0912' },
+  bot_messages: { welcome: 'hi', rules: 'no spam' },
+};
 
 function stub(loads = [() => res(STORE)]) {
   const patches = [];
@@ -41,12 +44,34 @@ describe('reseller bot texts', () => {
     const { coreFetch, patches } = stub();
     show(coreFetch);
     await waitFor(() => expect(save()).toBeEnabled());
-    await userEvent.click(save());
+    await userEvent.click(save()); // nothing changed: nothing is sent
     await userEvent.clear(field('قوانین فروشگاه'));
     await userEvent.click(save());
-    await waitFor(() => expect(patches).toHaveLength(2));
-    expect(patches[0]).not.toHaveProperty('bot_messages');
-    expect(patches[1].bot_messages).toEqual({ rules: '' });
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toEqual({ bot_messages: { rules: '' } });
+  });
+
+  it('sends only the changed branding settings; an emptied one as empty', async () => {
+    const { coreFetch, patches } = stub();
+    show(coreFetch);
+    const support = () => field('لینک پشتیبانی (https:// یا @username)');
+    await waitFor(() => expect(support()).toHaveValue('https://t.me/shop'));
+    await userEvent.clear(support());
+    await userEvent.type(field('تیتر صفحهٔ اصلی'), 'سلام');
+    await userEvent.click(save());
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toEqual({ branding: { support_url: '', headline: 'سلام' } });
+  });
+
+  it('keeps the default colour until one is picked, and can go back to it', async () => {
+    const { coreFetch, patches } = stub([() => res({ ...STORE, branding: { primary_color: '#aa0000' } })]);
+    show(coreFetch);
+    const back = () => screen.getByRole('button', { name: 'رنگ پیش‌فرض' });
+    await waitFor(() => expect(back()).toBeEnabled());
+    await userEvent.click(back());
+    await userEvent.click(save());
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toEqual({ branding: { primary_color: '' } });
   });
 
   it('saves nothing until the current settings were read', async () => {

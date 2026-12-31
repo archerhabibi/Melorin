@@ -15,6 +15,7 @@ from melorin.modules.reseller.schemas import (
     StoreBrandingUpdate,
 )
 from melorin.modules.catalog import logos
+from melorin.modules.catalog.branding import merged_branding
 from melorin.modules.catalog.schemas import LogoFit, StoreLogoState
 from melorin.modules.panelops import sub_branding
 from melorin.modules.wallet import service as wallet
@@ -46,16 +47,23 @@ async def profile(ctx: OwnerCtx, session: Session):
 
 @router.patch("/stores/{store_id}/reseller/branding")
 async def branding(body: StoreBrandingUpdate, ctx: OwnerCtx, session: Session):
+    # the bot and the site may save at once, and the subscription-branding form writes the same column
+    await session.refresh(ctx.store, ["branding", "bot_messages"], with_for_update=True)
+    changed = []
     if body.branding is not None:
-        # "sub" / "sub_applied" belong to the validated subscription-branding endpoints and the admin apply action: this generic
-        # patch can neither set nor wipe them.
-        keep = {k: v for k, v in (ctx.store.branding or {}).items() if k in ("sub", "sub_applied")}
-        ctx.store.branding = {**{k: v for k, v in body.branding.items() if k not in ("sub", "sub_applied")}, **keep}
+        ctx.store.branding = merged_branding(ctx.store.branding, body.branding)
+        changed += sorted(body.branding.model_fields_set)
     if body.bot_messages is not None:
-        await session.refresh(ctx.store, ["bot_messages"], with_for_update=True)  # the bot and the site may save at once
         ctx.store.bot_messages = merge_bot_texts(ctx.store.bot_messages, body.bot_messages)
+        changed += sorted(body.bot_messages)
     audit.record(
-        session, "reseller.branding_updated", actor_id=ctx.user.id, entity_type="store", entity_id=ctx.store.id, store_id=ctx.store.id
+        session,
+        "reseller.branding_updated",
+        actor_id=ctx.user.id,
+        entity_type="store",
+        entity_id=ctx.store.id,
+        store_id=ctx.store.id,
+        data={"fields": changed},
     )
     await session.commit()
     return {"ok": True}

@@ -10,6 +10,22 @@ const BOT_TEXTS = [
   ['rules', 'قوانین فروشگاه', 3000],
 ] as const;
 const NO_TEXTS: Record<string, string> = { welcome: '', support: '', rules: '' };
+// the public settings of core's `domain/store_branding.py`: names and limits are the same there
+const BRAND_FIELDS = [
+  ['headline', 'تیتر صفحهٔ اصلی', 80],
+  ['support_url', 'لینک پشتیبانی (https:// یا @username)', 200],
+  ['contact', 'راه تماس (تلفن، ایمیل، ساعت پاسخ‌گویی)', 200],
+] as const;
+const NO_BRAND: Record<string, string> = { primary_color: '', headline: '', support_url: '', contact: '', intro: '' };
+const DEFAULT_COLOR = '#10233f';
+
+/** The keys of `values` that differ from `saved`; an emptied one is sent as `''` (core removes it). */
+const changedOf = (values: Record<string, string>, saved: Record<string, string>) =>
+  Object.fromEntries(Object.keys(values).flatMap((k) => (values[k] === saved[k] ? [] : [[k, values[k]]])));
+
+/** Known settings of a stored answer, as form values (null or missing = empty). */
+const formOf = (empty: Record<string, string>, stored: Rec | null | undefined) =>
+  Object.fromEntries(Object.keys(empty).map((k) => [k, String((stored || {})[k] ?? '')]));
 
 export function Branding({
   coreFetch,
@@ -22,7 +38,8 @@ export function Branding({
   storeId?: Json;
   notify?: Json;
 }) {
-  const [b, setB] = useState({ title: '', primary_color: '#10233f', support_url: '' });
+  const [b, setB] = useState(NO_BRAND);
+  const [savedB, setSavedB] = useState(NO_BRAND);
   const [texts, setTexts] = useState(NO_TEXTS);
   const [saved, setSaved] = useState(NO_TEXTS);
   // nothing may be saved over settings that have not been read: that would replace them with the empty form
@@ -33,8 +50,10 @@ export function Branding({
       const r = await coreFetch(`/api/v1/stores/${storeId}`);
       if (!r.ok) return setState('failed');
       const s = await r.json();
-      const current = { ...NO_TEXTS, ...(s.bot_messages || {}) };
-      setB((x) => ({ ...x, ...(s.branding || {}) }));
+      const brand = formOf(NO_BRAND, s.branding);
+      const current = formOf(NO_TEXTS, s.bot_messages);
+      setB(brand);
+      setSavedB(brand);
       setTexts(current);
       setSaved(current);
       setState('ready');
@@ -46,52 +65,76 @@ export function Branding({
     void load();
   }, [load]);
   const save = async () => {
-    const body: Rec = { branding: b };
-    const changed = BOT_TEXTS.filter(([k]) => texts[k] !== saved[k]);
-    if (changed.length) body.bot_messages = Object.fromEntries(changed.map(([k]) => [k, texts[k]]));
+    const body: Rec = {};
+    const brand = changedOf(b, savedB);
+    const changed = changedOf(texts, saved);
+    if (Object.keys(brand).length) body.branding = brand;
+    if (Object.keys(changed).length) body.bot_messages = changed;
+    if (!Object.keys(body).length) return notify('تغییری برای ذخیره نیست.');
     const r = await coreFetch(`${base}/branding`, { method: 'PATCH', headers: J, body: JSON.stringify(body) });
-    if (r.ok) setSaved(texts);
-    notify(r.ok ? 'برندینگ ذخیره شد' : await errOf(r, 'ذخیره ناموفق بود'));
+    if (!r.ok) return notify(await errOf(r, 'ذخیره ناموفق بود'));
+    notify('تنظیمات ذخیره شد');
+    await load(); // core may have normalised a value (an @username becomes its t.me link)
   };
+  const off = state !== 'ready';
   return (
     <div className={card}>
       <h4 className="font-extrabold">برندینگ فروشگاه</h4>
-      <div className="mt-3 grid gap-3 md:grid-cols-3">
-        <label className="text-xs font-bold">
-          عنوان
-          <input
-            className={`${inp} mt-1`}
-            value={b.title || ''}
-            onChange={(e) => setB({ ...b, title: e.target.value })}
-          />
-        </label>
-        <label className="text-xs font-bold">
-          رنگ اصلی
-          <input
-            type="color"
-            className={`${inp} mt-1 h-11`}
-            value={b.primary_color || '#10233f'}
-            onChange={(e) => setB({ ...b, primary_color: e.target.value })}
-          />
-        </label>
-        <label className="text-xs font-bold">
-          لینک پشتیبانی
-          <input
-            dir="ltr"
-            className={`${inp} mt-1`}
-            value={b.support_url || ''}
-            onChange={(e) => setB({ ...b, support_url: e.target.value })}
-          />
-        </label>
+      <p className="mt-1 text-xs text-muted">کادر خالی یعنی حالت پیش‌فرض.</p>
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        {BRAND_FIELDS.map(([k, label, max]) => (
+          <label key={k} className="text-xs font-bold">
+            {label}
+            <input
+              dir={k === 'support_url' ? 'ltr' : undefined}
+              className={`${inp} mt-1`}
+              maxLength={max}
+              disabled={off}
+              value={b[k]}
+              onChange={(e) => setB({ ...b, [k]: e.target.value })}
+            />
+          </label>
+        ))}
+        <div className="flex items-end gap-2">
+          <label className="flex-1 text-xs font-bold">
+            رنگ اصلی {b.primary_color ? '' : '(پیش‌فرض)'}
+            <input
+              type="color"
+              className={`${inp} mt-1 h-11`}
+              disabled={off}
+              value={b.primary_color || DEFAULT_COLOR}
+              onChange={(e) => setB({ ...b, primary_color: e.target.value })}
+            />
+          </label>
+          <button
+            type="button"
+            className={ghost}
+            disabled={off || !b.primary_color}
+            onClick={() => setB({ ...b, primary_color: '' })}
+          >
+            رنگ پیش‌فرض
+          </button>
+        </div>
       </div>
-      <p className="mt-4 text-xs text-muted">متن‌های ربات فروشگاه؛ کادر خالی یعنی متن پیش‌فرض.</p>
+      <label className="mt-3 block text-xs font-bold">
+        معرفی فروشگاه (صفحهٔ اصلی سایت)
+        <textarea
+          rows={3}
+          maxLength={600}
+          disabled={off}
+          className={`${inp} mt-1`}
+          value={b.intro}
+          onChange={(e) => setB({ ...b, intro: e.target.value })}
+        />
+      </label>
+      <p className="mt-4 text-xs text-muted">متن‌های فروشگاه؛ کادر خالی یعنی متن پیش‌فرض.</p>
       {BOT_TEXTS.map(([k, label, max]) => (
         <label key={k} className="mt-3 block text-xs font-bold">
           {label}
           <textarea
             rows={k === 'rules' ? 5 : 3}
             maxLength={max}
-            disabled={state !== 'ready'}
+            disabled={off}
             className={`${inp} mt-1`}
             value={texts[k]}
             onChange={(e) => setTexts({ ...texts, [k]: e.target.value })}
@@ -106,7 +149,7 @@ export function Branding({
           </button>
         </div>
       )}
-      <button disabled={state !== 'ready'} onClick={save} className={`${btn} mt-4`}>
+      <button disabled={off} onClick={save} className={`${btn} mt-4`}>
         ذخیره
       </button>
     </div>
