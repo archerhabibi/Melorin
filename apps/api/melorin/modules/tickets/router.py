@@ -5,7 +5,7 @@ from melorin.core import audit, codes, events
 from melorin.core.db import utcnow
 from melorin.core.deps import AuthSession, CurrentAuth, Session, StoreCtx
 from melorin.core.errors import AppError, NotFound
-from melorin.modules.tickets import queries, service
+from melorin.modules.tickets import queries, service, store_desk
 from melorin.kernel.models.tickets import Ticket, TicketMessage
 from melorin.modules.tickets.schemas import (
     AddMessage,
@@ -66,6 +66,7 @@ async def create(body: CreateTicket, ctx: StoreCtx, session: Session):
     audit.record(session, "ticket.created", actor_id=ctx.user.id, entity_type="ticket", entity_id=t.id, store_id=ctx.store.id)
     # message_id tells the Event Center which message to announce; status/priority changes carry none and stay silent.
     await events.emit(session, events.TICKET_UPDATED, {"ticket_id": t.id, "store_id": ctx.store.id, "message_id": first.id})
+    await store_desk.tell_resellers(session, t, first, opened=True)
     await session.commit()
     return tout(t)
 
@@ -152,6 +153,8 @@ async def add_message(ticket_id: uuid.UUID, body: AddMessage, auth: CurrentAuth,
     await events.emit(session, events.TICKET_UPDATED, {"ticket_id": t.id, "store_id": t.store_id, "message_id": m.id})
     if auth.is_admin_session and t.user_id != user.id:
         await service.notify_customer(session, t, body.body)
+    if not auth.is_admin_session:
+        await store_desk.tell_resellers(session, t, m)
     await session.commit()
     return service.message_out(m)
 

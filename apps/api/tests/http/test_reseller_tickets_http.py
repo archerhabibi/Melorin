@@ -4,11 +4,12 @@ import uuid
 
 from sqlalchemy import select
 
-from _http import add_user, api_client
+from _http import PASSWORD, add_user, api_client
 from melorin.core import events
+from melorin.kernel.models.stores import Store
 from melorin.kernel.models.system import AuditEvent, OutboxEvent
 from melorin.kernel.models.tickets import Ticket, TicketMessage
-from test_reseller_routes_http import _customer, _err, _panel, _world, public_dns  # noqa: F401
+from test_reseller_routes_http import V1, _customer, _err, _panel, _world, public_dns  # noqa: F401
 from test_reseller_team_http import _team_world
 
 
@@ -151,3 +152,46 @@ async def test_a_picture_reply_then_closing_is_final():
             assert r.status_code == 200 and r.json()["status"] == "closed", r.text
         late = await c.post(f"{url}/messages", headers=w.h["a"], json={"body": "دیر"})
         assert late.status_code == 409 and _err(late) == "TICKET_CLOSED"
+
+
+async def _site_login(c, maker, *, store=None):
+    """A new customer signed in on a website: the reseller store's own domain, or the Main Store when ``store`` is None."""
+    host = {}
+    if store is not None:
+        host = {"Host": f"{store.slug}.example.com"}
+        async with maker() as s:
+            row = await s.get(Store, store.id)
+            row.domain, row.site_enabled = host["Host"], True
+            await s.commit()
+    await add_user(maker, email="new@example.com")
+    r = await c.post(f"{V1}/auth/password/login", headers=host, json={"email": "new@example.com", "password": PASSWORD})
+    assert r.status_code == 200, r.text
+    return {**host, "Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+async def _told(maker):
+    async with maker() as s:
+        queued = (await s.scalars(select(OutboxEvent).where(OutboxEvent.topic == events.NOTIFY))).all()
+        return sorted(e.payload["user_id"] for e in queued if e.payload["kind"] == "store_ticket")
+
+
+async def test_every_reseller_account_is_told_about_a_customer_message_and_nobody_else():
+    async with api_client() as (c, maker, main):
+        w = await _two_stores(c, maker, main, world=_team_world)
+        h = await _site_login(c, maker, store=w.a)
+        r = await c.post(f"{V1}/stores/{w.a.id}/tickets", headers=h, json={"subject": "قطعی", "body": "وصل نمی‌شود"})
+        assert r.status_code == 201, r.text
+        team = sorted([str(w.owner_a.id), str(w.manager.id)])
+        assert await _told(maker) == team
+        r = await c.post(f"{V1}/tickets/{r.json()['id']}/messages", headers=h, json={"body": "هنوز"})
+        assert r.status_code == 200, r.text
+        assert await _told(maker) == sorted(team * 2)
+
+
+async def test_a_main_store_ticket_tells_no_reseller():
+    async with api_client() as (c, maker, main):
+        await _world(c, maker, main)
+        h = await _site_login(c, maker)
+        r = await c.post(f"{V1}/stores/{main.id}/tickets", headers=h, json={"subject": "سؤال", "body": "سلام"})
+        assert r.status_code == 201, r.text
+        assert await _told(maker) == []

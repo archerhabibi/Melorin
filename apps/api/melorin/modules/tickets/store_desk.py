@@ -9,9 +9,10 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from melorin.core import admin_telegram
+from melorin.core import admin_telegram, events, store_team
 from melorin.core.errors import NotFound
 from melorin.kernel.models.identity import User
+from melorin.kernel.models.stores import Store
 from melorin.kernel.models.tickets import Ticket, TicketMessage
 from melorin.modules.tickets import queries, service
 from melorin.modules.tickets.schemas import (
@@ -85,6 +86,26 @@ async def attachment(session: AsyncSession, store_id: uuid.UUID, ticket_id: uuid
     if m is None or m.ticket_id != t.id or m.is_internal or not m.attachment_id:
         raise NotFound("تصویر")
     return await service.attachment_response(session, m)
+
+
+async def tell_resellers(session: AsyncSession, t: Ticket, m: TicketMessage, *, opened: bool = False) -> None:
+    """One DM per reseller account for each message a customer writes in a reseller store; the Event Center group is optional.
+
+    Only for tickets the reseller may read, and never about a message one of the store's own accounts wrote. Does not commit."""
+    store = await session.get(Store, t.store_id)
+    if store is None or store.kind != "reseller" or await queries.in_store(session, store.id, t.id) is None:
+        return
+    team = await store_team.reseller_user_ids(session, store)
+    if m.author_id in team:
+        return
+    customer = (await _users(session, {m.author_id}))[m.author_id]
+    head = "🎫 تیکت جدید" if opened else "💬 پیام تازهٔ مشتری در تیکت"
+    body = f"فروشگاه «{store.name}» · {customer.display_name or 'مشتری'}\n{t.subject}\n\n{service.preview_of(m.body)}"
+    for user_id in team:
+        key = f"store_ticket:{m.id}:{user_id}"
+        await events.emit_user_notice(
+            session, user_id, store.id, "store_ticket", f"{head} #{t.number}", body, payload_dedup_key=key, dedup_key=key
+        )
 
 
 # The two writes. ``actor_type`` is "reseller" for one of the store's accounts and "admin" for a platform administrator who works

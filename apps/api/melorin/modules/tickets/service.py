@@ -151,18 +151,21 @@ async def last_messages(session: AsyncSession, ticket_ids: list[uuid.UUID]) -> d
     return {m.ticket_id: m for m in rows.all()}
 
 
+def preview_of(text: str) -> str:
+    """One line of a message for a notification; a picture without text gets the image placeholder."""
+    preview = text.strip().replace("\n", " ") or IMAGE_PLACEHOLDER
+    return preview if len(preview) <= 280 else preview[:277] + "…"
+
+
 async def notify_customer(session: AsyncSession, t: Ticket, text: str) -> None:
     """Queue a Telegram/in-app notification for the ticket owner (delivered by the outbox worker)."""
-    preview = text.strip().replace("\n", " ") or IMAGE_PLACEHOLDER
-    if len(preview) > 280:
-        preview = preview[:277] + "…"
     await events.emit_user_notice(
         session,
         t.user_id,
         t.store_id,
         "ticket_reply",
         f"🎧 پاسخ جدید به تیکت #{t.number or str(t.id)[:6]}",
-        f"{t.subject}\n\n{preview}",
+        f"{t.subject}\n\n{preview_of(text)}",
         payload_dedup_key=f"ticket_reply:{t.id}:{uuid.uuid4().hex[:8]}",
     )
 
