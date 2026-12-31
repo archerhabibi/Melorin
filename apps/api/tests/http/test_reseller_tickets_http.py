@@ -288,3 +288,34 @@ async def test_a_customer_of_the_store_reaches_no_desk_and_no_other_customers_ti
             assert r.status_code == 403, (method, path, r.text)
         assert (await c.get(f"{V1}{own}", headers=h)).status_code == 404
         assert await _messages(maker, w.ta) == [("سلام", False, None)]
+
+
+async def test_a_removed_additional_account_loses_the_desk_and_is_no_longer_told():
+    async with api_client() as (c, maker, main):
+        w = await _two_stores(c, maker, main, world=_team_world)
+        url = _panel(w.a, f"/tickets/{w.ta.id}")
+        assert (await c.get(url, headers=w.h["m"])).status_code == 200
+        removed = await c.delete(_panel(w.a, f"/team/{w.manager.id}"), headers=w.h["a"])
+        assert removed.status_code == 200, removed.text
+        for method, path, body in (("get", url, None), ("post", f"{url}/messages", {"body": "x"}), ("post", f"{url}/close", None)):
+            r = await c.request(method, path, headers=w.h["m"], json=body)
+            assert r.status_code == 403, (method, path, r.text)
+        assert await _messages(maker, w.ta) == [("سلام", False, None)]
+        h = await _site_login(c, maker, store=w.a)
+        r = await c.post(f"{V1}/stores/{w.a.id}/tickets", headers=h, json={"subject": "قطعی", "body": "وصل نمی‌شود"})
+        assert r.status_code == 201, r.text
+        assert await _told(maker) == [str(w.owner_a.id)]
+
+
+async def test_a_reseller_can_neither_attach_nor_fetch_a_picture_that_is_not_part_of_his_thread():
+    png = {"file": ("a.png", b"\x89PNG\r\n\x1a\n0", "image/png")}
+    async with api_client() as (c, maker, main):
+        w = await _two_stores(c, maker, main)
+        theirs = await c.post(_panel(w.b, "/tickets/attachments"), headers=w.h["b"], files=png)
+        sent = await c.post(_panel(w.b, f"/tickets/{w.tb.id}/messages"), headers=w.h["b"], json={"attachment_id": theirs.json()["id"]})
+        assert sent.status_code == 201, sent.text
+        stolen = await c.post(_panel(w.a, f"/tickets/{w.ta.id}/messages"), headers=w.h["a"], json={"attachment_id": theirs.json()["id"]})
+        assert stolen.status_code == 404, stolen.text  # not the sender's upload
+        other = await c.get(_panel(w.a, f"/tickets/{w.ta.id}/messages/{sent.json()['id']}/attachment"), headers=w.h["a"])
+        assert other.status_code == 404, other.text  # his own ticket id with another store's message id
+        assert await _messages(maker, w.ta) == [("سلام", False, None)]
