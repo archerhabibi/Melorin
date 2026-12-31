@@ -30,7 +30,7 @@ insert into alembic_version values ('0001_initial_baseline');
 -- migration 0005 needs orders, migration 0006 needs servers and the two columns (with their keys and indexes) that point at it,
 -- migration 0007 reads panels.kind and each slot's target, migration 0008 moves bundle_members and orders.selected_panel_id,
 -- migration 0009 reads orders.kind, status and bundle_id, migration 0011 extends account_returns (keys to users.id and ledger_transactions.id)
--- and backfills orders from total and reseller_cost
+-- and backfills orders from total and reseller_cost, migration 0012 adds a column to ticket_messages
 create table backup_runs (
   status varchar(20) not null, location varchar(300), size bigint, details text,
   target varchar(12) not null default 'melorin', id uuid primary key, created_at timestamptz not null default now()
@@ -40,6 +40,12 @@ create table tickets (
   priority varchar(10) not null default 'normal', department varchar(50), id uuid primary key,
   updated_at timestamptz not null default now(), created_at timestamptz not null default now()
 );
+create table ticket_messages (
+  ticket_id uuid not null constraint fk_ticket_messages_ticket_id_tickets references tickets (id), author_id uuid not null,
+  is_staff boolean not null, is_internal boolean not null default false, body text not null, edited_at timestamptz,
+  attachment_id uuid, id uuid constraint pk_ticket_messages primary key, created_at timestamptz not null default now()
+);
+create index ix_ticket_messages_ticket_id on ticket_messages (ticket_id);
 create table stores (id uuid primary key);
 create table ledger_transactions (id uuid primary key);
 create table panels (id uuid constraint pk_panels primary key, kind varchar(20) not null);
