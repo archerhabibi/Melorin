@@ -32,11 +32,13 @@ export function Branding({
   base,
   storeId,
   notify,
+  onSaved,
 }: {
   coreFetch?: Json;
   base?: Json;
   storeId?: Json;
   notify?: Json;
+  onSaved?: () => void;
 }) {
   const [b, setB] = useState(NO_BRAND);
   const [savedB, setSavedB] = useState(NO_BRAND);
@@ -74,13 +76,14 @@ export function Branding({
     const r = await coreFetch(`${base}/branding`, { method: 'PATCH', headers: J, body: JSON.stringify(body) });
     if (!r.ok) return notify(await errOf(r, 'ذخیره ناموفق بود'));
     notify('تنظیمات ذخیره شد');
+    onSaved?.();
     await load(); // core may have normalised a value (an @username becomes its t.me link)
   };
   const off = state !== 'ready';
   return (
     <div className={card}>
       <h4 className="font-extrabold">برندینگ فروشگاه</h4>
-      <p className="mt-1 text-xs text-muted">کادر خالی یعنی حالت پیش‌فرض.</p>
+      <p className="mt-1 text-xs text-muted">روی سایت فروشگاه شما نمایش داده می‌شود؛ کادر خالی یعنی حالت پیش‌فرض.</p>
       <div className="mt-3 grid gap-3 md:grid-cols-2">
         {BRAND_FIELDS.map(([k, label, max]) => (
           <label key={k} className="text-xs font-bold">

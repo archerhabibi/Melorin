@@ -123,7 +123,7 @@ export default function Reseller({
                   storeName={mine.name}
                   onChanged={onBrandChange}
                 />
-                <Branding coreFetch={coreFetch} base={base} storeId={mine.id} notify={notify} />
+                <Branding coreFetch={coreFetch} base={base} storeId={mine.id} notify={notify} onSaved={onBrandChange} />
                 <PayConfig coreFetch={coreFetch} base={base} notify={notify} primary={primary} />
               </div>
             )}

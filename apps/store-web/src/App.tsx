@@ -100,11 +100,17 @@ export default function App() {
     hasBot,
     storeName,
     storeLogo,
+    storeSettings,
   } = useStoreCatalog(coreFetch, reloadKey);
   // ADR-R3: the store's own name is the brand; the platform's name is never assumed. Neutral until the store is known.
   const brand = useMemo(
-    () => ({ name: storeName || NEUTRAL_STORE_NAME, loading: catalogLoading && !storeName, logo: storeLogo }),
-    [storeName, catalogLoading, storeLogo],
+    () => ({
+      name: storeName || NEUTRAL_STORE_NAME,
+      loading: catalogLoading && !storeName,
+      logo: storeLogo,
+      settings: storeSettings,
+    }),
+    [storeName, catalogLoading, storeLogo, storeSettings],
   );
   useDocumentBrand(brand);
   const tgBot = hasBot && (tgCfg ? tgCfg.bot_login : true);

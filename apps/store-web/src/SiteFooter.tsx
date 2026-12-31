@@ -4,7 +4,8 @@ import { useStoreBrand } from './storeBrand.tsx';
 import type { Json } from './types';
 
 export function SiteFooter({ inApp, goAccount, accessToken }: { inApp?: Json; goAccount?: Json; accessToken?: Json }) {
-  const { name, loading } = useStoreBrand();
+  const { name, loading, settings = {} } = useStoreBrand();
+  const { supportUrl, contact, support } = settings;
   const year = new Intl.NumberFormat('fa-IR', { useGrouping: false }).format(new Date().getFullYear());
   return (
     <footer className="border-t border-line bg-surface/50">
@@ -45,6 +46,23 @@ export function SiteFooter({ inApp, goAccount, accessToken }: { inApp?: Json; go
           </ul>
         </div>
       </div>
+      {(supportUrl || contact || support) && (
+        <section
+          aria-labelledby="store-support"
+          className="mx-auto max-w-6xl break-words px-5 pb-10 text-sm leading-7 text-muted"
+        >
+          <h2 id="store-support" className="font-extrabold text-ink">
+            پشتیبانی
+          </h2>
+          {support && <p className="mt-2 whitespace-pre-line">{support}</p>}
+          {contact && <p className="mt-2">{contact}</p>}
+          {supportUrl && (
+            <a className="mt-2 inline-block underline" href={supportUrl} target="_blank" rel="noopener noreferrer">
+              ارتباط با پشتیبانی
+            </a>
+          )}
+        </section>
+      )}
       <div className="border-t border-line py-5 text-center text-xs text-muted">
         © {year} {loading ? '' : name} · تمامی حقوق محفوظ است
       </div>
