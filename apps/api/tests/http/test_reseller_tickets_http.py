@@ -271,3 +271,20 @@ async def test_the_shared_ticket_routes_ask_an_admin_session_for_the_support_gra
         support = await _admin_session(c, maker, "support")
         sent = await c.post(f"{url}/messages", headers=support, json={"body": "پاسخ"})
         assert sent.status_code == 200 and sent.json()["sender"] == "platform", sent.text
+
+
+async def test_a_customer_of_the_store_reaches_no_desk_and_no_other_customers_ticket():
+    async with api_client() as (c, maker, main):
+        w = await _two_stores(c, maker, main)
+        h = await _site_login(c, maker, store=w.a)  # another customer of the same store
+        own = f"/tickets/{w.ta.id}"
+        for method, path, body in (
+            ("GET", "/tickets", None),
+            ("GET", own, None),
+            ("POST", f"{own}/messages", {"body": "x"}),
+            ("POST", f"{own}/close", None),
+        ):
+            r = await c.request(method, _panel(w.a, path), headers=h, json=body)
+            assert r.status_code == 403, (method, path, r.text)
+        assert (await c.get(f"{V1}{own}", headers=h)).status_code == 404
+        assert await _messages(maker, w.ta) == [("سلام", False, None)]

@@ -16,6 +16,7 @@ from melorin.core.fmt import format_amount
 from melorin.core import events, store_team
 from melorin.domain import messaging_policy
 from melorin.domain.order_state import OrderStatus
+from melorin.kernel.models.identity import User
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.payments import Payment
 from melorin.kernel.models.stores import Store
@@ -135,9 +136,11 @@ async def _ticket(session, e, p):
     ticket = await session.get(Ticket, message.ticket_id)
     if ticket is None:
         return None
+    # A platform administrator's ticket in a reseller store is the platform's: the reseller's group must not hear of it.
+    by_platform = await session.scalar(store_team.platform_user_ids().where(User.id == ticket.user_id))
     count = await session.scalar(select(func.count()).select_from(TicketMessage).where(TicketMessage.ticket_id == ticket.id)) or 0
     head = "🎫 تیکت جدید" if count <= 1 else "💬 پاسخ جدید مشتری در تیکت"
-    return ticket.store_id, topics.TICKETS, f"{head}\nتیکت: {ticket.number}\nموضوع: {ticket.subject[:120]}"
+    return None if by_platform else ticket.store_id, topics.TICKETS, f"{head}\nتیکت: {ticket.number}\nموضوع: {ticket.subject[:120]}"
 
 
 async def _manual(session, e, p):

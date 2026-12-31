@@ -6,6 +6,7 @@ import uuid
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from melorin.kernel.models.identity import User
 from melorin.kernel.models.stores import Store, StoreMembership
 
 MANAGER = "manager"
@@ -17,6 +18,11 @@ def reseller_store_ids(user_id: uuid.UUID):
         StoreMembership.user_id == user_id, StoreMembership.role == MANAGER, StoreMembership.status == "active"
     )
     return or_(Store.owner_user_id == user_id, Store.id.in_(managed))
+
+
+def platform_user_ids():
+    """Sub-query: the platform administrators. A ticket one of them filed is never a reseller's to read or hear about."""
+    return select(User.id).where(User.is_super_admin.is_(True))
 
 
 async def runs_store(session: AsyncSession, store_id: uuid.UUID, user_id: uuid.UUID) -> bool:

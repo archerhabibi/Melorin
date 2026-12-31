@@ -7,7 +7,7 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from melorin.kernel.models.identity import User
+from melorin.core import store_team
 from melorin.kernel.models.tickets import Ticket
 
 
@@ -27,8 +27,7 @@ async def count_open(session: AsyncSession) -> int:
 
 def _store_scope(store_id: uuid.UUID) -> tuple:
     """What a reseller may see: tickets of HIS store, never one filed by a platform administrator's account."""
-    admins = select(User.id).where(User.is_super_admin.is_(True))
-    return Ticket.store_id == store_id, Ticket.user_id.not_in(admins)
+    return Ticket.store_id == store_id, Ticket.user_id.not_in(store_team.platform_user_ids())
 
 
 async def store_page(
