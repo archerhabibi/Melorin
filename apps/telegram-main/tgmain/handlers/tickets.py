@@ -154,7 +154,7 @@ class TicketsMixin:
         for m in shown:
             who = "🎧 پشتیبانی" if m["is_staff"] else "👤 شما"
             edited = "  <i>(ویرایش‌شده)</i>" if m.get("edited_at") else ""
-            text = esc(m["body"][:600])
+            text = clip(m["body"], 600)
             if m.get("attachment_id"):
                 text = f"{text}\n🖼 تصویر پیوست".strip() if text else "🖼 تصویر پیوست"
             lines.append(f"<b>{who}</b>{edited}\n{text}")
