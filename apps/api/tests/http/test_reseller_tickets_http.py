@@ -230,3 +230,21 @@ async def test_an_admin_with_the_support_grant_still_works_inside_the_store_pane
         assert refused.status_code == 403 and _err(refused) == "ADMIN_ROLE_FORBIDDEN"
         sent = await c.post(f"{url}/messages", headers=manager, json={"body": "پاسخ"})
         assert sent.status_code == 201 and sent.json()["sender"] == "platform", sent.text
+
+
+async def test_the_message_to_the_reseller_opens_the_ticket_only_in_the_stores_own_bot():
+    async with api_client() as (c, maker, main):
+        w = await _two_stores(c, maker, main)
+        h = await _site_login(c, maker, store=w.a)
+        for bot_token in (None, "encrypted-token"):  # without its own bot the button would reach a bot that lacks it
+            async with maker() as s:
+                (await s.get(Store, w.a.id)).bot_token_enc = bot_token
+                await s.commit()
+            r = await c.post(f"{V1}/stores/{w.a.id}/tickets", headers=h, json={"subject": "قطعی", "body": "وصل نمی‌شود"})
+            assert r.status_code == 201, r.text
+            async with maker() as s:
+                queued = (await s.scalars(select(OutboxEvent).where(OutboxEvent.topic == events.NOTIFY))).all()
+                told = [e.payload for e in queued if f"#{r.json()['number']}" in e.payload["title"]]
+            assert len(told) == 1
+            taps = [b["callback_data"] for row in told[0].get("reply_markup", {}).get("inline_keyboard", []) for b in row]
+            assert taps == ([f"ctv:{r.json()['id']}"] if bot_token else [])

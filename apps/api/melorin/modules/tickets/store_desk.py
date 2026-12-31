@@ -101,10 +101,21 @@ async def tell_resellers(session: AsyncSession, t: Ticket, m: TicketMessage, *, 
     customer = (await _users(session, {m.author_id}))[m.author_id]
     head = "🎫 تیکت جدید" if opened else "💬 پیام تازهٔ مشتری در تیکت"
     body = f"فروشگاه «{store.name}» · {customer.display_name or 'مشتری'}\n{t.subject}\n\n{service.preview_of(m.body)}"
+    button = None
+    if store.bot_token_enc:  # without its own bot the callback would reach a bot that lacks it
+        button = {"inline_keyboard": [[{"text": "📂 دیدن تیکت", "callback_data": f"ctv:{t.id}"}]]}
     for user_id in team:
         key = f"store_ticket:{m.id}:{user_id}"
         await events.emit_user_notice(
-            session, user_id, store.id, "store_ticket", f"{head} #{t.number}", body, payload_dedup_key=key, dedup_key=key
+            session,
+            user_id,
+            store.id,
+            "store_ticket",
+            f"{head} #{t.number}",
+            body,
+            payload_dedup_key=key,
+            dedup_key=key,
+            reply_markup=button,
         )
 
 
