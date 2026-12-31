@@ -11,10 +11,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from melorin.core import audit, channel, integrations, store_team
+from melorin.core import audit, channel, integrations, settings_store, store_team
 from melorin.core.channel import BotService, SessionClaims
 from melorin.core.context import client_ip
 from melorin.core.db import get_session
+from melorin.core.config import get_settings
 from melorin.core.errors import AppError, Forbidden
 from melorin.core.security import decode_access_token
 from melorin.domain import admin_access
@@ -262,7 +263,30 @@ async def owner_store_context(session: Session, auth: CurrentAuth, store_id: uui
     """Owner plane (reseller panel): the store's own sessions, or the main store as account hub for the store's real owner."""
     await channel.ensure_owner_store(session, auth.claims, auth.user.id, store_id)
     _refuse_unprivileged_admin(auth, request)
-    return await resolve_store_context(session, store_id, auth.user, admin_session=auth.is_admin_session)
+    ctx = await resolve_store_context(session, store_id, auth.user, admin_session=auth.is_admin_session)
+    await _ensure_bot_management(session, auth, ctx)
+    return ctx
+
+
+BOT_MANAGEMENT_SETTING = "reseller.bot_management_enabled"
+
+
+async def _ensure_bot_management(session, auth: AuthSession, ctx: StoreContext) -> None:
+    """Managing a reseller store FROM ITS OWN BOT needs the platform switch. Checked here, on the server, for every owner-plane
+    request of such a session, so an old button, a typed command or a saved callback cannot get past it. The web panel (the
+    store's own website or the main store as account hub) and admin sessions are not affected."""
+    claims = auth.claims
+    if claims.channel != channel.BOT or claims.store_id != ctx.store.id or ctx.store.kind != "reseller" or not ctx.is_owner:
+        return
+    if await settings_store.get(session, BOT_MANAGEMENT_SETTING) is True:
+        return
+    site = get_settings().store_web_url.rstrip("/")
+    where = f"\n{site}/#/reseller" if site else ""
+    raise AppError(
+        "RESELLER_BOT_MANAGEMENT_OFF",
+        f"مدیریت فروشگاه در ربات غیرفعال است. فروشگاه خود را از «پنل نماینده» در وب‌سایت فروشگاه اصلی مدیریت کنید.{where}",
+        403,
+    )
 
 
 async def owned_store_context(ctx: Annotated[StoreContext, Depends(owner_store_context)]) -> StoreContext:

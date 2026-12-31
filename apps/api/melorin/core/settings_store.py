@@ -15,6 +15,8 @@ DEFAULTS: dict[str, object] = {
     "provisioning.max_attempts": 4,  # 1 initial + 3 retries
     "provisioning.backoff_seconds": [5, 7, 10],  # seconds before retry 2, 3, 4
     "debt.near_ratio": 0.8,
+    # «🏪 مدیریت فروشگاه» in reseller bots: one platform-wide switch, off until the main administrator turns it on
+    "reseller.bot_management_enabled": False,
     "vpn.near_expiry_hours": 48,
     "renewal.grace_days": 30,
     "returns.max_days": 3,

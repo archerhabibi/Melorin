@@ -4,7 +4,7 @@ import logging
 from fastapi import APIRouter, Query
 from sqlalchemy import func, select
 from melorin.core import audit, backup_policy, settings_store
-from melorin.core.deps import AdminUser, Session
+from melorin.core.deps import BOT_MANAGEMENT_SETTING, AdminUser, Session
 from melorin.core.errors import AppError
 from melorin.core.limits import MAX_OFFSET
 from melorin.domain.renewal_policy import is_valid_grace_days
@@ -82,6 +82,8 @@ async def update_setting(key: str, body: SettingUpdate, admin: AdminUser, sessio
         raise AppError("SETTING_RESERVED", "این تنظیم فقط از بخش یکپارچه‌سازی‌ها قابل تغییر است.", 400)
     if key == "renewal.grace_days" and not is_valid_grace_days(body.value):
         raise AppError("BAD_RENEWAL_GRACE", "مهلت تمدید باید عدد صحیحی بین ۰ تا ۳۶۵۰ روز باشد.", 400)
+    if key == BOT_MANAGEMENT_SETTING and not isinstance(body.value, bool):
+        raise AppError("BAD_BOT_MANAGEMENT_SETTING", "این تنظیم فقط روشن یا خاموش است.", 400)
     return_bounds = {
         "returns.max_days": (1, 3650),
         "returns.max_usage_percent": (1, 100),
