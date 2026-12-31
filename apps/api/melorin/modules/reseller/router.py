@@ -19,6 +19,7 @@ from melorin.modules.reseller.routes import (
     store_sales,
     store_profile,
     team,
+    tickets,
     usage,
     webhook_endpoints,
 )
@@ -41,6 +42,7 @@ for _family in (
     credentials,
     usage,
     webhook_endpoints,
+    tickets,
 ):
     router.routes.extend(_family.router.routes)
 
@@ -62,6 +64,7 @@ _FAMILIES = (
     "credentials",
     "usage",
     "webhook_endpoints",
+    "tickets",
     "public_api",
 )
 

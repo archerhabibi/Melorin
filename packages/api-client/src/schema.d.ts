@@ -7421,6 +7421,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stores/{store_id}/reseller/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Tickets */
+        get: operations["list_tickets_api_v1_stores__store_id__reseller_tickets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stores/{store_id}/reseller/tickets/{ticket_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ticket Detail */
+        get: operations["ticket_detail_api_v1_stores__store_id__reseller_tickets__ticket_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stores/{store_id}/reseller/tickets/{ticket_id}/messages/{message_id}/attachment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ticket Attachment */
+        get: operations["ticket_attachment_api_v1_stores__store_id__reseller_tickets__ticket_id__messages__message_id__attachment_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stores/{store_id}/reseller/usage-report": {
         parameters: {
             query?: never;
@@ -11813,6 +11864,152 @@ export interface components {
             /** Value */
             value: number;
         };
+        /** StoreTicketDetail */
+        StoreTicketDetail: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            customer: components["schemas"]["TicketCustomer"];
+            /** Department */
+            department?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last From Staff */
+            last_from_staff?: boolean | null;
+            /** Last Message */
+            last_message?: string | null;
+            /**
+             * Message Count
+             * @default 0
+             */
+            message_count: number;
+            /** Messages */
+            messages: components["schemas"]["StoreTicketMessageOut"][];
+            /** Number */
+            number?: string | null;
+            /**
+             * Priority
+             * @default normal
+             */
+            priority: string;
+            /** Status */
+            status: string;
+            /**
+             * Store Id
+             * Format: uuid
+             */
+            store_id: string;
+            /** Subject */
+            subject: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** StoreTicketMessageOut */
+        StoreTicketMessageOut: {
+            /** Attachment Id */
+            attachment_id?: string | null;
+            /**
+             * Author Id
+             * Format: uuid
+             */
+            author_id: string;
+            /** Body */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Edited At */
+            edited_at?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Is Internal
+             * @default false
+             */
+            is_internal: boolean;
+            /** Is Staff */
+            is_staff: boolean;
+            /**
+             * Sender
+             * @enum {string}
+             */
+            sender: "customer" | "reseller" | "platform";
+            /** Sender Name */
+            sender_name?: string | null;
+        };
+        /**
+         * StoreTicketOut
+         * @description A customer's ticket as the store's reseller sees it.
+         */
+        StoreTicketOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            customer: components["schemas"]["TicketCustomer"];
+            /** Department */
+            department?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last From Staff */
+            last_from_staff?: boolean | null;
+            /** Last Message */
+            last_message?: string | null;
+            /**
+             * Message Count
+             * @default 0
+             */
+            message_count: number;
+            /** Number */
+            number?: string | null;
+            /**
+             * Priority
+             * @default normal
+             */
+            priority: string;
+            /** Status */
+            status: string;
+            /**
+             * Store Id
+             * Format: uuid
+             */
+            store_id: string;
+            /** Subject */
+            subject: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** StoreTicketPage */
+        StoreTicketPage: {
+            /** Items */
+            items: components["schemas"]["StoreTicketOut"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
         /** SubBrandingApplyIn */
         SubBrandingApplyIn: {
             /**
@@ -12207,6 +12404,20 @@ export interface components {
             product_id: string;
             /** Remote Template Id */
             remote_template_id: number;
+        };
+        /** TicketCustomer */
+        TicketCustomer: {
+            /** Email */
+            email?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Telegram Id */
+            telegram_id?: string | null;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
         };
         /** TicketMessageOut */
         TicketMessageOut: {
@@ -27085,6 +27296,106 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResellerTeamOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_tickets_api_v1_stores__store_id__reseller_tickets_get: {
+        parameters: {
+            query?: {
+                status?: ("open" | "answered" | "closed") | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreTicketPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ticket_detail_api_v1_stores__store_id__reseller_tickets__ticket_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: string;
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreTicketDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ticket_attachment_api_v1_stores__store_id__reseller_tickets__ticket_id__messages__message_id__attachment_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: string;
+                message_id: string;
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

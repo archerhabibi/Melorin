@@ -1,0 +1,88 @@
+"""A reseller's desk for his own customers' tickets. The web panel and the store bot both go through here.
+
+Ownership: a ticket belongs to the store it was filed in (``tickets.store_id``); every reseller account of that store (the primary
+one and the additional ones) answers for it. Anything outside that scope answers like "missing". Internal notes are the platform's."""
+
+import uuid
+
+from fastapi.responses import Response
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from melorin.core import admin_telegram
+from melorin.core.errors import NotFound
+from melorin.kernel.models.identity import User
+from melorin.kernel.models.tickets import Ticket, TicketMessage
+from melorin.modules.tickets import queries, service
+from melorin.modules.tickets.schemas import (
+    Sender,
+    StoreTicketDetail,
+    StoreTicketMessageOut,
+    StoreTicketOut,
+    StoreTicketPage,
+    TicketCustomer,
+)
+
+
+async def get_ticket(session: AsyncSession, store_id: uuid.UUID, ticket_id: uuid.UUID, *, lock: bool = False) -> Ticket:
+    t = await queries.in_store(session, store_id, ticket_id, lock=lock)
+    if t is None:
+        raise NotFound("تیکت")
+    return t
+
+
+async def _users(session: AsyncSession, ids: set[uuid.UUID]) -> dict[uuid.UUID, User]:
+    return {u.id: u for u in await session.scalars(select(User).where(User.id.in_(ids)))} if ids else {}
+
+
+async def _views(session: AsyncSession, tickets: list[Ticket]) -> list[StoreTicketOut]:
+    ids = [t.id for t in tickets]
+    users = await _users(session, {t.user_id for t in tickets})
+    counts = await service.message_counts(session, ids)
+    last = await service.last_messages(session, ids)
+    out = []
+    for t in tickets:
+        u, m = users[t.user_id], last.get(t.id)
+        customer = TicketCustomer(
+            user_id=u.id, name=u.display_name, email=u.email, telegram_id=admin_telegram.admin_telegram_id(u.identities)
+        )
+        out.append(
+            StoreTicketOut(
+                **service.ticket_out(t).model_dump(),
+                customer=customer,
+                message_count=counts.get(t.id, 0),
+                last_message=(m.body[:140] or service.IMAGE_PLACEHOLDER) if m else None,
+                last_from_staff=m.is_staff if m else None,
+            )
+        )
+    return out
+
+
+async def page(session: AsyncSession, store_id: uuid.UUID, *, status: str | None, limit: int, offset: int) -> StoreTicketPage:
+    tickets, total = await queries.store_page(session, store_id, status=status, limit=limit, offset=offset)
+    return StoreTicketPage(items=await _views(session, tickets), total=total, limit=limit, offset=offset)
+
+
+async def _message_views(session: AsyncSession, messages: list[TicketMessage]) -> list[StoreTicketMessageOut]:
+    users = await _users(session, {m.author_id for m in messages})
+    out = []
+    for m in messages:
+        sender: Sender = "platform" if m.is_staff else "customer"
+        name = users[m.author_id].display_name if sender != "platform" else None
+        out.append(StoreTicketMessageOut(**service.message_out(m).model_dump(), sender=sender, sender_name=name))
+    return out
+
+
+async def detail(session: AsyncSession, store_id: uuid.UUID, ticket_id: uuid.UUID) -> StoreTicketDetail:
+    t = await get_ticket(session, store_id, ticket_id)
+    view = (await _views(session, [t]))[0]
+    messages = await service.list_messages(session, t.id, include_internal=False)
+    return StoreTicketDetail(**view.model_dump(), messages=await _message_views(session, messages))
+
+
+async def attachment(session: AsyncSession, store_id: uuid.UUID, ticket_id: uuid.UUID, message_id: uuid.UUID) -> Response:
+    t = await get_ticket(session, store_id, ticket_id)
+    m = await session.get(TicketMessage, message_id)
+    if m is None or m.ticket_id != t.id or m.is_internal or not m.attachment_id:
+        raise NotFound("تصویر")
+    return await service.attachment_response(session, m)

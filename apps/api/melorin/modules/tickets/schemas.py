@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 
 Priority = Literal["low", "normal", "high", "urgent"]
 Status = Literal["open", "answered", "closed"]
+Sender = Literal["customer", "reseller", "platform"]
 
 
 class _NeedsTextOrImage(BaseModel):
@@ -84,6 +85,38 @@ class TicketMessageOut(BaseModel):
     created_at: dt.datetime
     edited_at: dt.datetime | None = None
     attachment_id: uuid.UUID | None = None  # image: GET .../messages/{id}/attachment
+
+
+class TicketCustomer(BaseModel):
+    user_id: uuid.UUID
+    name: str | None = None
+    email: str | None = None
+    telegram_id: str | None = None
+
+
+class StoreTicketOut(TicketOut):
+    """A customer's ticket as the store's reseller sees it."""
+
+    customer: TicketCustomer
+    message_count: int = 0
+    last_message: str | None = None
+    last_from_staff: bool | None = None
+
+
+class StoreTicketPage(BaseModel):
+    items: list[StoreTicketOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class StoreTicketMessageOut(TicketMessageOut):
+    sender: Sender
+    sender_name: str | None = None  # never filled for the platform: an administrator's identity is not the reseller's to see
+
+
+class StoreTicketDetail(StoreTicketOut):
+    messages: list[StoreTicketMessageOut]
 
 
 class AttachmentOut(BaseModel):
