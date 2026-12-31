@@ -2,7 +2,11 @@
 
 import uuid
 
+from sqlalchemy import select
+
 from _http import add_user, api_client
+from melorin.core import events
+from melorin.kernel.models.system import AuditEvent, OutboxEvent
 from melorin.kernel.models.tickets import Ticket, TicketMessage
 from test_reseller_routes_http import _customer, _err, _panel, _world, public_dns  # noqa: F401
 from test_reseller_team_http import _team_world
@@ -90,3 +94,60 @@ async def test_the_list_is_paged_and_filtered():
         rest = await _numbers(c, w.a, w.h["a"], limit=2, offset=2)
         assert sorted([i["number"] for i in first["items"]] + rest) == ["A00001", "A00002", "A00003"]
         assert await _numbers(c, w.a, w.h["a"], status="closed") == ["A00003"]
+
+
+async def _messages(maker, ticket):
+    async with maker() as s:
+        q = select(TicketMessage).where(TicketMessage.ticket_id == ticket.id).order_by(TicketMessage.created_at)
+        return [(m.body, m.is_staff, m.author_kind) for m in (await s.scalars(q)).all()]
+
+
+async def test_reseller_and_platform_answer_in_one_conversation():
+    async with api_client() as (c, maker, main):
+        w = await _two_stores(c, maker, main, world=_team_world)
+        url = _panel(w.a, f"/tickets/{w.ta.id}/messages")
+        r = await c.post(url, headers=w.h["m"], json={"body": " پاسخ نماینده "})
+        assert r.status_code == 201, r.text
+        assert (r.json()["sender"], r.json()["sender_name"]) == ("reseller", "m")
+        assert await _messages(maker, w.ta) == [("سلام", False, None), ("پاسخ نماینده", True, "reseller")]
+        detail = (await c.get(_panel(w.a, f"/tickets/{w.ta.id}"), headers=w.h["a"])).json()
+        assert detail["status"] == "answered" and [m["sender"] for m in detail["messages"]] == ["customer", "reseller"]
+        async with maker() as s:
+            row = await s.scalar(select(AuditEvent).where(AuditEvent.action == "ticket.replied"))
+            assert row.actor_type == "reseller"
+            queued = (await s.scalars(select(OutboxEvent).where(OutboxEvent.topic == events.NOTIFY))).all()
+            told = [(e.payload["user_id"], e.payload["store_id"]) for e in queued if e.payload["kind"] == "ticket_reply"]
+            assert told == [(str(w.ca.id), str(w.a.id))]  # the customer, through this store, exactly once
+
+
+async def test_another_reseller_cannot_answer_or_close():
+    async with api_client() as (c, maker, main):
+        w = await _two_stores(c, maker, main)
+        for tail, body in (("messages", {"body": "x"}), ("close", None)):
+            path = f"/tickets/{w.ta.id}/{tail}"
+            assert (await c.post(_panel(w.a, path), json=body)).status_code == 401
+            assert (await c.post(_panel(w.a, path), headers=w.h["b"], json=body)).status_code == 403
+            assert (await c.post(_panel(w.b, path), headers=w.h["b"], json=body)).status_code == 404
+        assert await _messages(maker, w.ta) == [("سلام", False, None)]
+        picture = await c.post(
+            _panel(w.a, "/tickets/attachments"), headers=w.h["b"], files={"file": ("a.png", b"\x89PNG\r\n\x1a\n0", "image/png")}
+        )
+        assert picture.status_code == 403
+
+
+async def test_a_picture_reply_then_closing_is_final():
+    async with api_client() as (c, maker, main):
+        w = await _two_stores(c, maker, main)
+        up = await c.post(
+            _panel(w.a, "/tickets/attachments"), headers=w.h["a"], files={"file": ("a.png", b"\x89PNG\r\n\x1a\n0", "image/png")}
+        )
+        assert up.status_code == 201, up.text
+        url = _panel(w.a, f"/tickets/{w.ta.id}")
+        sent = await c.post(f"{url}/messages", headers=w.h["a"], json={"attachment_id": up.json()["id"]})
+        assert sent.status_code == 201, sent.text
+        assert (await c.get(f"{url}/messages/{sent.json()['id']}/attachment", headers=w.h["a"])).status_code == 200
+        for _ in range(2):  # closing twice is harmless
+            r = await c.post(f"{url}/close", headers=w.h["a"])
+            assert r.status_code == 200 and r.json()["status"] == "closed", r.text
+        late = await c.post(f"{url}/messages", headers=w.h["a"], json={"body": "دیر"})
+        assert late.status_code == 409 and _err(late) == "TICKET_CLOSED"

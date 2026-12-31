@@ -58,7 +58,9 @@ async def create(body: CreateTicket, ctx: StoreCtx, session: Session):
     session.add(t)
     await session.flush()
     attachment_id = await service.claim_attachment(session, body.attachment_id, user_id=ctx.user.id)
-    first = TicketMessage(ticket_id=t.id, author_id=ctx.user.id, is_staff=False, body=body.body.strip(), attachment_id=attachment_id)
+    first = TicketMessage(
+        ticket_id=t.id, author_id=ctx.user.id, is_staff=False, author_kind="customer", body=body.body.strip(), attachment_id=attachment_id
+    )
     session.add(first)
     await session.flush()
     audit.record(session, "ticket.created", actor_id=ctx.user.id, entity_type="ticket", entity_id=t.id, store_id=ctx.store.id)
@@ -136,7 +138,12 @@ async def add_message(ticket_id: uuid.UUID, body: AddMessage, auth: CurrentAuth,
     service.ensure_accepts_messages(t)  # a closed ticket takes no more messages, from anybody
     attachment_id = await service.claim_attachment(session, body.attachment_id, user_id=user.id)
     m = TicketMessage(
-        ticket_id=t.id, author_id=user.id, is_staff=auth.is_admin_session, body=body.body.strip(), attachment_id=attachment_id
+        ticket_id=t.id,
+        author_id=user.id,
+        is_staff=auth.is_admin_session,
+        author_kind="platform" if auth.is_admin_session else "customer",
+        body=body.body.strip(),
+        attachment_id=attachment_id,
     )
     session.add(m)
     service.set_status(t, "answered" if auth.is_admin_session else "open")

@@ -15,7 +15,6 @@ from melorin.kernel.models.identity import User
 from melorin.kernel.models.tickets import Ticket, TicketMessage
 from melorin.modules.tickets import queries, service
 from melorin.modules.tickets.schemas import (
-    Sender,
     StoreTicketDetail,
     StoreTicketMessageOut,
     StoreTicketOut,
@@ -67,9 +66,9 @@ async def _message_views(session: AsyncSession, messages: list[TicketMessage]) -
     users = await _users(session, {m.author_id for m in messages})
     out = []
     for m in messages:
-        sender: Sender = "platform" if m.is_staff else "customer"
-        name = users[m.author_id].display_name if sender != "platform" else None
-        out.append(StoreTicketMessageOut(**service.message_out(m).model_dump(), sender=sender, sender_name=name))
+        base = service.message_out(m)
+        name = users[m.author_id].display_name if base.sender != "platform" else None
+        out.append(StoreTicketMessageOut(**base.model_dump(), sender_name=name))
     return out
 
 
@@ -86,3 +85,32 @@ async def attachment(session: AsyncSession, store_id: uuid.UUID, ticket_id: uuid
     if m is None or m.ticket_id != t.id or m.is_internal or not m.attachment_id:
         raise NotFound("تصویر")
     return await service.attachment_response(session, m)
+
+
+# The two writes. ``actor_type`` is "reseller" for one of the store's accounts and "admin" for a platform administrator who works
+# inside the store panel, so the conversation always says truthfully who answered.
+
+
+async def reply(
+    session: AsyncSession,
+    store_id: uuid.UUID,
+    ticket_id: uuid.UUID,
+    *,
+    actor_id: uuid.UUID,
+    actor_type: str,
+    body: str,
+    attachment_id: uuid.UUID | None,
+) -> StoreTicketMessageOut:
+    t = await get_ticket(session, store_id, ticket_id, lock=True)
+    m = await service.staff_reply(
+        session, t, actor_id=actor_id, body=body, internal=False, status=None, attachment_id=attachment_id, actor_type=actor_type
+    )
+    return (await _message_views(session, [m]))[0]
+
+
+async def close(
+    session: AsyncSession, store_id: uuid.UUID, ticket_id: uuid.UUID, *, actor_id: uuid.UUID, actor_type: str
+) -> StoreTicketOut:
+    t = await get_ticket(session, store_id, ticket_id, lock=True)
+    await service.staff_update(session, t, actor_id=actor_id, raw={"status": "closed"}, actor_type=actor_type)
+    return (await _views(session, [t]))[0]

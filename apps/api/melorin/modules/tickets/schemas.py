@@ -81,6 +81,7 @@ class TicketMessageOut(BaseModel):
     author_id: uuid.UUID
     is_staff: bool
     is_internal: bool = False
+    sender: Sender = "customer"
     body: str
     created_at: dt.datetime
     edited_at: dt.datetime | None = None
@@ -111,7 +112,6 @@ class StoreTicketPage(BaseModel):
 
 
 class StoreTicketMessageOut(TicketMessageOut):
-    sender: Sender
     sender_name: str | None = None  # never filled for the platform: an administrator's identity is not the reseller's to see
 
 

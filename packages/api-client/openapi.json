@@ -2224,6 +2224,20 @@
         "title": "Body_upload_receipt_api_v1_stores__store_id__payments__payment_id__receipt_post",
         "type": "object"
       },
+      "Body_upload_ticket_attachment_api_v1_stores__store_id__reseller_tickets_attachments_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_ticket_attachment_api_v1_stores__store_id__reseller_tickets_attachments_post",
+        "type": "object"
+      },
       "BootstrapIn": {
         "description": "An OWNER credential for this one request. Never stored, never logged, never returned.",
         "properties": {
@@ -10676,6 +10690,7 @@
             "type": "boolean"
           },
           "sender": {
+            "default": "customer",
             "enum": [
               "customer",
               "reseller",
@@ -10701,8 +10716,7 @@
           "author_id",
           "is_staff",
           "body",
-          "created_at",
-          "sender"
+          "created_at"
         ],
         "title": "StoreTicketMessageOut",
         "type": "object"
@@ -12142,6 +12156,16 @@
           "is_staff": {
             "title": "Is Staff",
             "type": "boolean"
+          },
+          "sender": {
+            "default": "customer",
+            "enum": [
+              "customer",
+              "reseller",
+              "platform"
+            ],
+            "title": "Sender",
+            "type": "string"
           }
         },
         "required": [
@@ -36973,6 +36997,65 @@
         ]
       }
     },
+    "/api/v1/stores/{store_id}/reseller/tickets/attachments": {
+      "post": {
+        "description": "A picture for a reply: upload it, then send the reply with the returned ``attachment_id``.",
+        "operationId": "upload_ticket_attachment_api_v1_stores__store_id__reseller_tickets_attachments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_ticket_attachment_api_v1_stores__store_id__reseller_tickets_attachments_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Upload Ticket Attachment",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
     "/api/v1/stores/{store_id}/reseller/tickets/{ticket_id}": {
       "get": {
         "operationId": "ticket_detail_api_v1_stores__store_id__reseller_tickets__ticket_id__get",
@@ -37026,6 +37109,133 @@
           }
         ],
         "summary": "Ticket Detail",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/tickets/{ticket_id}/close": {
+      "post": {
+        "description": "Closing is final, exactly as for the customer and the platform.",
+        "operationId": "close_ticket_api_v1_stores__store_id__reseller_tickets__ticket_id__close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Ticket Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreTicketOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Close Ticket",
+        "tags": [
+          "reseller"
+        ]
+      }
+    },
+    "/api/v1/stores/{store_id}/reseller/tickets/{ticket_id}/messages": {
+      "post": {
+        "operationId": "reply_to_ticket_api_v1_stores__store_id__reseller_tickets__ticket_id__messages_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Ticket Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "store_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Store Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreTicketMessageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reply To Ticket",
         "tags": [
           "reseller"
         ]

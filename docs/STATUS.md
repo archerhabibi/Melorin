@@ -6,12 +6,12 @@
 
 | Measurement | Value |
 |---|---|
-| Alembic head | `0011_account_return_refund` |
-| Migrations | 11 |
+| Alembic head | `0012_ticket_author_kind` |
+| Migrations | 12 |
 | ORM tables | 85 |
-| API operations | 502 |
-| API paths | 443 |
-| Test files / test functions (static count) | 368 / 3170 |
+| API operations | 505 |
+| API paths | 446 |
+| Test files / test functions (static count) | 368 / 3173 |
 | Coverage | not measured here (CI writes `apps/api/coverage.xml`; run `pytest --cov=melorin --cov-report=xml`) |
 | Documents: repo root / `docs/` / `docs/history/` (tests only) | 7 / 24 / 0 |
 

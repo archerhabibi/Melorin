@@ -48,6 +48,7 @@ def test_revisions_form_one_linear_chain_on_top_of_the_baseline():
         "0009_destination_reservations",
         "0010_destination_live_users",
         "0011_account_return_refund",
+        "0012_ticket_author_kind",
     ]
 
 

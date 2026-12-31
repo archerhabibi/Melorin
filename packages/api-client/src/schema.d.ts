@@ -7438,6 +7438,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stores/{store_id}/reseller/tickets/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Ticket Attachment
+         * @description A picture for a reply: upload it, then send the reply with the returned ``attachment_id``.
+         */
+        post: operations["upload_ticket_attachment_api_v1_stores__store_id__reseller_tickets_attachments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stores/{store_id}/reseller/tickets/{ticket_id}": {
         parameters: {
             query?: never;
@@ -7449,6 +7469,43 @@ export interface paths {
         get: operations["ticket_detail_api_v1_stores__store_id__reseller_tickets__ticket_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stores/{store_id}/reseller/tickets/{ticket_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close Ticket
+         * @description Closing is final, exactly as for the customer and the platform.
+         */
+        post: operations["close_ticket_api_v1_stores__store_id__reseller_tickets__ticket_id__close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stores/{store_id}/reseller/tickets/{ticket_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reply To Ticket */
+        post: operations["reply_to_ticket_api_v1_stores__store_id__reseller_tickets__ticket_id__messages_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8887,6 +8944,11 @@ export interface components {
             reference?: string | null;
             /** Source Card Last4 */
             source_card_last4?: string | null;
+        };
+        /** Body_upload_ticket_attachment_api_v1_stores__store_id__reseller_tickets_attachments_post */
+        Body_upload_ticket_attachment_api_v1_stores__store_id__reseller_tickets_attachments_post: {
+            /** File */
+            file: string;
         };
         /**
          * BootstrapIn
@@ -11944,6 +12006,7 @@ export interface components {
             is_staff: boolean;
             /**
              * Sender
+             * @default customer
              * @enum {string}
              */
             sender: "customer" | "reseller" | "platform";
@@ -12449,6 +12512,12 @@ export interface components {
             is_internal: boolean;
             /** Is Staff */
             is_staff: boolean;
+            /**
+             * Sender
+             * @default customer
+             * @enum {string}
+             */
+            sender: "customer" | "reseller" | "platform";
         };
         /** TicketOut */
         TicketOut: {
@@ -27344,6 +27413,41 @@ export interface operations {
             };
         };
     };
+    upload_ticket_attachment_api_v1_stores__store_id__reseller_tickets_attachments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_ticket_attachment_api_v1_stores__store_id__reseller_tickets_attachments_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachmentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     ticket_detail_api_v1_stores__store_id__reseller_tickets__ticket_id__get: {
         parameters: {
             query?: never;
@@ -27363,6 +27467,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StoreTicketDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_ticket_api_v1_stores__store_id__reseller_tickets__ticket_id__close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: string;
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreTicketOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reply_to_ticket_api_v1_stores__store_id__reseller_tickets__ticket_id__messages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: string;
+                store_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddMessage"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreTicketMessageOut"];
                 };
             };
             /** @description Validation Error */
