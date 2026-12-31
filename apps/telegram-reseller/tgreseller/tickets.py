@@ -1,6 +1,6 @@
 """The reseller's desk for his customers' tickets inside the store bot.
 
-Core decides what this store may see and do (``/reseller/tickets``, the same routes the web panel uses); the bot only shows it.
+Core decides what this store may see and do (``/reseller/tickets``, the same routes the reseller's website uses); the bot only shows it.
 A half-written answer lives in the chat state (key ``desk``). Any command or button drops it, so a later message is never sent to a
 customer by accident.
 """
