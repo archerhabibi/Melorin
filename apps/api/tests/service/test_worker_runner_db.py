@@ -12,10 +12,13 @@ from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from _db import make_order, make_product, make_store, make_user, open_schema_engine
+from melorin.channels.telegram.bot_api import TelegramApiError
+from melorin.core import events
 from melorin.core.crypto import encrypt
 from melorin.core.db import utcnow
 from melorin.kernel.models.identity import Identity
 from melorin.kernel.models.notifications import Notification
+from melorin.kernel.models.stores import StoreMembership
 from melorin.kernel.models.system import OutboxEvent
 from melorin.kernel.models.vpn import Panel, VpnAccount
 from melorin.kernel.models.webhooks import WebhookDelivery, WebhookEndpoint
@@ -659,6 +662,82 @@ async def test_notify_delivers_purchase_resume_inline_button(maker, tg):
         )
         await s.commit()
     assert tg.sent == [("MAIN-TOKEN", "main", "555", "پرداخت تأیید شد\nکیف پول شارژ شد؛ ادامه خرید", markup)]
+
+
+# --- reseller debt warnings ----------------------------------------------------------------------------------------
+
+
+async def test_a_debt_warning_reaches_every_reseller_account_once_per_state_and_day(maker):
+    async with maker() as s:
+        owner, manager, customer, other = [await make_user(s) for _ in range(4)]
+        store = await make_store(s, kind="reseller", owner=owner, slug="debt-a")
+        await make_store(s, kind="reseller", owner=other, slug="debt-b")
+        s.add(StoreMembership(store_id=store.id, user_id=manager.id, role="manager"))
+        s.add(StoreMembership(store_id=store.id, user_id=customer.id, role="customer"))
+        await s.flush()
+        near = {"store_id": str(store.id), "state": "near", "balance": -900, "limit": 1000}
+        await runner._on_reseller_debt(s, near)
+        await runner._on_reseller_debt(s, {**near, "balance": -950})  # the next order: same state, same day
+        await runner._on_reseller_debt(s, {"store_id": str(store.id), "state": "reached"})
+        await s.commit()
+        sent = [e.payload for e in await s.scalars(select(OutboxEvent).where(OutboxEvent.topic == events.NOTIFY))]
+    assert sorted((p["user_id"], p["title"][0]) for p in sent) == sorted(
+        (str(u.id), mark) for u in (owner, manager) for mark in ("🟠", "⛔")
+    )
+    assert all(p["kind"] == "reseller_debt" and p["store_id"] == str(store.id) for p in sent)
+    first = next(p for p in sent if p["title"].startswith("🟠"))
+    assert "-900" in first["body"] and "1,000" in first["body"]
+
+
+class _Refusing(FakeTelegram):
+    refused: dict = {}
+
+    async def send_message(self, chat, text, **kwargs):
+        if self.token in _Refusing.refused:
+            raise TelegramApiError(_Refusing.refused[self.token], "Forbidden: bot was blocked by the user")
+        await super().send_message(chat, text, **kwargs)
+
+
+@pytest.fixture
+def refusing(tg, monkeypatch):
+    _Refusing.refused = {}
+    monkeypatch.setattr("melorin.channels.telegram.TelegramChannel", _Refusing)
+    return _Refusing
+
+
+async def _reseller_bot_user(s):
+    owner = await make_user(s)
+    store = await make_store(s, kind="reseller", owner=owner)
+    store.bot_token_enc = encrypt("STORE-TOKEN")
+    return await _tg_user(s), store
+
+
+@pytest.mark.parametrize("code", [400, 401, 403])
+async def test_an_owner_his_store_bot_cannot_reach_is_told_by_the_main_bot(maker, refusing, code):
+    async with maker() as s:
+        user, store = await _reseller_bot_user(s)
+        refusing.refused = {"STORE-TOKEN": code}
+        await runner._notify(s, {"user_id": user.id, "store_id": store.id}, "reseller_debt", "T", "B")
+        assert (await s.scalar(select(Notification.telegram_status))) == "sent"
+    assert FakeTelegram.sent == [("MAIN-TOKEN", "main", "555", "T\nB")]
+
+
+async def test_a_person_who_blocked_the_bot_is_logged_and_not_retried(maker, refusing, caplog):
+    async with maker() as s:
+        user, store = await _reseller_bot_user(s)
+        refusing.refused = {"STORE-TOKEN": 403, "MAIN-TOKEN": 403}
+        await runner._notify(s, {"user_id": user.id, "store_id": store.id}, "reseller_debt", "T", "B")  # no raise
+        assert (await s.scalar(select(Notification.telegram_status))) == "failed"
+    assert "cannot be delivered" in caplog.text and "TOKEN" not in caplog.text
+
+
+async def test_a_customer_message_never_moves_to_another_bot(maker, refusing):
+    async with maker() as s:
+        user, store = await _reseller_bot_user(s)
+        refusing.refused = {"STORE-TOKEN": 403}
+        await runner._notify(s, {"user_id": user.id, "store_id": store.id}, "vpn_expired", "T", "B")
+        assert (await s.scalar(select(Notification.telegram_status))) == "failed"
+    assert FakeTelegram.sent == []
 
 
 async def test_a_failed_event_never_stores_a_bot_token(maker, monkeypatch):

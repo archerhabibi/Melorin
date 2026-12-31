@@ -11,6 +11,7 @@ from melorin.domain.order_state import VpnSource, VpnStatus, set_vpn_status
 from melorin.core import brand, events
 from melorin.core.config import get_settings
 from melorin.core.db import session_factory, utcnow
+from melorin.channels.telegram.bot_api import TelegramApiError
 from melorin.domain import messaging_policy
 from melorin.domain.notification_dedup import EVENT_ID_FIELD, effective_key
 from melorin.core.metrics import inc
@@ -190,6 +191,16 @@ def _webhook_only(event_name: str, key):
     return handler
 
 
+async def _on_reseller_debt(session, p: dict):
+    from melorin.modules.reseller import debt_notice
+
+    await _webhook(session, "reseller.debt", p, f"reseller.debt:{p.get('store_id')}:{p.get('state')}:{p.get('balance')}")
+    if p.get("store_id") and p.get("state") in debt_notice.TITLES:
+        await debt_notice.tell_reseller(
+            session, uuid.UUID(str(p["store_id"])), str(p.get("state")), balance=p.get("balance"), limit=p.get("limit")
+        )
+
+
 _TOPIC_HANDLERS = {
     events.ORDER_PAID: _on_order_paid,
     events.PROVISIONING_FAILED: _on_provisioning_failed,
@@ -210,7 +221,7 @@ _TOPIC_HANDLERS = {
     events.PAYMENT_SUCCEEDED: _webhook_only("payment.succeeded", lambda p: p.get("payment_id")),
     events.PAYMENT_FAILED: _webhook_only("payment.failed", lambda p: p.get("payment_id")),
     events.WALLET_CHANGED: _webhook_only("wallet.changed", lambda p: f"{p.get('wallet_id')}:{p.get('amount')}:{p.get('balance')}"),
-    events.RESELLER_DEBT: _webhook_only("reseller.debt", lambda p: f"{p.get('store_id')}:{p.get('state')}:{p.get('balance')}"),
+    events.RESELLER_DEBT: _on_reseller_debt,
 }
 
 
@@ -300,12 +311,25 @@ async def _notify(session, p: dict, kind: str, title: str, body: str = ""):
     if target is None:
         n.telegram_status = "skipped"
         return
-    channel, chat_id = target
+    kwargs = {"reply_markup": p["reply_markup"]} if isinstance(p.get("reply_markup"), dict) else {}
+    # a store owner must hear it even when his store's bot cannot reach him (blocked, never started, token rejected)
+    fallback = n.store_id is not None and messaging_policy.route_for(kind).audience == messaging_policy.STORE_OWNER
     try:
-        kwargs = {"reply_markup": p["reply_markup"]} if isinstance(p.get("reply_markup"), dict) else {}
-        await channel.send_message(chat_id, f"{title}\n{body}", **kwargs)
+        try:
+            await target[0].send_message(target[1], f"{title}\n{body}", **kwargs)
+        except TelegramApiError as ex:
+            other = await telegram_target(session, user_id, None, get_settings()) if fallback and ex.permanent else None
+            if other is None:
+                raise
+            await other[0].send_message(other[1], f"{title}\n{body}", **kwargs)
         n.telegram_status = "sent"
         inc("melorin_notifications_total", channel="telegram", result="sent")
+    except TelegramApiError as ex:
+        n.telegram_status = "failed"
+        inc("melorin_notifications_total", channel="telegram", result="failed")
+        if ex.code not in (400, 403):  # transient, or a rejected bot token that the owner can replace: try again later
+            raise
+        log.warning("notification %s of kind %s cannot be delivered: telegram %s", n.id, kind, ex.code)
     except Exception:
         n.telegram_status = "failed"
         inc("melorin_notifications_total", channel="telegram", result="failed")
