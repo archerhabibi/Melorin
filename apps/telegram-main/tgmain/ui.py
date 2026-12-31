@@ -345,8 +345,8 @@ def strip_styling(markup):
 
 
 def _button(text, data):
-    """callback_data button, or a URL button when ``data`` is an absolute http(s) link (opens in the user's browser)."""
-    if str(data).startswith(("https://", "http://")):
+    """callback_data button, or a URL button when ``data`` is an absolute http(s) link (opens in the user's browser) or a tg:// link."""
+    if str(data).startswith(("https://", "http://", "tg://")):
         return {**styled_inline(text, URL_STYLE_KEY), "url": data}
     return {**styled_inline(text, data), "callback_data": data}
 

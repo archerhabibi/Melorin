@@ -240,7 +240,18 @@ class ResellerTelegramRunner(OwnerTicketsMixin, OwnerSalesMixin, OwnerSettingsMi
     async def cmd_support(self, ctx, arg):
         self._set_state(ctx.chat_id, {"new_ticket_subject": "پشتیبانی تلگرام"})
         extra = await self.text_of("support")
-        await self.send(ctx.chat_id, (f"{extra}\n\n" if extra else "") + "🎧 پیام خود را برای پشتیبانی بنویسید:")
+        # the same public settings the store's website shows in its footer
+        settings = (await self.store_info()).get("branding") or {}
+        contact, link = settings.get("contact"), settings.get("support_url")
+        intro = [x for x in (extra, f"📞 راه تماس: {contact}" if contact else None) if x]
+        prompt = "🎧 پیام خود را برای پشتیبانی بنویسید:"
+        try:
+            await self.send(ctx.chat_id, "\n\n".join([*intro, prompt]), [[("🔗 ارتباط با پشتیبانی", link)]] if link else None)
+        except httpx.HTTPStatusError as exc:
+            if not link or exc.response.status_code != 400:
+                raise
+            # Telegram does not accept every address as a button: the customer still gets it, as text
+            await self.send(ctx.chat_id, "\n\n".join([*intro, f"🔗 {link}", prompt]))
 
     # ---------- owner management ----------
     async def cmd_manage(self, ctx, arg):
