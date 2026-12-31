@@ -32,7 +32,8 @@ OWNER_HELP = "\n\nبخش نماینده:\n/manage مدیریت فروشگاه (�
 CUSTOMER_COMMANDS = [(c, d) for c, d in _module.BOT_COMMANDS if c != "reseller"]
 OWNER_COMMANDS = [("manage", OWNER_BUTTON), ("report", "📊 گزارش فروش"), ("customers", "👥 مشتریان"), ("inbox", TICKETS_BUTTON), ("payments", "💳 پرداخت‌های در انتظار"), ("returns", "↩️ مرجوعی‌ها"), ("refunds", "🧾 استرداد سفارش"), ("prices", "💲 قیمت فروش"), ("allaccounts", "🗂 اکانت‌های من و مشتریان"), ("usage", "📈 گزارش مصرف"), ("myreferral", "🎁 رفرال و کمیسیون فروشگاه")]
 DEBT_LABEL = {"ok": "🟢 عادی", "near": "🟠 نزدیک به سقف بدهی", "reached": "🔴 به سقف بدهی رسیده"}
-OWNER_CACHE_SECONDS = 600
+OWNER_CACHE_SECONDS = 60  # also how long the button may linger after the platform switches bot management off
+MANAGEMENT_OFF = "RESELLER_BOT_MANAGEMENT_OFF"  # Core's answer to the owner while the platform switch is off
 STORE_CACHE_SECONDS = 60  # welcome / support texts edited by the admin or the owner apply within a minute, no restart
 
 
@@ -123,6 +124,7 @@ class ResellerTelegramRunner(OwnerTicketsMixin, OwnerSalesMixin, OwnerSettingsMi
         self.health, self.health_detail = "connecting", None  # what the supervisor reports to Core
         self._store_at = 0.0
         self._owners: dict[str, tuple[bool, float]] = {}
+        self._management_off: dict[str, str] = {}  # owner chats refused by the platform switch -> Core's explanation
         self.commands.update({"/manage": self.cmd_manage, "/report": self.cmd_report, "/customers": self.cmd_customers, "/payments": self.cmd_payments, "/prices": self.cmd_prices, "/allaccounts": self.cmd_owner_accounts, "/myreferral": self.cmd_owner_referral, "/usage": self.cmd_owner_usage, "/returns": self.cmd_owner_returns, "/refunds": self.cmd_owner_orders})
         # the store owner's account inquiry (every account sold in THIS store); Core answers 403 for anyone else
         self.callbacks.update({"oacl": self.cb_owner_acc_list, "oacs": self.cb_owner_acc_search, "oacq": self.cb_owner_acc_clear,
@@ -196,7 +198,11 @@ class ResellerTelegramRunner(OwnerTicketsMixin, OwnerSalesMixin, OwnerSettingsMi
         except _module.CoreError as exc:
             if exc.status not in (401, 403, 404):
                 raise
+            if exc.code == MANAGEMENT_OFF:  # not cached: switching it on is seen at the next message
+                await self._management_switched_off(ctx, exc.message)
+                return False
             owner = False
+        self._management_off.pop(key, None)
         self._owners[key] = (owner, time.monotonic())
         if owner:  # the owner's Menu button also lists the management commands
             try:
@@ -205,6 +211,25 @@ class ResellerTelegramRunner(OwnerTicketsMixin, OwnerSalesMixin, OwnerSettingsMi
             except (httpx.HTTPError, RuntimeError, BotRevoked):
                 log.warning("owner command menu could not be set", exc_info=True)
         return owner
+
+    async def _management_switched_off(self, ctx, message: str) -> None:
+        key = str(ctx.chat_id)
+        self._owners.pop(key, None)
+        first = key not in self._management_off
+        self._management_off[key] = message
+        if not first:
+            return
+        try:  # an earlier run may have added the management commands to this chat's Menu button
+            await self.tg("deleteMyCommands", {"scope": {"type": "chat", "chat_id": ctx.chat_id}})
+        except (httpx.HTTPError, RuntimeError, BotRevoked):
+            log.warning("owner command menu could not be removed", exc_info=True)
+
+    async def refuse_owner(self, ctx, otherwise: str) -> None:
+        """Why this chat gets no management screen. The owner of a switched-off bot also gets the keyboard without the button."""
+        off = self._management_off.get(str(ctx.chat_id))
+        if off:
+            return await self.send(ctx.chat_id, f"⚠️ {off}", self.main_menu_rows(ctx.chat_id), reply=True)
+        await self.send(ctx.chat_id, otherwise)
 
     def main_menu_rows(self, chat_id) -> list:
         rows = [list(r) for r in _module.MAIN_MENU[:-1]]  # the last row asks for a reseller bot: not offered here
@@ -266,7 +291,7 @@ class ResellerTelegramRunner(OwnerTicketsMixin, OwnerSalesMixin, OwnerSettingsMi
     async def cmd_manage(self, ctx, arg):
         s = await self.store_info()
         if not await self.is_owner(ctx):
-            return await self.send(ctx.chat_id, "این بخش فقط برای مالک فروشگاه است.")
+            return await self.refuse_owner(ctx, "این بخش فقط برای مالک فروشگاه است.")
         p = await self.api(ctx, "GET", f"/api/v1/stores/{s['id']}/reseller/profile")
         w = p.get("main_wallet") or {}
         lines = [f"🏪 <b>{esc(p.get('store_name') or s.get('name'))}</b>",
@@ -311,7 +336,7 @@ class ResellerTelegramRunner(OwnerTicketsMixin, OwnerSalesMixin, OwnerSettingsMi
     async def cmd_owner_referral(self, ctx, arg):
         s = await self.store_info()
         if not await self.is_owner(ctx):
-            return await self.send(ctx.chat_id, "این بخش فقط برای مالک فروشگاه است.")
+            return await self.refuse_owner(ctx, "این بخش فقط برای مالک فروشگاه است.")
         rules = await self.api(ctx, "GET", f"/api/v1/stores/{s['id']}/referral-rules")
         summary = await self.api(ctx, "GET", f"/api/v1/stores/{s['id']}/referrals/summary")
         text = owner_referral_text(rules, summary, s.get("currency"))
@@ -433,7 +458,7 @@ class ResellerTelegramRunner(OwnerTicketsMixin, OwnerSalesMixin, OwnerSettingsMi
     async def _owner_only(self, ctx) -> bool:
         if await self.is_owner(ctx):
             return True
-        await self.send(ctx.chat_id, "شما به این بخش دسترسی ندارید.")
+        await self.refuse_owner(ctx, "شما به این بخش دسترسی ندارید.")
         return False
 
     async def cmd_owner_accounts(self, ctx, arg):
