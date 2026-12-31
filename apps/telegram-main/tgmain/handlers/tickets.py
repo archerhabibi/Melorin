@@ -4,11 +4,14 @@ import logging
 import mimetypes
 import os
 
+import httpx
+
 from tgmain.errors import CoreError
 from tgmain.ui import (
     PRIORITY_LABEL,
     TICKET_ICON,
     TICKET_LABEL,
+    clip,
     esc,
 )
 
@@ -182,17 +185,16 @@ class TicketsMixin:
         """The customer's own pictures are not echoed back; the support team's are sent as photos (they cannot be shown in text)."""
         pics = [m for m in shown if m["is_staff"] and m.get("attachment_id")][-SHOWN_IMAGES:]
         for m in pics:
+            caption = "🎧 تصویر پشتیبانی" + (f"\n{clip(m['body'], 600)}" if m["body"] else "")
             try:
                 data, ctype = await self.api_file(ctx, f"/api/v1/tickets/{tid}/messages/{m['id']}/attachment")
-                await self.send_photo(
-                    ctx.chat_id,
-                    data,
-                    "🎧 تصویر پشتیبانی" + (f"\n{esc(m['body'][:600])}" if m["body"] else ""),
-                    filename="ticket-image",
-                    mime=ctype,
-                )
-            except CoreError:
-                log.warning("could not fetch the ticket picture %s", m["id"])  # a missing picture must not hide the thread
+                try:
+                    await self.send_photo(ctx.chat_id, data, caption, filename="ticket-image", mime=ctype)
+                except httpx.HTTPStatusError:  # too tall or too large for a photo: Telegram still takes it as a file
+                    await self.send_document(ctx.chat_id, data, caption, filename="ticket-image", mime=ctype)
+            except (CoreError, httpx.HTTPError):
+                log.warning("could not show the ticket picture %s", m["id"])  # a missing picture must not hide the thread
+                await self.send(ctx.chat_id, "⚠️ یکی از تصویرهای تیکت بارگیری نشد؛ آن را در سایت ببینید.")
 
     async def cb_reply(self, ctx, tid):
         self._set_state(ctx.chat_id, {"reply_ticket": tid})

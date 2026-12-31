@@ -163,6 +163,14 @@ def esc(v) -> str:
     return html.escape(str(v if v is not None else ""), quote=False)
 
 
+def clip(text: str, limit: int) -> str:
+    """Escaped text of at most ``limit`` characters. The raw text is cut, so an entity is never split."""
+    cut = text[:limit]
+    while len(esc(cut)) > limit:
+        cut = cut[: len(cut) - max(1, (len(esc(cut)) - limit) // 6)]
+    return esc(cut) + ("…" if len(cut) < len(text) else "")
+
+
 def money(n) -> str:
     return f"{int(n or 0):,}"
 

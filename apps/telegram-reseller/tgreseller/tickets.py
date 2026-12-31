@@ -13,7 +13,7 @@ import httpx
 
 from tgmain import core as _module
 from tgmain.errors import CoreError
-from tgmain.ui import TICKET_ICON, TICKET_LABEL
+from tgmain.ui import TICKET_ICON, TICKET_LABEL, clip
 from tgreseller.settings import NAV_TEXTS
 
 log = logging.getLogger("melorin.telegram.reseller")
@@ -37,14 +37,6 @@ def customer_line(c: dict) -> str:
     tg = c.get("telegram_id")
     parts = [c.get("name"), tg and f"شناسهٔ تلگرام {tg}", c.get("email")]
     return "👤 مشتری: " + (" · ".join(str(x) for x in parts if x) or "ثبت نشده")
-
-
-def clip(text: str, limit: int) -> str:
-    """Escaped text of at most ``limit`` characters. The raw text is cut, so an entity is never split."""
-    cut = text[:limit]
-    while len(esc(cut)) > limit:
-        cut = cut[: len(cut) - max(1, (len(esc(cut)) - limit) // 6)]
-    return esc(cut) + ("…" if len(cut) < len(text) else "")
 
 
 def sender_label(m: dict) -> str:
