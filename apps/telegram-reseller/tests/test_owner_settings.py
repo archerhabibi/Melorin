@@ -105,7 +105,7 @@ def test_a_text_change_keeps_the_other_texts(bot):
     press(r, "own:t:welcome")
     say(r, "سلام")
     confirm(r, fake)
-    assert fake.writes == [("PATCH", "branding", {"bot_messages": {"support": "old", "welcome": "سلام"}})]
+    assert fake.writes == [("PATCH", "branding", {"bot_messages": {"welcome": "سلام"}})]
 
 
 def test_customer_wallet_adjustment_carries_sign_reason_and_one_key(bot):

@@ -10,7 +10,7 @@ from melorin.core.deps import OwnerCtx, Session, main_store
 from melorin.domain.order_kinds import not_manual
 from melorin.kernel.models.orders import Order
 from melorin.kernel.models.stores import ResellerProfile
-from melorin.modules.reseller.bot_texts import clean_bot_texts
+from melorin.modules.reseller.bot_texts import merge_bot_texts
 from melorin.modules.reseller.schemas import (
     StoreBrandingUpdate,
 )
@@ -52,7 +52,8 @@ async def branding(body: StoreBrandingUpdate, ctx: OwnerCtx, session: Session):
         keep = {k: v for k, v in (ctx.store.branding or {}).items() if k in ("sub", "sub_applied")}
         ctx.store.branding = {**{k: v for k, v in body.branding.items() if k not in ("sub", "sub_applied")}, **keep}
     if body.bot_messages is not None:
-        ctx.store.bot_messages = clean_bot_texts(body.bot_messages) or None
+        await session.refresh(ctx.store, ["bot_messages"], with_for_update=True)  # the bot and the site may save at once
+        ctx.store.bot_messages = merge_bot_texts(ctx.store.bot_messages, body.bot_messages)
     audit.record(
         session, "reseller.branding_updated", actor_id=ctx.user.id, entity_type="store", entity_id=ctx.store.id, store_id=ctx.store.id
     )

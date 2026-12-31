@@ -1,8 +1,15 @@
+import { useCallback, useEffect, useState } from 'react';
 import PrimaryOnlyNotice from './PrimaryOnlyNotice.tsx';
-import type { Rec } from '../types';
-import { useEffect, useState } from 'react';
-import { J, card, btn, inp, useGet } from './ResellerData.tsx';
-import type { Json } from '../types';
+import { J, card, btn, ghost, inp, useGet } from './ResellerData.tsx';
+import type { Json, Rec } from '../types';
+
+// the same keys, names and limits the core accepts (reseller/bot_texts.py) and the store bot offers
+const BOT_TEXTS = [
+  ['welcome', 'متن خوشامد', 1000],
+  ['support', 'متن پشتیبانی', 500],
+  ['rules', 'قوانین فروشگاه', 3000],
+] as const;
+const NO_TEXTS: Record<string, string> = { welcome: '', support: '', rules: '' };
 
 export function Branding({
   coreFetch,
@@ -16,23 +23,35 @@ export function Branding({
   notify?: Json;
 }) {
   const [b, setB] = useState({ title: '', primary_color: '#10233f', support_url: '' });
-  const [msgs, setMsgs] = useState('{}');
-  useEffect(() => {
-    coreFetch(`/api/v1/stores/${storeId}`)
-      .then((r: Json) => (r.ok ? r.json() : {}))
-      .then((s: Json) => s.branding && setB((x) => ({ ...x, ...s.branding })));
-  }, [storeId, coreFetch]);
-  const save = async () => {
-    let bot_messages;
+  const [texts, setTexts] = useState(NO_TEXTS);
+  const [saved, setSaved] = useState(NO_TEXTS);
+  // nothing may be saved over settings that have not been read: that would replace them with the empty form
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const load = useCallback(async () => {
+    setState('loading');
     try {
-      bot_messages = JSON.parse(msgs || '{}');
+      const r = await coreFetch(`/api/v1/stores/${storeId}`);
+      if (!r.ok) return setState('failed');
+      const s = await r.json();
+      const current = { ...NO_TEXTS, ...(s.bot_messages || {}) };
+      setB((x) => ({ ...x, ...(s.branding || {}) }));
+      setTexts(current);
+      setSaved(current);
+      setState('ready');
     } catch {
-      return notify('پیام‌های ربات باید JSON معتبر باشند');
+      setState('failed');
     }
+  }, [storeId, coreFetch]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const save = async () => {
     const body: Rec = { branding: b };
-    if (msgs.trim() && msgs.trim() !== '{}') body.bot_messages = bot_messages;
+    const changed = BOT_TEXTS.filter(([k]) => texts[k] !== saved[k]);
+    if (changed.length) body.bot_messages = Object.fromEntries(changed.map(([k]) => [k, texts[k]]));
     const r = await coreFetch(`${base}/branding`, { method: 'PATCH', headers: J, body: JSON.stringify(body) });
-    notify(r.ok ? 'برندینگ ذخیره شد' : 'ذخیره ناموفق بود');
+    if (r.ok) setSaved(texts);
+    notify(r.ok ? 'برندینگ ذخیره شد' : await errOf(r, 'ذخیره ناموفق بود'));
   };
   return (
     <div className={card}>
@@ -65,17 +84,29 @@ export function Branding({
           />
         </label>
       </div>
-      <label className="mt-3 block text-xs font-bold">
-        پیام‌های ربات (JSON، اختیاری)
-        <textarea
-          dir="ltr"
-          rows={3}
-          className={`${inp} mt-1 latin`}
-          value={msgs}
-          onChange={(e) => setMsgs(e.target.value)}
-        />
-      </label>
-      <button onClick={save} className={`${btn} mt-4`}>
+      <p className="mt-4 text-xs text-muted">متن‌های ربات فروشگاه؛ کادر خالی یعنی متن پیش‌فرض.</p>
+      {BOT_TEXTS.map(([k, label, max]) => (
+        <label key={k} className="mt-3 block text-xs font-bold">
+          {label}
+          <textarea
+            rows={k === 'rules' ? 5 : 3}
+            maxLength={max}
+            disabled={state !== 'ready'}
+            className={`${inp} mt-1`}
+            value={texts[k]}
+            onChange={(e) => setTexts({ ...texts, [k]: e.target.value })}
+          />
+        </label>
+      ))}
+      {state === 'failed' && (
+        <div role="alert" className="mt-3 flex flex-wrap items-center gap-2 text-sm text-danger">
+          دریافت تنظیمات فعلی ناموفق بود؛ تا بارگیری نشود چیزی ذخیره نمی‌شود.
+          <button className={ghost} onClick={() => void load()}>
+            تلاش دوباره
+          </button>
+        </div>
+      )}
+      <button disabled={state !== 'ready'} onClick={save} className={`${btn} mt-4`}>
         ذخیره
       </button>
     </div>

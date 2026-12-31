@@ -21,3 +21,10 @@ def clean_bot_texts(raw: dict) -> dict[str, str]:
         if value:
             out[key] = value
     return out
+
+
+def merge_bot_texts(current: dict | None, changes: dict) -> dict[str, str] | None:
+    """``changes`` over ``current``: a key that is not sent is kept, an empty text removes it. ``None`` when none is left."""
+    cleaned = clean_bot_texts(changes)
+    kept = {key: value for key, value in (current or {}).items() if key not in changes}
+    return {**kept, **cleaned} or None

@@ -21,7 +21,7 @@ from melorin.core.errors import AppError, NotFound
 from melorin.kernel.models.identity import User
 from melorin.modules.reseller import identity, onboarding, team
 from melorin.modules.reseller.schemas import ResellerTeamAddIn, ResellerTeamOut
-from melorin.modules.reseller.bot_texts import clean_bot_texts
+from melorin.modules.reseller.bot_texts import merge_bot_texts
 from melorin.modules.reseller.bots import status_out
 from melorin.kernel.models.stores import BotStoreBinding, ResellerApplication, ResellerProfile, Store, StoreMembership
 from melorin.core.limits import MAX_MONEY
@@ -162,7 +162,7 @@ async def edit_reseller(store_id: uuid.UUID, body: ResellerEdit, admin: AdminUse
     if site_enabled is not None and change("site_enabled", st.site_enabled, site_enabled):
         st.site_enabled = site_enabled
     if body.bot_messages is not None:
-        texts = clean_bot_texts(body.bot_messages)
+        texts = merge_bot_texts(st.bot_messages, body.bot_messages) or {}
         if change("bot_messages", st.bot_messages or {}, texts):
             st.bot_messages = texts or None
     if prof is not None:

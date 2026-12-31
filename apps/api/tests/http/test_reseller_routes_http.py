@@ -276,6 +276,21 @@ async def test_profile_reports_debt_limit_and_the_main_wallet_state():
         assert p["main_wallet"]["balance"] == 0 and p["main_wallet"]["currency"] == main.currency and p["main_wallet"]["debt_state"]
 
 
+async def test_editing_one_bot_text_keeps_the_others_and_an_empty_one_is_removed():
+    async with api_client() as (c, maker, main):
+        w = await _world(c, maker, main)
+        url = _panel(w.a, "/branding")
+        full = {"welcome": "hi", "support": "sos", "rules": "no spam"}
+        assert (await c.patch(url, headers=w.h["a"], json={"bot_messages": full})).status_code == 200
+        assert (await c.patch(url, headers=w.h["a"], json={"bot_messages": {"welcome": "hello"}})).status_code == 200
+        assert (await c.patch(url, headers=w.h["a"], json={"bot_messages": {"support": "  "}})).status_code == 200
+        assert (await c.patch(url, headers=w.h["a"], json={"bot_messages": {"welcom": "typo"}})).status_code == 422
+        from melorin.kernel.models.stores import Store
+
+        async with maker() as s:
+            assert (await s.get(Store, w.a.id)).bot_messages == {"welcome": "hello", "rules": "no spam"}
+
+
 async def test_branding_update_is_stored_on_this_store_only_and_audited():
     async with api_client() as (c, maker, main):
         w = await _world(c, maker, main)

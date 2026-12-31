@@ -222,12 +222,8 @@ class OwnerSettingsMixin:
                 await self.api(ctx, "PUT", await self._owner_path("payment-config/manual_card"), json={"is_enabled": True, "public_config": public})
                 done = "✅ کارت ثبت و روشن شد."
             elif do == "text":
-                self._store_at = 0.0
-                messages = dict((await self.store_info()).get("bot_messages") or {})
-                messages.pop(own["key"], None)
-                if own["value"]:
-                    messages[own["key"]] = own["value"]
-                await self.api(ctx, "PATCH", await self._owner_path("branding"), json={"bot_messages": messages})
+                # only the edited text: the core keeps the others, an empty one goes back to the default
+                await self.api(ctx, "PATCH", await self._owner_path("branding"), json={"bot_messages": {own["key"]: own["value"]}})
                 self._store_at = 0.0
                 done = "✅ متن ذخیره شد."
             elif do == "wallet":
