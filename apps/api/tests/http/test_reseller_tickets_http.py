@@ -248,3 +248,26 @@ async def test_the_message_to_the_reseller_opens_the_ticket_only_in_the_stores_o
             assert len(told) == 1
             taps = [b["callback_data"] for row in told[0].get("reply_markup", {}).get("inline_keyboard", []) for b in row]
             assert taps == ([f"ctv:{r.json()['id']}"] if bot_token else [])
+
+
+async def test_the_shared_ticket_routes_ask_an_admin_session_for_the_support_grant():
+    async with api_client() as (c, maker, main):
+        w = await _two_stores(c, maker, main)
+        finance, viewer = await _admin_session(c, maker, "finance"), await _admin_session(c, maker, "viewer")
+        url, picture = f"{V1}/tickets/{w.ta.id}", f"{V1}/tickets/{w.ta.id}/messages/{w.ta.first}/attachment"
+        for path in (url, f"{url}/messages", picture):  # no support grant at all
+            r = await c.get(path, headers=finance)
+            assert r.status_code == 403 and _err(r) == "ADMIN_ROLE_FORBIDDEN", (path, r.text)
+        assert (await c.get(f"{url}/messages", headers=viewer)).status_code == 200  # read-only grant
+        for who in (finance, viewer):
+            for method, path, body in (
+                ("POST", f"{url}/messages", {"body": "x"}),
+                ("PATCH", url, {"status": "closed"}),
+                ("PATCH", f"{url}/messages/{w.ta.first}", {"body": "x"}),
+            ):
+                r = await c.request(method, path, headers=who, json=body)
+                assert r.status_code == 403 and _err(r) == "ADMIN_ROLE_FORBIDDEN", (method, path, r.text)
+        assert await _messages(maker, w.ta) == [("سلام", False, None)]
+        support = await _admin_session(c, maker, "support")
+        sent = await c.post(f"{url}/messages", headers=support, json={"body": "پاسخ"})
+        assert sent.status_code == 200 and sent.json()["sender"] == "platform", sent.text

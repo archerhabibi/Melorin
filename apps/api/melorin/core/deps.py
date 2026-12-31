@@ -299,17 +299,33 @@ async def primary_money_context(ctx: Annotated[StoreContext, Depends(store_money
     return ctx
 
 
-async def store_tickets_context(ctx: Annotated[StoreContext, Depends(owned_store_context)], request: Request) -> StoreContext:
-    """Customers' tickets inside a reseller panel. An admin-panel session also needs the ``support`` grant the admin ticket
-    screens ask for; the reseller and catalog grants that open the panel itself do not include the conversations."""
+def _require_support_grant(user: User, request: Request) -> None:
+    """The grant the admin ticket screens ask for (read for GET, write otherwise), for an admin-panel session that reaches
+    tickets through any other route."""
     write = request.method.upper() not in {"GET", "HEAD", "OPTIONS"}
-    if ctx.admin_session and not admin_access.allows(ctx.user.admin_roles, "support", write=write):
+    if not admin_access.allows(user.admin_roles, "support", write=write):
         raise AppError("ADMIN_ROLE_FORBIDDEN", "نقش شما اجازه‌ی این کار را ندارد.", 403)
+
+
+async def ticket_auth(auth: CurrentAuth, request: Request) -> AuthSession:
+    """The shared ``/tickets/{id}`` routes: a customer session passes (the route checks ownership); an admin-panel session,
+    which reaches every store's tickets there, needs the ``support`` grant."""
+    if auth.is_admin_session:
+        _require_support_grant(auth.user, request)
+    return auth
+
+
+async def store_tickets_context(ctx: Annotated[StoreContext, Depends(owned_store_context)], request: Request) -> StoreContext:
+    """Customers' tickets inside a reseller panel. An admin-panel session also needs the ``support`` grant; the reseller and
+    catalog grants that open the panel itself do not include the conversations."""
+    if ctx.admin_session:
+        _require_support_grant(ctx.user, request)
     return ctx
 
 
 StoreCtx = Annotated[StoreContext, Depends(store_context)]
 OwnerCtx = Annotated[StoreContext, Depends(owned_store_context)]
+TicketAuth = Annotated[AuthSession, Depends(ticket_auth)]
 StoreTicketsCtx = Annotated[StoreContext, Depends(store_tickets_context)]
 StoreMoneyCtx = Annotated[StoreContext, Depends(store_money_context)]
 PrimaryCtx = Annotated[StoreContext, Depends(primary_store_context)]
