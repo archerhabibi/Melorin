@@ -135,7 +135,8 @@ class ResellerTelegramRunner(OwnerTicketsMixin, OwnerSalesMixin, OwnerSettingsMi
         self.commands.pop("/reseller", None)  # reseller bots have no sub-resellers
         self.callbacks.update({"rv": self.cb_review, "prc": self.cb_price_pick, "prs": self.cb_price_scope, "mg": self.cb_manage, "own": self.cb_own})
         self.commands["/inbox"] = self.cmd_inbox
-        self.callbacks.update({"ctl": self.cb_desk_list, "ctv": self.cb_desk_view})
+        self.callbacks.update({"ctl": self.cb_desk_list, "ctv": self.cb_desk_view, "ctr": self.cb_desk_reply,
+                               "ctc": self.cb_desk_close, "ctcy": self.cb_desk_close_confirm})
         self.callbacks.update({"rt": self.cb_return_decide, "rf": self.cb_refund_ask, "rfy": self.cb_refund_do})
 
     # ---------- connection health ----------

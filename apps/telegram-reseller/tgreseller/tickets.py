@@ -1,6 +1,8 @@
 """The reseller's desk for his customers' tickets inside the store bot.
 
 Core decides what this store may see and do (``/reseller/tickets``, the same routes the web panel uses); the bot only shows it.
+A half-written answer lives in the chat state (key ``desk``). Any command or button drops it, so a later message is never sent to a
+customer by accident.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ import httpx
 from tgmain import core as _module
 from tgmain.errors import CoreError
 from tgmain.ui import TICKET_ICON, TICKET_LABEL
+from tgreseller.settings import NAV_TEXTS
 
 log = logging.getLogger("melorin.telegram.reseller")
 
@@ -71,6 +74,83 @@ class OwnerTicketsMixin:
         store = await self.store_info()
         return f"/api/v1/stores/{store['id']}/reseller/tickets{tail}"
 
+    # ---------- input state ----------
+    async def handle(self, update: dict) -> None:
+        callback = update.get("callback_query")
+        message = (callback.get("message") if callback else update.get("message")) or {}
+        chat = (message.get("chat") or {}).get("id")
+        if chat is not None and (callback or str(message.get("text") or "").strip().startswith("/")):
+            self._merge_state(chat, desk=None)
+        await super().handle(update)
+
+    def _desk_reply(self, ctx) -> str | None:
+        return (self.state.get(str(ctx.chat_id)) or {}).get("desk")
+
+    async def on_text(self, ctx, text):
+        tid = self._desk_reply(ctx)
+        if tid and text in NAV_TEXTS:
+            self._merge_state(ctx.chat_id, desk=None)
+            tid = None
+        if not tid:
+            return await super().on_text(ctx, text)
+        if not await self._owner_only(ctx):
+            return self._set_state(ctx.chat_id, None)
+        await self._send_desk_reply(ctx, tid, text.strip())
+
+    async def on_file(self, ctx, message: dict) -> None:
+        tid = self._desk_reply(ctx)
+        if not tid:
+            return await super().on_file(ctx, message)
+        if not await self._owner_only(ctx):
+            return self._set_state(ctx.chat_id, None)
+        got = await self.telegram_image(ctx, message)  # says why when the file cannot be used; the reply stays open
+        if got is None:
+            return
+        data, ctype = got
+        att = await self.api(ctx, "POST", await self._tickets_path("/attachments"), files={"file": ("ticket-image", data, ctype)})
+        await self._send_desk_reply(ctx, tid, (message.get("caption") or "").strip()[:10_000], att["id"])
+
+    async def _send_desk_reply(self, ctx, tid: str, body: str, attachment_id: str | None = None) -> None:
+        payload = {"body": body, **({"attachment_id": attachment_id} if attachment_id else {})}
+        try:
+            await self.api(ctx, "POST", await self._tickets_path(f"/{tid}/messages"), json=payload)
+        except CoreError:  # refused (closed meanwhile, ...): the next message must not be taken for an answer
+            self._set_state(ctx.chat_id, None)
+            raise
+        self._set_state(ctx.chat_id, None)  # before the confirmation: a retried update must not post it twice
+        await self.send(ctx.chat_id, "✅ پاسخ شما ثبت شد و به مشتری اطلاع داده می‌شود.",
+                        [[("📂 مشاهدهٔ تیکت", f"ctv:{tid}"), ("◀️ تیکت‌ها", "ctl:open:0")]])
+
+    # ---------- answering and closing ----------
+    async def cb_desk_reply(self, ctx, tid):
+        if not await self._owner_only(ctx):
+            return
+        t = await self.api(ctx, "GET", await self._tickets_path(f"/{tid}"))
+        if t["status"] == "closed":
+            return await self.send(ctx.chat_id, "🔒 این تیکت بسته شده و دیگر پاسخ نمی‌پذیرد.")
+        self._set_state(ctx.chat_id, {"desk": tid})
+        await self.send(
+            ctx.chat_id,
+            f"✍️ پاسخ تیکت #{t.get('number') or '-'} به {customer_name(t['customer'])}:\n"
+            "متن را بفرستید. برای تصویر، عکس را بفرستید و متن را زیر آن بنویسید.",
+            [[("❌ انصراف", f"ctv:{tid}")]],
+        )
+
+    async def cb_desk_close(self, ctx, tid):
+        if not await self._owner_only(ctx):
+            return
+        await self.send(
+            ctx.chat_id,
+            "🔒 تیکت بسته شود؟\nتیکت بسته‌شده دیگر باز نمی‌شود و نه شما و نه مشتری نمی‌توانید در آن پیام بدهید.",
+            [[("🔒 بله، بسته شود", f"ctcy:{tid}")], [("↩️ انصراف", f"ctv:{tid}")]],
+        )
+
+    async def cb_desk_close_confirm(self, ctx, tid):
+        if not await self._owner_only(ctx):
+            return
+        await self.api(ctx, "POST", await self._tickets_path(f"/{tid}/close"))
+        await self.send(ctx.chat_id, "🔒 تیکت بسته شد.", [[("◀️ تیکت‌ها", "ctl:open:0")]])
+
     async def cmd_inbox(self, ctx, arg):
         await self._ticket_list(ctx, "open", 0)
 
@@ -114,7 +194,8 @@ class OwnerTicketsMixin:
         await self._ticket_pictures(ctx, tid, (t.get("messages") or [])[-SHOWN_MESSAGES:])
 
     def _ticket_buttons(self, t: dict) -> list:
-        return [[("🔄 به‌روزرسانی", f"ctv:{t['id']}"), ("◀️ تیکت‌ها", "ctl:open:0")]]
+        actions = [] if t["status"] == "closed" else [[("✍️ پاسخ", f"ctr:{t['id']}"), ("🔒 بستن تیکت", f"ctc:{t['id']}")]]
+        return actions + [[("🔄 به‌روزرسانی", f"ctv:{t['id']}"), ("◀️ تیکت‌ها", "ctl:open:0")]]
 
     async def _ticket_pictures(self, ctx, tid, shown: list) -> None:
         """Pictures cannot be shown inside the text. The store's own ones are not echoed back."""
