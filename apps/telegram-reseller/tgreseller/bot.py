@@ -221,12 +221,21 @@ class ResellerTelegramRunner(OwnerTicketsMixin, OwnerSalesMixin, OwnerSettingsMi
             log.warning("bot menu setup failed", exc_info=True)
 
     # ---------- customer-facing texts ----------
+    @staticmethod
+    def default_welcome(store: dict) -> str:
+        """Without a welcome text of its own the bot introduces the store as its website's home page does (headline, introduction)."""
+        settings = store.get("branding") or {}
+        about = "\n".join(x for x in (settings.get("headline"), settings.get("intro")) if x)
+        hello = f"به {store.get('name', 'فروشگاه')} خوش آمدید 👋"
+        start = "از منوی زیر شروع کنید."
+        return f"{hello}\n\n{about}\n\n{start}" if about else f"{hello}\n{start}"
+
     async def cmd_start(self, ctx, arg):
         if arg.startswith(("link_", "wl_")):
             return await super().cmd_start(ctx, arg)
         store = await self.store_info()
         await self.is_owner(ctx)
-        welcome = await self.text_of("welcome") or f"به {store.get('name', 'فروشگاه')} خوش آمدید 👋\nاز منوی زیر شروع کنید."
+        welcome = await self.text_of("welcome") or self.default_welcome(store)
         # One message, as in the main bot (§9): the wallet and account summary is part of the welcome.
         await self.send_welcome(ctx.chat_id, welcome + await self.welcome_summary(ctx, store))
 

@@ -83,7 +83,10 @@ export function Branding({
   return (
     <div className={card}>
       <h4 className="font-extrabold">برندینگ فروشگاه</h4>
-      <p className="mt-1 text-xs text-muted">روی سایت فروشگاه شما نمایش داده می‌شود؛ کادر خالی یعنی حالت پیش‌فرض.</p>
+      <p className="mt-1 text-xs text-muted">
+        روی سایت فروشگاه شما نمایش داده می‌شود؛ لینک و راه تماس در پشتیبانی ربات هم دیده می‌شوند. کادر خالی یعنی حالت
+        پیش‌فرض.
+      </p>
       <div className="mt-3 grid gap-3 md:grid-cols-2">
         {BRAND_FIELDS.map(([k, label, max]) => (
           <label key={k} className="text-xs font-bold">
@@ -130,7 +133,9 @@ export function Branding({
           onChange={(e) => setB({ ...b, intro: e.target.value })}
         />
       </label>
-      <p className="mt-4 text-xs text-muted">متن‌های فروشگاه؛ کادر خالی یعنی متن پیش‌فرض.</p>
+      <p className="mt-4 text-xs text-muted">
+        متن‌های فروشگاه؛ کادر خالی یعنی متن پیش‌فرض. اگر متن خوشامد خالی باشد، ربات تیتر و معرفی بالا را نشان می‌دهد.
+      </p>
       {BOT_TEXTS.map(([k, label, max]) => (
         <label key={k} className="mt-3 block text-xs font-bold">
           {label}

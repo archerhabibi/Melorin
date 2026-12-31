@@ -89,3 +89,23 @@ def test_a_link_telegram_refuses_as_a_button_is_sent_as_text(bot):
     say(r, "🎧 پشتیبانی")
     assert fake.sent[-1]["text"] == f"🔗 https://help.invalid\n\n{PROMPT}" and not buttons(fake.sent[-1])
     assert r.state["9"]["new_ticket_subject"]  # the ticket is still being written
+
+
+def test_start_without_a_welcome_text_introduces_the_store_like_its_website(bot):
+    r, fake = bot
+    fake.store["branding"] = {"headline": "اینترنت پایدار", "intro": "سرویس ماهانه\nبا تحویل فوری"}
+    say(r, "/start")
+    assert fake.sent[-1]["text"].startswith("به Shop خوش آمدید 👋\n\nاینترنت پایدار\nسرویس ماهانه\nبا تحویل فوری\n\nاز منوی زیر شروع کنید.")
+
+
+@pytest.mark.parametrize(
+    ("texts", "expected"),
+    [({"welcome": "سلام دوست من"}, "سلام دوست من"), (None, "به Shop خوش آمدید 👋\nاز منوی زیر شروع کنید.")],
+)
+def test_the_stores_own_welcome_wins_and_the_default_is_unchanged(bot, texts, expected):
+    r, fake = bot
+    fake.store["bot_messages"] = texts
+    if texts:
+        fake.store["branding"] = {"headline": "اینترنت پایدار"}
+    say(r, "/start")
+    assert fake.sent[-1]["text"] == expected
