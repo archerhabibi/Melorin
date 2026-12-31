@@ -659,3 +659,16 @@ async def test_notify_delivers_purchase_resume_inline_button(maker, tg):
         )
         await s.commit()
     assert tg.sent == [("MAIN-TOKEN", "main", "555", "پرداخت تأیید شد\nکیف پول شارژ شد؛ ادامه خرید", markup)]
+
+
+async def test_a_failed_event_never_stores_a_bot_token(maker, monkeypatch):
+    token = "123456789:" + "A" * 35
+
+    async def handler(session, p):
+        raise RuntimeError(f"Client error for url https://api.telegram.org/bot{token}/sendPhoto")
+
+    monkeypatch.setitem(runner._TOPIC_HANDLERS, "t.leak", handler)
+    e = await _claimed(maker, "t.leak")
+    await runner.process_event(e)
+    stored = (await _reload(maker, e)).last_error
+    assert token not in stored and "***" in stored

@@ -14,6 +14,7 @@ from melorin.core.db import session_factory, utcnow
 from melorin.domain import messaging_policy
 from melorin.domain.notification_dedup import EVENT_ID_FIELD, effective_key
 from melorin.core.metrics import inc
+from melorin.core.redact import scrub
 from melorin import models  # noqa: F401, register all SQLAlchemy mappers before worker sessions
 from melorin.kernel.models.identity import User
 from melorin.kernel.models.notifications import Notification
@@ -259,7 +260,7 @@ async def process_event(e: OutboxEvent):
                 log.exception("outbox failed %s", event_id)
                 if not session.is_active:
                     await session.rollback()
-                error = str(ex)
+                error = scrub(str(ex))  # an HTTP error text can hold the request URL, bot token included
             failed = await session.get(OutboxEvent, event_id, with_for_update=True)
             if failed is not None and failed.status == "processing":
                 failed.status, failed.attempts, failed.last_error = "pending", failed.attempts + 1, error
