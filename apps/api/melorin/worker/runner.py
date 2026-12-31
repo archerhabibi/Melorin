@@ -321,7 +321,8 @@ async def _notify(session, p: dict, kind: str, title: str, body: str = ""):
             other = await telegram_target(session, user_id, None, get_settings()) if fallback and ex.permanent else None
             if other is None:
                 raise
-            await other[0].send_message(other[1], f"{title}\n{body}", **kwargs)
+            # no reply_markup: its callbacks (ctv:, mg:...) exist only in the store's bot, the other one would refuse them
+            await other[0].send_message(other[1], f"{title}\n{body}")
         n.telegram_status = "sent"
         inc("melorin_notifications_total", channel="telegram", result="sent")
     except TelegramApiError as ex:

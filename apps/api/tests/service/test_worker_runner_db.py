@@ -722,6 +722,26 @@ async def test_an_owner_his_store_bot_cannot_reach_is_told_by_the_main_bot(maker
     assert FakeTelegram.sent == [("MAIN-TOKEN", "main", "555", "T\nB")]
 
 
+async def test_the_main_bot_is_not_given_a_button_only_the_store_bot_answers(maker, refusing, monkeypatch):
+    """``ctv:`` / ``mg:`` callbacks exist only in the reseller bot: in the main bot the button would answer "invalid option"."""
+    markups: list = []
+    send = _Refusing.send_message
+
+    async def recording(self, chat, text, **kwargs):
+        await send(self, chat, text, **kwargs)
+        markups.append((self.token, kwargs.get("reply_markup")))
+
+    monkeypatch.setattr(_Refusing, "send_message", recording)
+    button = {"inline_keyboard": [[{"text": "open", "callback_data": "ctv:1"}]]}
+    async with maker() as s:
+        user, store = await _reseller_bot_user(s)
+        notice = {"user_id": user.id, "store_id": store.id, "reply_markup": button}
+        await runner._notify(s, {**notice, "dedup_key": "a"}, "store_ticket", "T", "B")  # the store's own bot keeps it
+        refusing.refused = {"STORE-TOKEN": 403}
+        await runner._notify(s, {**notice, "dedup_key": "b"}, "store_ticket", "T", "B")
+    assert markups == [("STORE-TOKEN", button), ("MAIN-TOKEN", None)]
+
+
 async def test_a_person_who_blocked_the_bot_is_logged_and_not_retried(maker, refusing, caplog):
     async with maker() as s:
         user, store = await _reseller_bot_user(s)
