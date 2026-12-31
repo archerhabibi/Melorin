@@ -209,6 +209,12 @@ export default function ResellerTickets({ coreFetch, base, notify }: { coreFetch
       if (!r.ok) throw new Error(String(r.status));
       const data = await r.json();
       if (mine !== latest.current) return;
+      if (!data.items.length && offset > 0) {
+        // the page emptied while its tickets were handled: an empty page is not "no tickets"
+        setPage(null);
+        setOffset(0);
+        return;
+      }
       setPage(data);
       setFailed(false);
     } catch {

@@ -80,3 +80,25 @@ describe('reseller tickets (تیکت مشتریان)', () => {
     await waitFor(() => expect(calls.some(([, p]) => p.endsWith('offset=0&status=closed'))).toBe(true));
   });
 });
+
+describe('reseller tickets: a page that emptied', () => {
+  it('goes back to the first page instead of saying there are no tickets', async () => {
+    let answered = false; // the only ticket of page 2 leaves the list while it is being handled
+    const coreFetch = vi.fn(async (path) => {
+      if (!path.startsWith(`${base}/tickets?`)) return res({ ...ticket, messages: [message] });
+      const second = path.includes('offset=20');
+      if (second && answered) return res({ items: [], total: 20, limit: 20, offset: 20 });
+      return res({ items: [ticket], total: answered ? 20 : 21, limit: 20, offset: second ? 20 : 0 });
+    });
+    render(<ResellerTickets coreFetch={coreFetch} base={base} notify={vi.fn()} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'بعدی' }));
+    await userEvent.click(await screen.findByRole('button', { name: /قطعی/ }));
+    answered = true;
+    await userEvent.click(await screen.findByRole('button', { name: 'همهٔ تیکت‌ها' }));
+    await waitFor(() =>
+      expect(coreFetch.mock.calls.filter(([p]) => p.endsWith('limit=20&offset=0')).length).toBeGreaterThan(1),
+    );
+    expect(await screen.findByRole('button', { name: /قطعی/ })).toBeInTheDocument();
+    expect(screen.queryByText('تیکتی از مشتریان شما نیست.')).toBeNull();
+  });
+});
