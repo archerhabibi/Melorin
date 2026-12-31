@@ -7,8 +7,10 @@ release-oriented summary. Until v0.1.0 the project was pre-release and breaking 
 ## [Unreleased]
 
 ### Changed
-- A reseller store starts with its Telegram bot only: the application asks for the bot token, not a domain. The admin adds a domain later, which switches the reseller's website on.
-- The reseller owner manages the store inside the bot: payment card, bot texts, customer wallets and store broadcasts, each confirmed before it is saved.
+- A reseller store starts with its Telegram bot only: the application asks for the bot token, not a domain. The admin adds a domain later; the reseller's website stays off until the main administrator switches it on.
+- The reseller owner can manage the store inside the bot (payment card, bot texts, customer wallets and store broadcasts, each confirmed before it is saved) once the main administrator switches on «🏪 مدیریت فروشگاه» for reseller bots. It is off by default.
+- A reseller's website and store management from the reseller's bot are both off by default; only the owner admin role changes either. Resellers cannot.
+- While bot management is off, a reseller's notices (receipt, return, ticket) carry no management button and point to the reseller panel on the website.
 
 ### Fixed
 - Retrying a stuck account return from the admin panel reported success but queued nothing: the request never committed. The retry is now saved and audited.
