@@ -18,6 +18,7 @@ from melorin.core.brand import normalize_store_name
 from melorin.core.crypto import decrypt, encrypt
 from melorin.core.deps import AdminUser, Session
 from melorin.core.errors import AppError, NotFound
+from melorin.domain import admin_access
 from melorin.kernel.models.identity import User
 from melorin.modules.reseller import identity, onboarding, team
 from melorin.modules.reseller.schemas import ResellerTeamAddIn, ResellerTeamOut
@@ -130,6 +131,9 @@ async def edit_reseller(store_id: uuid.UUID, body: ResellerEdit, admin: AdminUse
             raise AppError("INVALID_STORE_NAME", str(exc), 422) from exc
         if change("name", st.name, new_name):
             st.name = new_name
+    # the website is off until the MAIN administrator switches it on: a domain alone never does, and no other role can
+    if body.site_enabled is not None and body.site_enabled != st.site_enabled and not admin_access.is_owner(admin.admin_roles):
+        raise AppError("RESELLER_SITE_OWNER_ONLY", "روشن یا خاموش‌کردن وب‌سایت نماینده فقط با مدیر اصلی است.", 403)
     was_live = _site_live(st)
     site_enabled = body.site_enabled
     if body.domain is not None:  # "" removes the domain; the website goes off with it
@@ -144,8 +148,6 @@ async def edit_reseller(store_id: uuid.UUID, body: ResellerEdit, admin: AdminUse
                 raise AppError("DOMAIN_TAKEN", "این دامنه قبلاً برای فروشگاه یا درخواست دیگری ثبت شده است.", 409)
             if domain is None and site_enabled is not True:
                 site_enabled = False
-            elif st.domain is None and site_enabled is None:
-                site_enabled = True  # the first domain switches the reseller's own website on
             before["domain"], after["domain"] = st.domain, domain
             st.domain = domain
             await _sync_application_domain(session, st, domain)
