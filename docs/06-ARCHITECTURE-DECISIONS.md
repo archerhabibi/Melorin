@@ -503,6 +503,698 @@ Never write secrets (tokens, passwords, keys, `.env` values) in this file.
 
 <!-- AUTO-ENTRIES-BELOW (newest first) -->
 
+### 2026-12-31 11:16 UTC - melorin-dev-bot - other, api, shared  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** chore(release): version 0.7.0 - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Session: https://claude.ai/code/session_018Uu2G3NCyHje6B4Mhx7e5i
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (5):** `CHANGELOG.md`, `README.fa.md`, `README.md`, `apps/api/pyproject.toml`, `packages/api-client/openapi.json`
+- **Ref:** `759e1bb`
+
+### 2026-12-31 10:00 UTC - melorin-dev-bot - other  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** docs(changelog): a reseller's website and bot management are off until the main administrator switches them on - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Session: https://claude.ai/code/session_01Gwg3V1S1jKMzUG6EDjVcMf
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `CHANGELOG.md`
+- **Ref:** `fa73a36`
+
+### 2026-12-31 09:55 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(notifications): no management button to a reseller while the store bot does not manage the store - A waiting receipt, return or ticket still reaches the reseller. While the platform switch is off it carries no button the store bot would refuse, and says to use the reseller panel on the website.…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (8):** `apps/api/melorin/core/deps.py`, `apps/api/melorin/core/settings_store.py`, `apps/api/melorin/modules/eventcenter/rules.py`, `apps/api/melorin/modules/orders/service/account_return.py`, `apps/api/melorin/modules/tickets/store_desk.py`, `apps/api/tests/http/test_reseller_tickets_http.py`, `apps/api/tests/service/test_admin_notice_routing.py`, `apps/api/tests/service/test_reseller_refund.py`
+- **Ref:** `34c4e75`
+
+### 2026-12-31 09:50 UTC - melorin-dev-bot - admin-web, api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(reseller): a domain no longer switches a reseller's website on; only the main administrator does - The reseller web store is off by default. Registering the first domain used to turn it on by itself, and any admin role that may edit resellers could change the switch. Now the switch changes only…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (6):** `apps/admin-web/src/features/stores/ResellerParts.tsx`, `apps/admin-web/src/help/content/stores.ts`, `apps/api/melorin/modules/admin/resellers.py`, `apps/api/melorin/modules/reseller/onboarding.py`, `apps/api/tests/contracts/test_reseller_website.py`, `docs/engineering/DECISIONS.md`
+- **Ref:** `cfc2bca`
+
+### 2026-12-31 09:44 UTC - melorin-dev-bot - admin-web  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(admin-web): the store-management switch for reseller bots, on the resellers screen - Off until the main administrator turns it on. Hidden for roles that may not read system settings, and a failed load is not shown as "off". Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Sessi…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (4):** `apps/admin-web/src/features/stores/BotManagementSwitch.tsx`, `apps/admin-web/src/features/stores/ResellersView.tsx`, `apps/admin-web/src/help/content/stores.ts`, `apps/admin-web/tests/bot-management-switch.test.jsx`
+- **Ref:** `d5c41f7`
+
+### 2026-12-31 09:11 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(reseller-bot): without the platform switch there is no store management, and the bot says why - No «🏪» button and no management commands; an old keyboard, a typed command or a saved button gets Core's explanation. Switching it on is picked up at the next message; off removes the button within …
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/telegram-reseller/tests/test_bot_management_switch.py`, `apps/telegram-reseller/tgreseller/bot.py`
+- **Ref:** `2b37247`
+
+### 2026-12-31 09:10 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(reseller): a platform switch, off by default, for managing a store from its own bot - reseller.bot_management_enabled (system setting; only the owner admin role may change it). Core refuses every owner-plane request of a store-bot session while it is off, so hiding a button is not the guard. T…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (4):** `apps/api/melorin/core/deps.py`, `apps/api/melorin/core/settings_store.py`, `apps/api/melorin/modules/admin/settings.py`, `apps/api/tests/unit/test_reseller_bot_management_switch.py`
+- **Ref:** `7169b92`
+
+### 2026-12-31 08:19 UTC - melorin-dev-bot - docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** docs(store): the public store settings, where each is stored and where it shows - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Session: https://claude.ai/code/session_01Seff8LNaG5saov6vgyfyhd
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `docs/13-CATALOG-STORE-RESELLER.md`
+- **Ref:** `b374631`
+
+### 2026-12-31 08:18 UTC - melorin-dev-bot - store-web, bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(reseller-bot): without a welcome text the bot introduces the store like its website - /start falls back to the store's headline and introduction; an own welcome text still wins and a store that set nothing reads as before. The reseller form says which settings the bot shows. Co-Authored-By: Cl…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/store-web/src/reseller/ResellerSettings.tsx`, `apps/telegram-reseller/tests/test_store_settings.py`, `apps/telegram-reseller/tgreseller/bot.py`
+- **Ref:** `9887c5e`
+
+### 2026-12-31 08:16 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(reseller-bot): support shows the store's contact and support link - The website's footer already showed them; the store bot only showed the support text. A link Telegram does not accept as a button is sent as text, and tg:// links are URL buttons instead of callback data. Co-Authored-By: Claud…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/telegram-main/tgmain/ui.py`, `apps/telegram-reseller/tests/test_store_settings.py`, `apps/telegram-reseller/tgreseller/bot.py`
+- **Ref:** `d94825d`
+
+### 2026-12-31 07:50 UTC - melorin-dev-bot - store-web  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(store-web): the website shows the store's own settings - Headline and introduction on the home page, the main colour on primary buttons (with readable black or white text), support text, contact and support link in the footer, and the store's own terms in the FAQ (the same text its bot shows).…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (9):** `apps/store-web/src/App.tsx`, `apps/store-web/src/HeroSection.tsx`, `apps/store-web/src/InfoSections.tsx`, `apps/store-web/src/Reseller.tsx`, `apps/store-web/src/SiteFooter.tsx`, `apps/store-web/src/reseller/ResellerSettings.tsx`, `apps/store-web/src/storeBrand.tsx`, `apps/store-web/src/useStoreCatalog.ts` (+1 more)
+- **Ref:** `cbac452`
+
+### 2026-12-31 07:47 UTC - melorin-dev-bot - api, tests, store-web  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(branding): typed, validated public store settings; a save changes only what was sent - stores.branding now has five explicit settings (primary_color, support_url, contact, headline, intro). The patch refuses unknown keys, keeps unsent settings and the internal subscription records, and public …
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (14):** `apps/api/melorin/domain/store_branding.py`, `apps/api/melorin/modules/catalog/branding.py`, `apps/api/melorin/modules/catalog/router.py`, `apps/api/melorin/modules/catalog/schemas.py`, `apps/api/melorin/modules/reseller/routes/store_profile.py`, `apps/api/melorin/modules/reseller/schemas.py`, `apps/api/tests/http/test_reseller_routes_http.py`, `apps/api/tests/http/test_store_logo_http.py` (+6 more)
+- **Ref:** `667859e`
+
+### 2026-12-31 06:44 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(catalog): public store answers no longer carry the internal branding records - stores.branding also holds "sub" and "sub_applied" (which panel was written, when, with what digest); the public store routes returned the whole column. Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claud…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/api/melorin/domain/store_branding.py`, `apps/api/melorin/modules/catalog/router.py`, `apps/api/tests/http/test_reseller_routes_http.py`
+- **Ref:** `bd5eca2`
+
+### 2026-12-31 06:28 UTC - melorin-dev-bot - tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** test(tickets): a removed reseller account and another store's pictures are refused - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Session: https://claude.ai/code/session_01QDobfCtUcsh1TrEDhA14i2
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `apps/api/tests/http/test_reseller_tickets_http.py`
+- **Ref:** `2052294`
+
+### 2026-12-31 06:27 UTC - melorin-dev-bot - store-web, bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(reseller): the reseller sees a ticket's priority in the web panel and the store bot - The customer and the platform could see that a ticket was flagged important; the reseller, who answers it, could not. Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Session: https://claude.ai…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (5):** `apps/store-web/src/dashboard/DashboardTickets.tsx`, `apps/store-web/src/reseller/ResellerTickets.tsx`, `apps/store-web/tests/reseller-tickets.test.jsx`, `apps/telegram-reseller/tests/test_owner_tickets.py`, `apps/telegram-reseller/tgreseller/tickets.py`
+- **Ref:** `68a6165`
+
+### 2026-12-31 06:26 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(telegram): a ticket thread full of links still fits in one Telegram message - Each shown message was cut to 600 raw characters and escaped afterwards, so "&", "<" and ">" could push the screen past Telegram's limit; the cut could then drop the newest message or split an entity. The thread now u…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/telegram-main/tests/test_ticket_pictures.py`, `apps/telegram-main/tgmain/handlers/tickets.py`
+- **Ref:** `ed939ba`
+
+### 2026-12-31 06:26 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(notifications): the main bot is not given buttons only the store bot answers - When a reseller cannot be reached through the store's own bot, the notice is sent by the main bot. Its inline buttons (open ticket, waiting payments, returns) use callbacks that only the reseller bot handles, so they…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/api/melorin/worker/runner.py`, `apps/api/tests/service/test_worker_runner_db.py`
+- **Ref:** `8afa884`
+
+### 2026-12-31 05:57 UTC - melorin-dev-bot - docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** docs(tickets): who owns a reseller store's ticket and what each account may do - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Session: https://claude.ai/code/session_01TJkVJMKaBT5ZxJ8joRjEGx
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `docs/16-COMMUNICATION-SUPPORT.md`
+- **Ref:** `59874a1`
+
+### 2026-12-31 05:56 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(telegram): a support picture Telegram refuses as a photo reaches the customer as a file - A tall or very large picture in a ticket (now also the reseller's) made sendPhoto fail and the handler stop. The customer's bot now does what the reseller's desk does: send it as a file, say so when neithe…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (4):** `apps/telegram-main/tests/test_ticket_pictures.py`, `apps/telegram-main/tgmain/handlers/tickets.py`, `apps/telegram-main/tgmain/ui.py`, `apps/telegram-reseller/tgreseller/tickets.py`
+- **Ref:** `0384cbe`
+
+### 2026-12-31 05:55 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(tickets): a platform administrator's ticket is not announced to the reseller's group - The reseller's desk already hides a ticket that a platform administrator's account filed in his store, but the Event Center still posted its number and subject to the reseller's Telegram group. It now goes to…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (5):** `apps/api/melorin/core/store_team.py`, `apps/api/melorin/modules/eventcenter/rules.py`, `apps/api/melorin/modules/tickets/queries.py`, `apps/api/tests/http/test_reseller_tickets_http.py`, `apps/api/tests/service/test_event_center.py`
+- **Ref:** `7d71f3f`
+
+### 2026-12-31 05:18 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(tickets): an admin session needs the support grant on the shared ticket routes - /tickets/{id} and its messages serve both the customer and the admin panel session, and only checked ownership: an admin whose role has no support grant (finance) could read any ticket, internal notes included, and…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/api/melorin/core/deps.py`, `apps/api/melorin/modules/tickets/router.py`, `apps/api/tests/http/test_reseller_tickets_http.py`
+- **Ref:** `3252028`
+
+### 2026-12-31 05:16 UTC - melorin-dev-bot - tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** test(backup): the restore tests' scratch database has ticket_messages - Migration 0012 adds a column to ticket_messages, which the hand-built schema of the restore tests did not have, so the upgrade of every restored copy failed (quality-suite red since 31610410). Co-Authored-By: Claude Sonnet 5.6 …
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/api/tests/postgres/_backup_env.py`, `apps/api/tests/postgres/test_backup_drill_postgres.py`
+- **Ref:** `0eccace`
+
+### 2026-12-31 04:51 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(reseller): the ticket message to the reseller opens the ticket in the store bot
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/api/melorin/modules/tickets/store_desk.py`, `apps/api/tests/http/test_reseller_tickets_http.py`
+- **Ref:** `a7aa5f8`
+
+### 2026-12-31 04:50 UTC - melorin-dev-bot - store-web  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(store-web): the reseller's ticket list leaves a page that emptied - Answering the only ticket of page 2 under a status filter showed "no tickets" with no way back to page 1.
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/store-web/src/reseller/ResellerTickets.tsx`, `apps/store-web/tests/reseller-tickets.test.jsx`
+- **Ref:** `bed5a91`
+
+### 2026-12-31 04:48 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(reseller): store-panel tickets need the support grant in an admin session - A finance admin was refused on /admin/tickets but could read a reseller store's tickets through the reseller panel routes.
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/api/melorin/core/deps.py`, `apps/api/melorin/modules/reseller/routes/tickets.py`, `apps/api/tests/http/test_reseller_tickets_http.py`
+- **Ref:** `90a4362`
+
+### 2026-12-31 04:37 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(reseller-bot): the bot source never names the panel (contract guard)
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `apps/telegram-reseller/tgreseller/tickets.py`
+- **Ref:** `38aa994`
+
+### 2026-12-31 04:17 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(reseller-bot): the reseller answers and closes customer tickets - A text or a picture with a caption answers; closing asks first. The half-written answer is dropped by any command, button or main-menu text, so a later message never reaches a customer by accident.
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/telegram-reseller/tests/test_owner_ticket_replies.py`, `apps/telegram-reseller/tgreseller/bot.py`, `apps/telegram-reseller/tgreseller/tickets.py`
+- **Ref:** `3540966`
+
+### 2026-12-31 04:15 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(reseller-bot): the reseller lists and reads his customers' tickets - /inbox and a button on the store management screen: status filter and pages from the server, the last messages with who wrote each, and the pictures. Uses the same Core routes as the web panel.
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/telegram-reseller/tests/test_owner_tickets.py`, `apps/telegram-reseller/tgreseller/bot.py`, `apps/telegram-reseller/tgreseller/tickets.py`
+- **Ref:** `12cb7b3`
+
+### 2026-12-31 04:03 UTC - melorin-dev-bot - store-web  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(reseller): the web panel lists, answers and closes customer tickets - A new tab in the reseller panel: status filter and pages from the server, the conversation with who wrote each message, a text or picture reply and a confirmed close. A failed load is shown as an error, not as an empty list.
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (5):** `apps/store-web/src/Reseller.tsx`, `apps/store-web/src/dashboard/DashboardTickets.tsx`, `apps/store-web/src/reseller/ResellerApply.tsx`, `apps/store-web/src/reseller/ResellerTickets.tsx`, `apps/store-web/tests/reseller-tickets.test.jsx`
+- **Ref:** `5ba459d`
+
+### 2026-12-31 03:59 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(reseller): the reseller is told directly when a customer writes a ticket - Every reseller account of the store gets one DM per customer message (new ticket or reply), through the store bot with the main bot as fallback. The Event Center group notice is unchanged.
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (5):** `apps/api/melorin/domain/messaging_policy.py`, `apps/api/melorin/modules/tickets/router.py`, `apps/api/melorin/modules/tickets/service.py`, `apps/api/melorin/modules/tickets/store_desk.py`, `apps/api/tests/http/test_reseller_tickets_http.py`
+- **Ref:** `85c33c0`
+
+
+### 2026-12-28 05:51 UTC - melorin-dev-bot - store-web  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** test(store-web): wait for the document title effect in the brand test - The store name is on screen before the effect that writes the title runs, so the test could still see the previous test's title. It failed twice on the release branch CI. Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `apps/store-web/tests/store-brand.test.jsx`
+- **Ref:** `0a71626`
+
+### 2026-12-28 05:03 UTC - archerhabibi - release  _(auto)_
+- **Before:** version 0.5.0
+- **Problem:** the sales destination redesign was merged but not part of a release
+- **Action:** bump the canonical version to 0.6.0 and write the changelog section
+- **After:** check_release_version.py v0.6.0 passes
+- **Files (6):** `CHANGELOG.md`, `README.fa.md`, `README.md`, `apps/api/pyproject.toml`, `docs/STATUS.md`, `packages/api-client/openapi.json`
+- **Ref:** `f6815d3`
+
+
+### 2026-12-27 14:46 UTC - melorin-dev-bot - api, tests, docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(orders): record when and how a manual account attach completed an order - The order became completed with no completed_at and no status history, so reports that count sales by completion time did not see it. Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Session: https://claud…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/api/melorin/modules/admin/orders.py`, `apps/api/tests/http/test_admin_ops_http.py`, `docs/implementation/sales-destination-redesign-progress.md`
+- **Ref:** `49bbc5e`
+
+### 2026-12-27 14:45 UTC - melorin-dev-bot - api, tests, docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(sales): refuse at checkout a package that is hidden in the bundle - Hiding a package in a bundle only removed it from the lists: an old bot button, an open web page or a request naming it could still buy it. Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Session: https://claud…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/api/melorin/modules/catalog/allocation/routing.py`, `apps/api/tests/unit/test_core_allocation_db.py`, `docs/implementation/sales-destination-redesign-progress.md`
+- **Ref:** `324c5ba`
+
+### 2026-12-27 11:33 UTC - melorin-dev-bot - docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** docs(sales): record the read-only check of the configured live catalogue
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `docs/implementation/sales-destination-redesign-progress.md`
+- **Ref:** `bf2b7f7`
+
+### 2026-12-27 10:57 UTC - melorin-dev-bot - docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** the progress log and report stopped before least_active and the later review fixes.
+- **Action:** added that work, the distribution methods and the current upgrade/rollback target (0010).
+- **After:** 53 real-panel checks passed after deployment; 0005<->0010 round trip passed on a copy of the pre-redesign backup.
+- **Files (2):** `docs/implementation/sales-destination-redesign-progress.md`, `docs/implementation/sales-destination-redesign-report.md`
+- **Ref:** `6279ed6`
+
+### 2026-12-27 07:27 UTC - melorin-dev-bot - admin-web  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(admin-web): warn when least_active would compare panel counts with Melorin-only counts
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/admin-web/src/features/catalog/bundles/BundleDrawer.tsx`, `apps/admin-web/src/help/content/catalog.ts`, `apps/admin-web/tests/bundle-destinations.test.jsx`
+- **Ref:** `17430ef`
+
+### 2026-12-27 07:25 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(bot): page the destination list so a large bundle stays usable
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/telegram-main/tests/test_destination_choice_screens.py`, `apps/telegram-main/tgmain/core.py`, `apps/telegram-main/tgmain/handlers/plans.py`
+- **Ref:** `6da9d47`
+
+### 2026-12-27 07:24 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(bot): offer the destinations again when Core refuses the chosen one
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/telegram-main/tests/test_destination_choice_screens.py`, `apps/telegram-main/tgmain/handlers/plans.py`
+- **Ref:** `9e02b71`
+
+### 2026-12-27 07:24 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(worker): commit panel health per panel so buyers do not wait on the next panel
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/api/melorin/worker/jobs_panels.py`, `apps/api/tests/service/test_worker_jobs_db.py`
+- **Ref:** `2b0d0db`
+
+### 2026-12-27 07:24 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(pasarguard): bound the live user count so a slow panel costs only the late groups
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/api/melorin/modules/panel_integrations/adapters/pasarguard/nodes.py`, `apps/api/tests/adapters/test_pasarguard_group_listing.py`
+- **Ref:** `45d8740`
+
+### 2026-12-27 07:24 UTC - melorin-dev-bot - admin-web, api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(sales): never show a customer two identical destination choices
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/admin-web/src/features/catalog/bundles/SalesPath.tsx`, `apps/api/melorin/modules/catalog/allocation/eligibility.py`, `apps/api/tests/unit/test_core_allocation.py`
+- **Ref:** `f924a29`
+
+### 2026-12-27 06:22 UTC - melorin-dev-bot - store-web  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(store): ask for the destination again when Core refuses the chosen one - A destination can fill up between opening the page and paying. The page kept the refused choice and the old list, so every retry failed the same way. On BUNDLE_UNAVAILABLE, DESTINATION_UNAVAILABLE or DESTINATION_NOT_IN_BUN…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `apps/store-web/src/App.tsx`, `apps/store-web/src/landing.tsx`, `apps/store-web/tests/destination-choice.test.jsx`
+- **Ref:** `0156251`
+
+### 2026-12-27 06:12 UTC - melorin-dev-bot - bot  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(bot): back button on the package list no longer loops - With one destination the customer is not asked, yet the back button reopened the «destination list», which picked that destination again and showed the same screen. It now goes back to the list only after a real choice. Opening the only bu…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/telegram-main/tests/test_destination_choice_screens.py`, `apps/telegram-main/tgmain/handlers/plans.py`
+- **Ref:** `cd4894d`
+
+### 2026-12-27 06:12 UTC - melorin-dev-bot - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(sales): refuse a reseller store a bundle that is closed to resellers - «active for resellers» only hid the bundle from the reseller's list and price screens. Checkout did not read it, so a request that named the bundle (an old Telegram button, a saved link, a direct API call) was still sold. Th…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/api/melorin/modules/catalog/allocation/routing.py`, `apps/api/tests/service/test_destination_reservation_db.py`
+- **Ref:** `c78b08c`
+
+### 2026-12-27 06:04 UTC - Claude - api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(pasarguard): one slow answer no longer blinds least_active for every group - The live user count asks the panel twice per group (96 requests on a 48 group panel). A single timeout cancelled the whole reading, so every destination became "unknown" and least_active silently behaved like round_rob…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `apps/api/melorin/modules/panel_integrations/adapters/pasarguard/nodes.py`, `apps/api/tests/adapters/test_pasarguard_group_listing.py`
+- **Ref:** `dddfe97`
+
+### 2026-12-27 05:59 UTC - melorin-dev-bot - tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** style(tests): format the least_active selection test (fixes the CI quality lane) - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com> Claude-Session: https://claude.ai/code/session_01Seff8MA2V53NAPVKxLBy64
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `apps/api/tests/unit/test_core_allocation.py`
+- **Ref:** `803bcea`
+
+### 2026-12-27 04:59 UTC - melorin-dev-bot - admin-web  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(admin-web): choose destinations and the distribution method in one place - The bundle form asks who picks the destination and how new sales are spread next to the destination list instead of under more settings. Every ready destination the search shows can be added in one step, and the list ca…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (4):** `apps/admin-web/src/features/catalog/bundles/BundleDrawer.tsx`, `apps/admin-web/src/features/catalog/bundles/SalesPath.tsx`, `apps/admin-web/src/help/content/catalog.ts`, `apps/admin-web/tests/bundle-destinations.test.jsx`
+- **Ref:** `b219f39`
+
+### 2026-12-27 04:54 UTC - melorin-dev-bot - admin-web, db, api  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(bundles): distribute new sales to the destination with the fewest accounts in service - New method least_active for automatic bundles. It counts the accounts that are serving or waiting for first use (expired and used-up ones do not count) plus the paid places on their way. For a panel-sourced…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (30):** `apps/admin-web/src/features/catalog/bundles/BundleDrawer.tsx`, `apps/admin-web/src/features/catalog/bundles/SalesPath.tsx`, `apps/admin-web/src/features/panels/DestinationsView.tsx`, `apps/admin-web/src/features/panels/PanelCapacityTab.tsx`, `apps/admin-web/src/features/panels/targets.ts`, `apps/admin-web/src/help/content/catalog.ts`, `apps/admin-web/src/styles.css`, `apps/admin-web/tests/sales-path.test.jsx` (+22 more)
+- **Ref:** `d559338`
+
+### 2026-12-27 03:43 UTC - melorin-dev-bot - api, tests, docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(admin): do not report Melorin's own ended accounts as users made outside Melorin
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (5):** `apps/api/melorin/modules/admin/capacity.py`, `apps/api/melorin/modules/admin/panels.py`, `apps/api/melorin/modules/panel_integrations/capacity.py`, `apps/api/tests/service/test_destination_reservation_db.py`, `docs/implementation/sales-destination-redesign-progress.md`
+- **Ref:** `1bc192b`
+
+### 2026-12-27 03:04 UTC - melorin-dev-bot - docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** docs(sales): record the real-panel check of queued renewal and plan change
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `docs/implementation/sales-destination-redesign-progress.md`, `docs/implementation/sales-destination-redesign-report.md`
+- **Ref:** `df71f9e`
+
+### 2026-12-27 03:01 UTC - melorin-dev-bot - admin-web, api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(pasarguard): a queued renewal and a plan change keep the account on its destination - Both acts applied a PasarGuard user template to an existing account, and the panel replaces the account's groups with the template's. Send volume, time and device limit only; store the queued package on the or…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (14):** `apps/admin-web/src/features/panels/PanelTemplatesTab.tsx`, `apps/admin-web/src/help/content/glossary.ts`, `apps/admin-web/src/help/content/panels.ts`, `apps/admin-web/src/help/content/sales.ts`, `apps/api/melorin/modules/orders/provisioning.py`, `apps/api/melorin/modules/orders/service/create.py`, `apps/api/melorin/modules/panel_integrations/adapters/base.py`, `apps/api/melorin/modules/panel_integrations/adapters/pasarguard/capabilities.py` (+6 more)
+- **Ref:** `b2a3b3d`
+
+### 2026-12-27 01:57 UTC - melorin-dev-bot - admin-web, api, tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(orders): refuse a manual account attach for a renewal order - A renewal already has an account on its own destination. Attaching one recorded a second account and could move the order to another destination. The order list now carries the kind, and the panel hides the form for renewals. Co-Auth…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (5):** `apps/admin-web/src/features/orders/OrdersView.tsx`, `apps/admin-web/src/shared/types.ts`, `apps/api/melorin/modules/admin/orders.py`, `apps/api/tests/http/test_admin_ops_http.py`, `docs/implementation/sales-destination-redesign-progress.md`
+- **Ref:** `b4d7a06`
+
+### 2026-12-27 01:12 UTC - melorin-dev-bot - admin-web, tests, docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** refactor(admin-web): rename the remaining server names to destinations
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (23):** `apps/admin-web/src/features/catalog/BundlesView.tsx`, `apps/admin-web/src/features/catalog/bundles/BundleDrawer.tsx`, `apps/admin-web/src/features/catalog/bundles/BundleParts.tsx`, `apps/admin-web/src/features/panel-operations/InfraChain.tsx`, `apps/admin-web/src/features/panel-operations/InfraHealthView.tsx`, `apps/admin-web/src/features/panel-operations/infra.tsx`, `apps/admin-web/src/features/panels/DestinationForm.tsx`, `apps/admin-web/src/features/panels/DestinationsView.tsx` (+15 more)
+- **Ref:** `4915bcc`
+
+### 2026-12-27 01:12 UTC - melorin-dev-bot - api, tests, docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** refactor(api): name the destination wizard and its error after destinations
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (7):** `apps/api/melorin/modules/admin/targets.py`, `apps/api/melorin/modules/vpn_accounts/manual_assign.py`, `apps/api/tests/unit/test_target_rules_and_admin.py`, `docs/API.md`, `docs/STATUS.md`, `packages/api-client/openapi.json`, `packages/api-client/src/schema.d.ts`
+- **Ref:** `bef05f3`
+
+### 2026-12-26 23:53 UTC - melorin-dev-bot - docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** docs(sales): final report of the destination redesign with the acceptance matrix and rollback
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `docs/implementation/sales-destination-redesign-progress.md`, `docs/implementation/sales-destination-redesign-report.md`
+- **Ref:** `f6513ea`
+
+### 2026-12-26 23:41 UTC - melorin-dev-bot - tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** test(destinations): insert rows in the order PostgreSQL checks their keys - SQLite does not enforce foreign keys in these helpers, so a membership row written before its destination, or a place reserved for an order that does not exist, passed locally and failed the postgres-lane job.
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (7):** `apps/api/tests/http/test_admin_as_customer_http.py`, `apps/api/tests/http/test_golden_purchase_flow.py`, `apps/api/tests/http/test_reseller_routes_http.py`, `apps/api/tests/service/test_provisioning_db.py`, `apps/api/tests/service/test_reseller_purchase_flow.py`, `apps/api/tests/service/test_target_selection_db.py`, `apps/api/tests/unit/test_core_allocation_db.py`
+- **Ref:** `d8a747c`
+
+### 2026-12-26 22:20 UTC - melorin-dev-bot - tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** ci(tests): name failed tests in run annotations - The postgres lane has been red on GitHub since 077720c2 while the same suite passes on the server, and the job log needs repository access. Annotations can be read through the public API. Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `apps/api/tests/conftest.py`
+- **Ref:** `e6ee1cd`
+
+### 2026-12-26 22:05 UTC - melorin-dev-bot - docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** docs(integrations): manual assignment names a destination, not a server - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `docs/17-INTEGRATIONS-PROVIDERS.md`
+- **Ref:** `b2ab8ce`
+
+### 2026-12-26 21:26 UTC - melorin-dev-bot - tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** test(reservation): the worker keeps the reserved destination - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `apps/api/tests/service/test_destination_reservation_db.py`
+- **Ref:** `cfe511d`
+
+### 2026-12-26 21:25 UTC - melorin-dev-bot - tests  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** test(migrations): an account sold by v0.5.0 renews after the upgrade - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `apps/api/tests/postgres/test_upgraded_account_renewal.py`
+- **Ref:** `81c27c2`
+
+### 2026-12-26 21:23 UTC - melorin-dev-bot - admin-web, docs  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(admin-web): the bundle form shows what a customer goes through - Switched off and sold out memberships and a sold out bundle count as they do at checkout. The custom account name is optional, and the texts now say so. Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (5):** `apps/admin-web/src/features/catalog/bundles/BundleDrawer.tsx`, `apps/admin-web/src/features/catalog/bundles/SalesPath.tsx`, `apps/admin-web/src/help/content/catalog.ts`, `apps/admin-web/tests/sales-path.test.jsx`, `docs/implementation/sales-destination-redesign-progress.md`
+- **Ref:** `eeef012`
+
+
+### 2026-12-26 04:26 UTC - melorin-dev-bot - infra  _(auto)_
+- **Before:** version 0.4.0
+- **Problem:** the new terminal menu was not part of a release
+- **Action:** bump the canonical version to 0.5.0 and close the changelog section
+- **After:** check_release_version.py v0.5.0 passes
+- **Files (5):** `CHANGELOG.md`, `README.fa.md`, `README.md`, `apps/api/pyproject.toml`, `packages/api-client/openapi.json`
+- **Ref:** `303c9dd`
+
+### 2026-12-26 04:03 UTC - melorin-dev-bot - other  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** docs(menu): record what the real server drill proved and the live checkout - Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `.claude/skills/melorin-terminal-menu/PROGRESS.md`
+- **Ref:** `d408078`
+
+### 2026-12-26 03:31 UTC - melorin-dev-bot - scripts  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** test(e2e): do not carry the runner's file ownership into the test copy - The first run of the drill in CI failed in secrets_init: rsync -a kept the runner user as owner of secrets/, and that container runs without DAC_OVERRIDE. A real install creates the three files before compose does, so it is no…
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `scripts/e2e_backup_restore.sh`
+- **Ref:** `1d77492`
+
+### 2026-12-26 03:19 UTC - melorin-dev-bot - ci-deploy, scripts  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** test(menu): drill the menu against a real docker on a throw-away runner - The screen tests use a fake docker, so install, update, restore, move and uninstall had never been run through the menu for real. The new workflow runs them on disposable GitHub runners, plus the existing backup, restore and …
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `.github/workflows/e2e-server.yml`, `scripts/e2e_menu.py`
+- **Ref:** `538ec26`
+
+### 2026-12-26 02:50 UTC - melorin-dev-bot - other, scripts  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(menu): keep reports readable on a narrow terminal - Seen on a real stack at 80 and 50 columns: the backup list, the containers table and the backup key warnings wrapped in the middle of words. - backup list: below 100 columns the details go under the name; a pipe still gets one line per backup …
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (3):** `melorin.sh`, `scripts/lib/backup_cli.sh`, `scripts/menu_driver.py`
+- **Ref:** `b3a171e`
+
+### 2026-12-26 01:31 UTC - melorin-dev-bot - terminal menu  _(auto)_
+- **Before:** after an update that failed past its checkout, the header and `version` reported the new release as up to date
+- **Problem:** the version is read from git, but the containers may still run the previous code
+- **Action:** note the unfinished update until an update, repair or deploy succeeds; show it and offer Update again
+- **After:** scripts/menu_driver.py and scripts/test_version.sh cover failure, retry, rollback and success
+- **Files (9):** `.claude/skills/melorin-terminal-menu/PROGRESS.md`, `CHANGELOG.md`, `melorin.sh`, `scripts/deploy.sh`, `scripts/install_server.sh`, `scripts/lib/menu.sh`, `scripts/lib/version.sh`, `scripts/menu_driver.py` (+1 more)
+- **Ref:** `0aeb818`
+
+### 2026-12-26 00:13 UTC - melorin-dev-bot - terminal menu  _(auto)_
+- **Before:** every failed update said the pre-update backup was in Backups
+- **Problem:** do_update takes that backup after the build, so an early failure left no fresh restore point
+- **Action:** do_update records that the backup completed; the menu words the next step from it
+- **After:** scripts/menu_driver.py covers failures before and after the backup
+- **Files (5):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `.claude/skills/melorin-terminal-menu/PROGRESS.md`, `melorin.sh`, `scripts/lib/menu.sh`, `scripts/menu_driver.py`
+- **Ref:** `cf7b4ae`
+
+### 2026-12-25 23:06 UTC - melorin-dev-bot - scripts  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(menu): say that updating past a release follows the branch
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `scripts/lib/menu.sh`, `scripts/menu_driver.py`
+- **Ref:** `977b873`
+
+### 2026-12-25 22:29 UTC - melorin-dev-bot - scripts  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(menu): after a failed install, point at the entry that tries again
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (2):** `scripts/lib/menu.sh`, `scripts/menu_driver.py`
+- **Ref:** `984835a`
+
+### 2026-12-25 21:46 UTC - melorin-dev-bot - docs  _(auto)_
+- **Before:** the ledger showed step 7 open
+- **Problem:** what was tested, how, and what is still only stubbed was not written down
+- **Action:** record the last two fixes, the read-only live run, the known limitation and the untested real actions
+- **After:** the ledger and the coverage matrix match the branch
+- **Files (2):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `.claude/skills/melorin-terminal-menu/PROGRESS.md`
+- **Ref:** `7b4bc52`
+
+### 2026-12-25 21:46 UTC - melorin-dev-bot - deploy  _(auto)_
+- **Before:** Services -> Containers ran plain `docker compose ps`
+- **Problem:** on a real server it prints image digests and commands, which wrap into an unreadable block at 80 columns (seen in a
+- **Action:** use the same three-column table as `melorin status`
+- **After:** one line per service on the same stack; test_menu.sh passes; shellcheck clean
+- **Files (4):** `CHANGELOG.md`, `melorin.sh`, `scripts/lib/menu.sh`, `scripts/menu_driver.py`
+- **Ref:** `d774dfc`
+
+### 2026-12-25 21:43 UTC - melorin-dev-bot - deploy  _(auto)_
+- **Before:** `q` under "Move here" printed "OK Finished." although nothing was moved; Enter at "I saved a copy" and `q` at the old-key
+- **Problem:** the menu reported a result for an action the operator gave up
+- **Action:** mark those answers as cancelled; drive from the menu what was only declined or not exercised so far (update and the restart
+- **After:** test_menu.sh, test_backup_cli.sh, test_move.sh, test_version.sh and test_deploy.sh pass in a sandbox with a fake docker;
+- **Files (5):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `CHANGELOG.md`, `scripts/lib/backup_cli.sh`, `scripts/lib/backup_move.sh`, `scripts/menu_driver.py`
+- **Ref:** `7b3862d`
+
+### 2026-12-25 21:35 UTC - melorin-dev-bot - docs  _(auto)_
+- **Before:** the ledger still listed step 6 as open after it had been committed and pushed
+- **Problem:** the next session would redo finished work
+- **Action:** mark step 6 done, set step 7 as next; fix a test comment that named the old menu number
+- **After:** ledger matches git history
+- **Files (2):** `.claude/skills/melorin-terminal-menu/PROGRESS.md`, `apps/api/tests/service/test_admin_telegram_id.py`
+- **Ref:** `7eb1348`
+
+### 2026-12-25 21:10 UTC - melorin-dev-bot - deploy  _(auto)_
+- **Before:** `melorin restart api` restarted the whole stack; `restart` and `logs` on an empty server exited 1 without a word; messages told the operator to run `melorin restart` to apply .env changes
+- **Problem:** a restart keeps the old .env (checked with Docker Compose on a throw-away project), so the advice left the change unapplied
+- **Action:** add `melorin apply` (up -d, paused jobs stay down), pass the service to restart, say "Not installed yet.", group the help by task in 80 columns, point every message at `apply` or at the new menu screens, test the commands
+- **After:** test_menu.sh and test_backup_cli.sh pass with a fake docker; the three pytest files that read melorin.sh pass
+- **Files (7):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `melorin.sh`, `scripts/lib/backup_move.sh`, `scripts/lib/backup_pause.sh`, `scripts/lib/domain_cmd.sh`, `scripts/menu_driver.py`, `scripts/test_backup_cli.sh`
+- **Ref:** `bd41c55`
+
+### 2026-12-25 20:36 UTC - melorin-dev-bot - other, scripts  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(menu): rebuild the backup screens and let every backup prompt be cancelled
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (8):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `.claude/skills/melorin-terminal-menu/PROGRESS.md`, `scripts/lib/backup_cli.sh`, `scripts/lib/backup_domains.sh`, `scripts/lib/backup_move.sh`, `scripts/lib/menu.sh`, `scripts/menu_driver.py`, `scripts/test_backup_cli.sh`
+- **Ref:** `5fc8c11`
+
+### 2026-12-25 20:29 UTC - melorin-dev-bot - other  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** fix(menu): keep melorin.sh shellcheck-clean after the screens moved to lib
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (1):** `melorin.sh`
+- **Ref:** `3884137`
+
+### 2026-12-25 20:10 UTC - melorin-dev-bot - other, scripts  _(auto)_
+- **Before:** _not provided by the author_
+- **Problem:** _not provided by the author_
+- **Action:** feat(menu): rebuild the settings and web panel screens
+- **After:** _not provided by the author_ (see CI/Actions result for this commit)
+- **Files (5):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `.claude/skills/melorin-terminal-menu/PROGRESS.md`, `melorin.sh`, `scripts/lib/menu.sh`, `scripts/menu_driver.py`
+- **Ref:** `2ab7fa6`
+
+### 2026-12-25 19:29 UTC - melorin-dev-bot - deploy  _(auto)_
+- **Before:** a typed list; stop was one y/N away, and a failed start printed nothing about how it ended
+- **Problem:** an easy way to take the store offline by mistake, and two restart entries for one job
+- **Action:** services screen with a typed STOP, one restart picker, repair for an existing install and a result line
+- **After:** covered by pty tests with a fake docker; "Start / apply" is named as the way to apply .env changes
+- **Files (5):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `.claude/skills/melorin-terminal-menu/PROGRESS.md`, `melorin.sh`, `scripts/lib/menu.sh`, `scripts/menu_driver.py`
+- **Ref:** `86882f2`
+
+### 2026-12-25 19:28 UTC - melorin-dev-bot - deploy  _(auto)_
+- **Before:** a numbered list under an ASCII banner; uninstall sat in the main list and an empty line left the program
+- **Problem:** no state at a glance, and Ctrl-C did not cancel a [Y/n] question, so the next Enter started an update
+- **Action:** add scripts/lib/menu.sh (header, main menu, logs, update, move, danger zone) and interrupt questions on Ctrl-C
+- **After:** the menu runs on ui.sh; services, settings, web panel and backups screens are still the old ones
+- **Files (8):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `.claude/skills/melorin-terminal-menu/PROGRESS.md`, `melorin.sh`, `scripts/lib/backup_move.sh`, `scripts/lib/menu.sh`, `scripts/lib/move_kit.sh`, `scripts/lib/ui.sh`, `scripts/menu_driver.py`
+- **Ref:** `3a25940`
+
+### 2026-12-25 18:55 UTC - melorin-dev-bot - deploy  _(auto)_
+- **Before:** every menu read a typed number with its own loop and its own look
+- **Problem:** no arrow keys, Persian digits refused, errors wiped by the next clear
+- **Action:** add scripts/lib/ui.sh (list menu, plain/ASCII modes, typed confirm, result line) with pty tests
+- **After:** the helpers pass 14 pty tests; the menu itself is not switched over yet
+- **Files (3):** `.claude/skills/melorin-terminal-menu/PROGRESS.md`, `scripts/lib/ui.sh`, `scripts/menu_driver.py`
+- **Ref:** `687d18f`
+
+### 2026-12-25 17:17 UTC - melorin-dev-bot - tooling  _(auto)_
+- **Before:** the ledger said no code had changed and the menu test did not exist
+- **Problem:** two finished steps would have been redone by the next contributor
+- **Action:** mark the test harness and the version fix as done and name the next step
+- **After:** the ledger matches git
+- **Files (1):** `.claude/skills/melorin-terminal-menu/PROGRESS.md`
+- **Ref:** `5bf255f`
+
+### 2026-12-25 16:59 UTC - melorin-dev-bot - deploy  _(auto)_
+- **Before:** a clone on the release commit without its tag showed UPDATE AVAILABLE
+- **Problem:** the latest tag came from the remote but the installed one only from local tags
+- **Action:** cache the release commit and count it when HEAD contains it
+- **After:** such a clone shows the release as current
+- **Files (2):** `scripts/lib/version.sh`, `scripts/test_version.sh`
+- **Ref:** `850647e`
+
+### 2026-12-25 16:59 UTC - melorin-dev-bot - tooling  _(auto)_
+- **Before:** the interactive menu had no automated test
+- **Problem:** a redesign could not be verified without touching a live stack
+- **Action:** add scripts/test_menu.sh (no network, no docker socket, fake docker) and run it in CI
+- **After:** menu behaviour is checked on every push
+- **Files (3):** `.github/workflows/ci.yml`, `scripts/menu_driver.py`, `scripts/test_menu.sh`
+- **Ref:** `a5a13c8`
+
+### 2026-12-25 16:58 UTC - melorin-dev-bot - tooling  _(auto)_
+- **Before:** the work brief existed only outside the repository
+- **Problem:** the next contributor could not resume the redesign
+- **Action:** add the public brief, progress ledger and coverage matrix
+- **After:** work can resume from the branch
+- **Files (3):** `.claude/skills/melorin-terminal-menu/COVERAGE.md`, `.claude/skills/melorin-terminal-menu/PROGRESS.md`, `.claude/skills/melorin-terminal-menu/SKILL.md`
+- **Ref:** `d7678d1`
+
+
 ###### 2026-12-25 - Claude (with owner) - Terminal management menu v2
 - **Before:** a numbered list under an ASCII banner, different looks and back keys per submenu, uninstall in the main list.
 - **Problem:** no state at a glance, unreadable "Invalid choice", Ctrl-C did not cancel questions, a false update notice, and advice to `restart` after `.env` changes although a restart does not re-read `.env`.
