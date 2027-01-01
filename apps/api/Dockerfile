@@ -6,7 +6,7 @@
 #             No curl, no gnupg, no pip cache, no test tooling; runs as a non-root user.
 # Keep the PostgreSQL client major aligned with the postgres:16 service so custom-format restores work without a
 # cross-major compatibility workaround. The base image is pinned by digest by scripts/pin_images.py.
-FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS base
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS base
 
 FROM base AS pgdg-key
 # The key download is the only step here that depends on an external host. CI hit "curl: (56) Recv failure: Connection reset by peer"

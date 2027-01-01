@@ -20,7 +20,7 @@ services:
     logging: *default-logging
     restart: unless-stopped
     stop_grace_period: 30s
-    image: postgres:16-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     environment:
       POSTGRES_USER: melorin
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
@@ -37,7 +37,7 @@ services:
   redis:
     logging: *default-logging
     restart: unless-stopped
-    image: redis:7-alpine@sha256:7b1753b4c5ad8458906c272a8132b8c15f5557b000379eb115fb239706a384b7
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     # Bounded below the container cap so a runaway dataset gives Redis errors (rate limits fail closed, the DB outbox stays the
     # source of truth) instead of an OOM kill. noeviction: never silently drop queue or rate-limit keys.
     command: redis-server --appendonly yes --maxmemory 160mb --maxmemory-policy noeviction
@@ -119,7 +119,7 @@ services:
   # dump cannot delay business jobs, and the Worker above can run with a read-only root. Same image, same job code (worker/jobs_*.py).
   # Creates the bind-mounted secret files when missing: Docker would otherwise create DIRECTORIES at those paths (audit V-34).
   secrets_init:
-    image: postgres:16-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     restart: "no"
     command: ["sh", "-c", "mkdir -p /s/backup && for f in /s/backup/recipients.txt /s/backup/signing-key.pem /s/metrics-token; do [ -f \"$$f\" ] || : > \"$$f\"; done"]
     volumes:
