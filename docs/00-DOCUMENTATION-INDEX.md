@@ -109,6 +109,10 @@ or provider credentials in reports.
 | 20 | [20-TESTING-QUALITY-RELEASE.md](20-TESTING-QUALITY-RELEASE.md) | تست، کیفیت و انتشار / Testing, Quality & Release |
 | 21 | [21-ROADMAP-TECHNICAL-DEBT.md](21-ROADMAP-TECHNICAL-DEBT.md) | نقشه راه و بدهی فنی / Roadmap & Technical Debt |
 | — | [ADR-001: Panel / Destination / Bundle](architecture/decisions/ADR-001-sales-destinations.md) | بازطراحی مسیر فروش / Sales destination redesign |
+| — | [MEDIATION-MAP](architecture/MEDIATION-MAP.md) | مسیر کاربر تا پنل مقصد و مالکیت‌ها / Mediation path and ownership |
+| — | [ADR-002: Panel boundary (proposed)](architecture/decisions/ADR-002-panel-boundary.md) | مرز Melorin و پنل مقصد / What Melorin does on a panel |
+| — | [ADR-003: Account lifecycle owner (proposed)](architecture/decisions/ADR-003-account-lifecycle-ownership.md) | مالک تغییرات اکانت / One owner for account changes |
+| — | [ADR-004: Channels layering (proposed)](architecture/decisions/ADR-004-channels-layering.md) | رفع چرخه‌ی channels / Break the channels cycle |
 | — | [sales-destination-redesign-progress.md](implementation/sales-destination-redesign-progress.md) | پیشرفت مرحله‌ای بازطراحی / Redesign progress |
 
 ## اسناد تولیدشده / Generated documents
